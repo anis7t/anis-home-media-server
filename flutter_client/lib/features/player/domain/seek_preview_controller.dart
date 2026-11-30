@@ -1,7 +1,10 @@
 import 'dart:async';
 
 /// Callback signature for resolving a thumbnail URL or network fetch for a frame.
-typedef PreviewUrlResolver = Future<String> Function(int frameIndex, int sequenceId);
+typedef PreviewUrlResolver = Future<String> Function(
+  int frameIndex,
+  int sequenceId,
+);
 
 /// State of the seek preview manager.
 class SeekPreviewState {

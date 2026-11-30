@@ -199,6 +199,9 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun getInitialRoute(): String? {
+        if (!BuildConfig.DEBUG) {
+            return super.getInitialRoute()
+        }
         val route = intent.getStringExtra("route")
         if (!route.isNullOrBlank()) {
             return if (route.startsWith("/")) route else "/$route"
@@ -207,7 +210,11 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun getDartEntrypointArgs(): List<String> {
-        val args = ArrayList(super.getDartEntrypointArgs() ?: emptyList())
+        val baseArgs = super.getDartEntrypointArgs() ?: emptyList()
+        if (!BuildConfig.DEBUG) {
+            return baseArgs
+        }
+        val args = ArrayList(baseArgs)
         val route = intent.getStringExtra("route")
         if (!route.isNullOrBlank()) {
             args.add("--route=$route")

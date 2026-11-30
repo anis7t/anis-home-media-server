@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import 'movie_item.dart';
 
 /// Immutable model representing the response from GET /api/movies.
@@ -29,11 +30,7 @@ class LibraryResponse {
     final watching = parseList(json['watching']);
     final total = json['total'] is int ? json['total'] as int : movies.length;
 
-    return LibraryResponse(
-      movies: movies,
-      watching: watching,
-      total: total,
-    );
+    return LibraryResponse(movies: movies, watching: watching, total: total);
   }
 
   Map<String, dynamic> toJson() {

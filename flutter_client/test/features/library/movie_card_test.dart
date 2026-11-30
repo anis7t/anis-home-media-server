@@ -21,10 +21,7 @@ void main() {
             body: SizedBox(
               width: 160,
               height: 260,
-              child: MovieCard(
-                movie: movie,
-                baseUrl: 'http://127.0.0.1:8000',
-              ),
+              child: MovieCard(movie: movie, baseUrl: 'http://127.0.0.1:8000'),
             ),
           ),
         ),
@@ -38,10 +35,7 @@ void main() {
     });
 
     testWidgets('renders fallback artwork when poster is null', (tester) async {
-      const movie = MovieItem(
-        filename: 'unknown.mp4',
-        title: 'Unknown Flick',
-      );
+      const movie = MovieItem(filename: 'unknown.mp4', title: 'Unknown Flick');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -49,10 +43,7 @@ void main() {
             body: SizedBox(
               width: 160,
               height: 260,
-              child: MovieCard(
-                movie: movie,
-                baseUrl: 'http://127.0.0.1:8000',
-              ),
+              child: MovieCard(movie: movie, baseUrl: 'http://127.0.0.1:8000'),
             ),
           ),
         ),
@@ -88,17 +79,15 @@ void main() {
       );
 
       expect(find.byType(FractionallySizedBox), findsOneWidget);
-      final fractionalBox =
-          tester.widget<FractionallySizedBox>(find.byType(FractionallySizedBox));
+      final fractionalBox = tester.widget<FractionallySizedBox>(
+        find.byType(FractionallySizedBox),
+      );
       expect(fractionalBox.widthFactor, 0.45);
     });
 
     testWidgets('fires onTap callback on card tap', (tester) async {
       var tapped = false;
-      const movie = MovieItem(
-        filename: 'tap.mp4',
-        title: 'Tap Movie',
-      );
+      const movie = MovieItem(filename: 'tap.mp4', title: 'Tap Movie');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -121,10 +110,7 @@ void main() {
     });
 
     testWidgets('scales up and updates border on D-pad focus', (tester) async {
-      const movie = MovieItem(
-        filename: 'focus.mp4',
-        title: 'Focus Movie',
-      );
+      const movie = MovieItem(filename: 'focus.mp4', title: 'Focus Movie');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -132,18 +118,16 @@ void main() {
             body: SizedBox(
               width: 160,
               height: 260,
-              child: MovieCard(
-                movie: movie,
-                baseUrl: 'http://127.0.0.1:8000',
-              ),
+              child: MovieCard(movie: movie, baseUrl: 'http://127.0.0.1:8000'),
             ),
           ),
         ),
       );
 
       // Initially scale is 1.0
-      var animatedScale =
-          tester.widget<AnimatedScale>(find.byType(AnimatedScale));
+      var animatedScale = tester.widget<AnimatedScale>(
+        find.byType(AnimatedScale),
+      );
       expect(animatedScale.scale, 1.0);
 
       // Focus the InkWell
@@ -155,8 +139,9 @@ void main() {
       animatedScale = tester.widget<AnimatedScale>(find.byType(AnimatedScale));
       expect(animatedScale.scale, 1.05);
 
-      final animatedContainer =
-          tester.widget<AnimatedContainer>(find.byType(AnimatedContainer));
+      final animatedContainer = tester.widget<AnimatedContainer>(
+        find.byType(AnimatedContainer),
+      );
       final decoration = animatedContainer.decoration as BoxDecoration;
       expect((decoration.border as Border).top.color, AppColors.brandRed);
     });

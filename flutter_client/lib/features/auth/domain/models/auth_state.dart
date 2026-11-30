@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import 'user_identity.dart';
 
 /// Authentication state lifecycle statuses.
@@ -56,7 +57,9 @@ class AuthState {
 
   /// Whether the user has an active, authenticated identity on the server.
   bool get isAuthenticated =>
-      status == AuthStatus.authenticated && identity != null && identity!.role != 'guest';
+      status == AuthStatus.authenticated &&
+      identity != null &&
+      identity!.role != 'guest';
 
   /// Whether the current session possesses Administrator privileges (either via Admin identity
   /// or active verified Admin PIN).
@@ -68,7 +71,8 @@ class AuthState {
   bool get isGuest => !isAuthenticated;
 
   /// Whether an authentication or verification action is in flight.
-  bool get isLoading => status == AuthStatus.authenticating || status == AuthStatus.initial;
+  bool get isLoading =>
+      status == AuthStatus.authenticating || status == AuthStatus.initial;
 
   AuthState copyWith({
     AuthStatus? status,
@@ -100,13 +104,8 @@ class AuthState {
           errorMessage == other.errorMessage;
 
   @override
-  int get hashCode => Object.hash(
-        status,
-        identity,
-        sessionToken,
-        activeAdminPin,
-        errorMessage,
-      );
+  int get hashCode =>
+      Object.hash(status, identity, sessionToken, activeAdminPin, errorMessage);
 
   @override
   String toString() {

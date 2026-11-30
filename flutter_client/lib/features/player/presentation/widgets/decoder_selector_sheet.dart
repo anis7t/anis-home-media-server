@@ -97,7 +97,10 @@ class DecoderSelectorSheet extends StatelessWidget {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, color: Colors.white54),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white54,
+                      ),
                       onPressed: () => Navigator.of(context).pop(),
                       tooltip: 'Close',
                     ),
@@ -129,15 +132,15 @@ class DecoderSelectorSheet extends StatelessWidget {
                             color: isFocused
                                 ? Colors.white12
                                 : (isSelected
-                                    ? const Color(0x20FF334B)
-                                    : Colors.transparent),
+                                      ? const Color(0x20FF334B)
+                                      : Colors.transparent),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: isFocused
                                   ? const Color(0xFFFF334B)
                                   : (isSelected
-                                      ? const Color(0x60FF334B)
-                                      : Colors.transparent),
+                                        ? const Color(0x60FF334B)
+                                        : Colors.transparent),
                               width: isFocused ? 2 : 1,
                             ),
                           ),

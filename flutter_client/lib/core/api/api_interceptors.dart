@@ -1,6 +1,8 @@
 import 'dart:io' show Platform;
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+
 import '../../features/auth/data/auth_secure_storage.dart';
 import '../device/domain/device_capabilities.dart';
 import '../errors/app_exception.dart';
@@ -21,8 +23,8 @@ String? _extractAndroidVersion({
       .firstMatch(operatingSystemVersion);
   if (androidPrefix != null) return androidPrefix.group(1);
 
-  final barePrefix =
-      RegExp(r'^([0-9]+(?:\.[0-9]+)*)\b').firstMatch(operatingSystemVersion.trim());
+  final barePrefix = RegExp(r'^([0-9]+(?:\.[0-9]+)*)\b')
+      .firstMatch(operatingSystemVersion.trim());
   return barePrefix?.group(1);
 }
 
@@ -98,16 +100,16 @@ class DeviceAuthInterceptor extends Interceptor {
       final platformStr = kIsWeb
           ? 'Web'
           : Platform.isWindows
-              ? 'Windows'
-              : Platform.isAndroid
-                  ? 'Android'
-                  : Platform.isIOS
-                      ? 'iOS'
-                      : Platform.isMacOS
-                          ? 'macOS'
-                          : Platform.isLinux
-                              ? 'Linux'
-                              : 'Unknown';
+          ? 'Windows'
+          : Platform.isAndroid
+          ? 'Android'
+          : Platform.isIOS
+          ? 'iOS'
+          : Platform.isMacOS
+          ? 'macOS'
+          : Platform.isLinux
+          ? 'Linux'
+          : 'Unknown';
 
       final capabilities = capabilitiesReader?.call();
       final isTv = capabilities?.isTv ?? false;
@@ -133,12 +135,14 @@ class DeviceAuthInterceptor extends Interceptor {
           final sessionCookie = 'session_token=$token';
           options.headers['Cookie'] =
               existingCookie != null && existingCookie.isNotEmpty
-                  ? '$existingCookie; $sessionCookie'
-                  : sessionCookie;
+              ? '$existingCookie; $sessionCookie'
+              : sessionCookie;
         }
       }
     } catch (e) {
-      debugPrint('[DeviceAuthInterceptor] Failed to attach device identity or auth: $e');
+      debugPrint(
+        '[DeviceAuthInterceptor] Failed to attach device identity or auth: $e',
+      );
     }
 
     handler.next(options);

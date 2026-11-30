@@ -29,7 +29,9 @@ class DeviceItemCard extends ConsumerWidget {
           children: [
             Text(
               'Enter a friendly name for "${device.displayName}":',
-              style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary),
+              style: AppTypography.labelSmall.copyWith(
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -52,7 +54,10 @@ class DeviceItemCard extends ConsumerWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -87,12 +92,17 @@ class DeviceItemCard extends ConsumerWidget {
         title: Text('Revoke Device?', style: AppTypography.titleLarge),
         content: Text(
           'Are you sure you want to remove "${device.displayName}" from registered devices?\n\nIf active, it will be deregistered and must reconnect.',
-          style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary),
+          style: AppTypography.bodyMedium.copyWith(
+            color: AppColors.textSecondary,
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -114,7 +124,8 @@ class DeviceItemCard extends ConsumerWidget {
 
   Color _getStatusColor() {
     if (device.isActive) return AppColors.statusSuccess;
-    if (device.lastSeenAgo.contains('minute') || device.lastSeenAgo.contains('now')) {
+    if (device.lastSeenAgo.contains('minute') ||
+        device.lastSeenAgo.contains('now')) {
       return AppColors.statusWarning;
     }
     return AppColors.textMuted;
@@ -184,7 +195,10 @@ class DeviceItemCard extends ConsumerWidget {
                         if (device.isCurrent) ...[
                           const SizedBox(width: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.brandRed.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(4),
@@ -219,7 +233,9 @@ class DeviceItemCard extends ConsumerWidget {
                         const SizedBox(width: 6),
                         Text(
                           _getStatusLabel(),
-                          style: AppTypography.labelSmall.copyWith(color: AppColors.textMuted),
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.textMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -227,7 +243,11 @@ class DeviceItemCard extends ConsumerWidget {
                 ),
               ),
               PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert_rounded, color: AppColors.textMuted, size: 20),
+                icon: const Icon(
+                  Icons.more_vert_rounded,
+                  color: AppColors.textMuted,
+                  size: 20,
+                ),
                 color: AppColors.surfaceElevated,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -245,7 +265,11 @@ class DeviceItemCard extends ConsumerWidget {
                     value: 'rename',
                     child: Row(
                       children: [
-                        Icon(Icons.edit_outlined, size: 18, color: AppColors.textSecondary),
+                        Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: AppColors.textSecondary,
+                        ),
                         SizedBox(width: 8),
                         Text('Rename Device'),
                       ],
@@ -255,9 +279,16 @@ class DeviceItemCard extends ConsumerWidget {
                     value: 'delete',
                     child: Row(
                       children: [
-                        Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.brandRed),
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: AppColors.brandRed,
+                        ),
                         SizedBox(width: 8),
-                        Text('Revoke / Forget', style: TextStyle(color: AppColors.brandRed)),
+                        Text(
+                          'Revoke / Forget',
+                          style: TextStyle(color: AppColors.brandRed),
+                        ),
                       ],
                     ),
                   ),
@@ -276,7 +307,8 @@ class DeviceItemCard extends ConsumerWidget {
                 _buildInfoBadge(Icons.terminal_rounded, device.deviceOs!),
               if (device.clientIp != null && device.clientIp!.isNotEmpty)
                 _buildInfoBadge(Icons.network_check_rounded, device.clientIp!),
-              if (device.connectionType != null && device.connectionType!.isNotEmpty)
+              if (device.connectionType != null &&
+                  device.connectionType!.isNotEmpty)
                 _buildInfoBadge(Icons.hub_rounded, device.connectionType!),
             ],
           ),
@@ -300,7 +332,10 @@ class DeviceItemCard extends ConsumerWidget {
           const SizedBox(width: 4),
           Text(
             text,
-            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
           ),
         ],
       ),

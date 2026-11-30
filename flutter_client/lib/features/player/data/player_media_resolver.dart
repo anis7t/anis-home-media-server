@@ -48,7 +48,8 @@ class PlayerMediaResolver {
       return rawMediaUrl;
     }
     final parsed = Uri.tryParse(rawMediaUrl);
-    final isLocalhost = parsed == null ||
+    final isLocalhost =
+        parsed == null ||
         !parsed.hasScheme ||
         parsed.host == '127.0.0.1' ||
         parsed.host == 'localhost';
@@ -59,7 +60,10 @@ class PlayerMediaResolver {
           !activeConnectionServerUrl.contains('127.0.0.1') &&
           !activeConnectionServerUrl.contains('localhost')) {
         final server = activeConnectionServerUrl.endsWith('/')
-            ? activeConnectionServerUrl.substring(0, activeConnectionServerUrl.length - 1)
+            ? activeConnectionServerUrl.substring(
+                0,
+                activeConnectionServerUrl.length - 1,
+              )
             : activeConnectionServerUrl;
         final path = (parsed != null && parsed.hasScheme)
             ? (parsed.hasQuery ? '${parsed.path}?${parsed.query}' : parsed.path)
@@ -72,7 +76,10 @@ class PlayerMediaResolver {
           !savedSettingsServerUrl.contains('127.0.0.1') &&
           !savedSettingsServerUrl.contains('localhost')) {
         final server = savedSettingsServerUrl.endsWith('/')
-            ? savedSettingsServerUrl.substring(0, savedSettingsServerUrl.length - 1)
+            ? savedSettingsServerUrl.substring(
+                0,
+                savedSettingsServerUrl.length - 1,
+              )
             : savedSettingsServerUrl;
         final path = (parsed != null && parsed.hasScheme)
             ? (parsed.hasQuery ? '${parsed.path}?${parsed.query}' : parsed.path)
@@ -123,13 +130,17 @@ class PlayerMediaResolver {
     if (uri == null) return url;
     final path = uri.path;
     if (path.startsWith('/hls/')) return url;
-    final sub = path.startsWith('/media/') ? path.substring('/media/'.length) : path;
+    final sub = path.startsWith('/media/')
+        ? path.substring('/media/'.length)
+        : path;
     final clean = sub.startsWith('/') ? sub.substring(1) : sub;
     final hlsPath = '/hls/$clean/master.m3u8';
     return uri
         .replace(
           path: hlsPath,
-          queryParameters: uri.queryParameters.isEmpty ? null : uri.queryParameters,
+          queryParameters: uri.queryParameters.isEmpty
+              ? null
+              : uri.queryParameters,
         )
         .toString();
   }
@@ -147,12 +158,15 @@ class PlayerMediaResolver {
         : serverOrigin;
     final encoded = Uri.encodeComponent(filename);
 
-    if (quality == 'source' || (quality == 'auto' && mode == PlaybackMode.directPlay)) {
+    if (quality == 'source' ||
+        (quality == 'auto' && mode == PlaybackMode.directPlay)) {
       return '$origin/media/$encoded';
     }
     // If the movie is native 4K and the client supports Direct Play, selecting 2160p (or 4k)
     // cleanly routes to Direct Play to preserve uncompressed bitstream quality with zero transcode overhead.
-    if ((quality == '2160p' || quality == '4k') && mode == PlaybackMode.directPlay && isNative4K) {
+    if ((quality == '2160p' || quality == '4k') &&
+        mode == PlaybackMode.directPlay &&
+        isNative4K) {
       return '$origin/media/$encoded';
     }
     if (quality == 'auto' || quality == 'default') {
@@ -203,23 +217,28 @@ class PlayerMediaResolver {
         validateStatus: (status) => status != null && status < 500,
       ),
     );
-    if (res.statusCode == 200 && res.data != null && res.data['tracks'] is List) {
+    if (res.statusCode == 200 &&
+        res.data != null &&
+        res.data['tracks'] is List) {
       final rawTracks = res.data['tracks'] as List;
       final sidecars = <PlayerSubtitleTrack>[];
       for (final item in rawTracks) {
         if (item is Map) {
           final src = item['src'] as String? ?? '';
-          final label = item['label'] as String? ?? item['name'] as String? ?? 'Subtitle';
+          final label =
+              item['label'] as String? ?? item['name'] as String? ?? 'Subtitle';
           final lang = item['lang'] as String?;
           final isDefault = item['default'] == true;
           final fullUrl = src.startsWith('http') ? src : '$serverOrigin$src';
-          sidecars.add(PlayerSubtitleTrack(
-            id: fullUrl,
-            title: label,
-            language: lang,
-            isExternal: true,
-            isDefault: isDefault,
-          ));
+          sidecars.add(
+            PlayerSubtitleTrack(
+              id: fullUrl,
+              title: label,
+              language: lang,
+              isExternal: true,
+              isDefault: isDefault,
+            ),
+          );
         }
       }
       return sidecars;
@@ -271,55 +290,81 @@ class PlayerMediaResolver {
     }
 
     // Fallback: If overview is missing or empty, fetch from the /movie/$encoded HTML page in background
-    if (meta['overview'] == null || meta['overview'].toString().trim().isEmpty) {
+    if (meta['overview'] == null ||
+        meta['overview'].toString().trim().isEmpty) {
       final pageUrl = '$serverOrigin/movie/$encoded';
-      dio.get(
-        pageUrl,
-        cancelToken: cancelToken,
-        options: Options(
-          responseType: ResponseType.plain,
-          validateStatus: (status) => status != null && status < 500,
-        ),
-      ).then((pageRes) {
-        if (pageRes.statusCode == 200 && pageRes.data != null) {
-          final html = pageRes.data.toString();
-          final synMatch = RegExp(r'class="synopsis-text">\s*(.*?)\s*</p>', dotAll: true).firstMatch(html);
-          if (synMatch != null && synMatch.group(1) != null) {
-            var syn = synMatch.group(1)!.trim();
-            syn = syn
-                .replaceAll('&amp;', '&')
-                .replaceAll('&quot;', '"')
-                .replaceAll('&#39;', "'")
-                .replaceAll('&lt;', '<')
-                .replaceAll('&gt;', '>');
-            if (syn.isNotEmpty && !syn.toLowerCase().contains('no synopsis')) {
-              meta['overview'] = syn;
+      dio
+          .get(
+            pageUrl,
+            cancelToken: cancelToken,
+            options: Options(
+              responseType: ResponseType.plain,
+              validateStatus: (status) => status != null && status < 500,
+            ),
+          )
+          .then((pageRes) {
+            if (pageRes.statusCode == 200 && pageRes.data != null) {
+              final html = pageRes.data.toString();
+              final synMatch = RegExp(
+                r'class="synopsis-text">\s*(.*?)\s*</p>',
+                dotAll: true,
+              ).firstMatch(html);
+              if (synMatch != null && synMatch.group(1) != null) {
+                var syn = synMatch.group(1)!.trim();
+                syn = syn
+                    .replaceAll('&amp;', '&')
+                    .replaceAll('&quot;', '"')
+                    .replaceAll('&#39;', "'")
+                    .replaceAll('&lt;', '<')
+                    .replaceAll('&gt;', '>');
+                if (syn.isNotEmpty &&
+                    !syn.toLowerCase().contains('no synopsis')) {
+                  meta['overview'] = syn;
+                }
+              }
+              final titleMatch = RegExp(
+                r'<h1 class="movie-title">\s*(.*?)\s*</h1>',
+              ).firstMatch(html);
+              if (titleMatch != null &&
+                  titleMatch.group(1) != null &&
+                  meta['title'] == null) {
+                meta['title'] = titleMatch.group(1)!.trim();
+              }
+              final yearMatch = RegExp(
+                r'<span class="meta-pill">(\d{4})</span>',
+              ).firstMatch(html);
+              if (yearMatch != null &&
+                  yearMatch.group(1) != null &&
+                  meta['year'] == null) {
+                meta['year'] = yearMatch.group(1)!.trim();
+              }
+              final ratingMatch = RegExp(
+                r'<span class="badge-score">★\s*([\d\.]+)',
+              ).firstMatch(html);
+              if (ratingMatch != null &&
+                  ratingMatch.group(1) != null &&
+                  meta['rating'] == null) {
+                meta['rating'] = double.tryParse(ratingMatch.group(1)!.trim());
+              }
+              final genreBlock = RegExp(
+                r'<div class="genre-chips">(.*?)</div>',
+                dotAll: true,
+              ).firstMatch(html)?.group(1);
+              if (genreBlock != null && meta['genres'] == null) {
+                final genres = RegExp(r'<span>([^<]+)</span>')
+                    .allMatches(genreBlock)
+                    .map((m) => m.group(1)!.trim())
+                    .toList();
+                if (genres.isNotEmpty) {
+                  meta['genres'] = genres.join(', ');
+                }
+              }
+              if (onOverviewResolved != null) {
+                onOverviewResolved(meta);
+              }
             }
-          }
-          final titleMatch = RegExp(r'<h1 class="movie-title">\s*(.*?)\s*</h1>').firstMatch(html);
-          if (titleMatch != null && titleMatch.group(1) != null && meta['title'] == null) {
-            meta['title'] = titleMatch.group(1)!.trim();
-          }
-          final yearMatch = RegExp(r'<span class="meta-pill">(\d{4})</span>').firstMatch(html);
-          if (yearMatch != null && yearMatch.group(1) != null && meta['year'] == null) {
-            meta['year'] = yearMatch.group(1)!.trim();
-          }
-          final ratingMatch = RegExp(r'<span class="badge-score">★\s*([\d\.]+)').firstMatch(html);
-          if (ratingMatch != null && ratingMatch.group(1) != null && meta['rating'] == null) {
-            meta['rating'] = double.tryParse(ratingMatch.group(1)!.trim());
-          }
-          final genreBlock = RegExp(r'<div class="genre-chips">(.*?)</div>', dotAll: true).firstMatch(html)?.group(1);
-          if (genreBlock != null && meta['genres'] == null) {
-            final genres = RegExp(r'<span>([^<]+)</span>').allMatches(genreBlock).map((m) => m.group(1)!.trim()).toList();
-            if (genres.isNotEmpty) {
-              meta['genres'] = genres.join(', ');
-            }
-          }
-          if (onOverviewResolved != null) {
-            onOverviewResolved(meta);
-          }
-        }
-      }).catchError((_) {});
+          })
+          .catchError((_) {});
     }
     return meta;
   }

@@ -20,30 +20,55 @@ class _Server {
 
   Future<Response<dynamic>> handle(RequestOptions options) async {
     if (options.path == '/api/cast/devices') {
-      return Response(requestOptions: options, statusCode: 200, data: {
-        'ok': true,
-        'scanning': false,
-        'devices': devices,
-      });
+      return Response(
+        requestOptions: options,
+        statusCode: 200,
+        data: {'ok': true, 'scanning': false, 'devices': devices},
+      );
     }
     if (options.path == '/api/cast/play') {
       final body = Map<String, dynamic>.from(options.data as Map);
       posts.add(body);
       if (playError != null) {
-        return Response(requestOptions: options, statusCode: 400, data: {'ok': false, 'error': playError});
+        return Response(
+          requestOptions: options,
+          statusCode: 400,
+          data: {'ok': false, 'error': playError},
+        );
       }
-      return Response(requestOptions: options, statusCode: 200, data: {'ok': true});
+      return Response(
+        requestOptions: options,
+        statusCode: 200,
+        data: {'ok': true},
+      );
     }
-    return Response(requestOptions: options, statusCode: 200, data: {'ok': true});
+    return Response(
+      requestOptions: options,
+      statusCode: 200,
+      data: {'ok': true},
+    );
   }
 }
 
-const _tv = {'id': 'dlna:uuid:tv', 'name': 'TV', 'kind': 'dlna', 'model': 'UA43DU7000', 'host': '192.168.1.8'};
-const _chromecast = {'id': 'cast:abc', 'name': 'Living room', 'kind': 'cast', 'model': 'Chromecast Ultra'};
+const _tv = {
+  'id': 'dlna:uuid:tv',
+  'name': 'TV',
+  'kind': 'dlna',
+  'model': 'UA43DU7000',
+  'host': '192.168.1.8',
+};
+const _chromecast = {
+  'id': 'cast:abc',
+  'name': 'Living room',
+  'kind': 'cast',
+  'model': 'Chromecast Ultra',
+};
 
 void main() {
   ApiClient mockApiClient(_Server server) {
-    final deviceService = DeviceIdentityService(secureStorage: MockSecureStorage());
+    final deviceService = DeviceIdentityService(
+      secureStorage: MockSecureStorage(),
+    );
     final customDio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8000'));
     customDio.interceptors.add(
       InterceptorsWrapper(
@@ -74,7 +99,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          castRepositoryProvider.overrideWithValue(CastRepository(mockApiClient(server))),
+          castRepositoryProvider.overrideWithValue(
+            CastRepository(mockApiClient(server)),
+          ),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -98,7 +125,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('lists the devices the server found, with their protocol', (tester) async {
+  testWidgets('lists the devices the server found, with their protocol', (
+    tester,
+  ) async {
     await pumpSheet(tester, _Server(devices: [_tv, _chromecast]));
 
     expect(find.text('Cast to device'), findsOneWidget);
@@ -109,7 +138,9 @@ void main() {
     expect(find.byIcon(Icons.cast_rounded), findsOneWidget);
   });
 
-  testWidgets('tapping a device hands the file over and reports it', (tester) async {
+  testWidgets('tapping a device hands the file over and reports it', (
+    tester,
+  ) async {
     final server = _Server(devices: [_tv, _chromecast]);
     String? started;
     await pumpSheet(tester, server, onStarted: (name) => started = name);
@@ -120,30 +151,49 @@ void main() {
     expect(server.posts.single['device_id'], 'dlna:uuid:tv');
     expect(server.posts.single['filename'], 'Batman.mp4');
     expect(started, 'TV');
-    expect(find.text('Cast to device'), findsNothing, reason: 'the sheet closes once the device takes over');
-  });
-
-  testWidgets("a refusal shows the server's own reason and keeps the sheet open", (tester) async {
-    final server = _Server(
-      devices: [_chromecast],
-      playError: 'Chromecast cannot play .mkv directly - no HLS version is cached yet.',
+    expect(
+      find.text('Cast to device'),
+      findsNothing,
+      reason: 'the sheet closes once the device takes over',
     );
-    await pumpSheet(tester, server);
-
-    await tester.tap(find.text('Living room'));
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('no HLS version is cached yet'), findsOneWidget);
-    expect(find.text('Cast to device'), findsOneWidget, reason: 'the user must be able to pick another device');
   });
 
-  testWidgets('an empty result explains itself instead of showing a blank list', (tester) async {
-    await pumpSheet(tester, _Server());
+  testWidgets(
+    "a refusal shows the server's own reason and keeps the sheet open",
+    (tester) async {
+      final server = _Server(
+        devices: [_chromecast],
+        playError: 'Chromecast cannot play .mkv directly - no HLS version is cached yet.',
+      );
+      await pumpSheet(tester, server);
 
-    expect(find.textContaining('No cast devices found'), findsOneWidget);
-  });
+      await tester.tap(find.text('Living room'));
+      await tester.pumpAndSettle();
 
-  testWidgets('without a file the sheet only manages the session', (tester) async {
+      expect(
+        find.textContaining('no HLS version is cached yet'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Cast to device'),
+        findsOneWidget,
+        reason: 'the user must be able to pick another device',
+      );
+    },
+  );
+
+  testWidgets(
+    'an empty result explains itself instead of showing a blank list',
+    (tester) async {
+      await pumpSheet(tester, _Server());
+
+      expect(find.textContaining('No cast devices found'), findsOneWidget);
+    },
+  );
+
+  testWidgets('without a file the sheet only manages the session', (
+    tester,
+  ) async {
     final server = _Server(devices: [_tv]);
     await pumpSheet(tester, server, filename: null);
 

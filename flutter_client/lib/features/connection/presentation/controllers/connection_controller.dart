@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/api/api_client.dart';
 import '../../../../core/storage/device_identity_service.dart';
 import '../../../../core/storage/settings_service.dart';
@@ -29,10 +30,7 @@ class ConnectionController extends Notifier<ServerConnectionState> {
 
     _apiClient.updateBaseUrl(savedUrl);
 
-    state = state.copyWith(
-      serverUrl: savedUrl,
-      deviceId: devId,
-    );
+    state = state.copyWith(serverUrl: savedUrl, deviceId: devId);
   }
 
   void updateUrl(String newUrl) {
@@ -51,9 +49,7 @@ class ConnectionController extends Notifier<ServerConnectionState> {
       errorMessage: null,
     );
 
-    final result = await _apiClient.testConnection(
-      overrideUrl: sanitized,
-    );
+    final result = await _apiClient.testConnection(overrideUrl: sanitized);
 
     if (result.success) {
       state = state.copyWith(
@@ -78,10 +74,7 @@ class ConnectionController extends Notifier<ServerConnectionState> {
       final sanitized = SettingsService.sanitizeUrl(state.serverUrl);
       await _settingsService.setServerBaseUrl(sanitized);
       _apiClient.updateBaseUrl(sanitized);
-      state = state.copyWith(
-        serverUrl: sanitized,
-        isSaving: false,
-      );
+      state = state.copyWith(serverUrl: sanitized, isSaving: false);
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -95,5 +88,5 @@ class ConnectionController extends Notifier<ServerConnectionState> {
 
 final connectionControllerProvider =
     NotifierProvider<ConnectionController, ServerConnectionState>(() {
-  return ConnectionController();
-});
+      return ConnectionController();
+    });

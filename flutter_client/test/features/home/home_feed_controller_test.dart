@@ -71,42 +71,45 @@ void main() {
       expect(state.hasMoreRails, isFalse);
     });
 
-    test('correctly partitions recentlyAdded, genre rails, and decade buckets', () {
-      container = ProviderContainer(
-        overrides: [
-          libraryControllerProvider.overrideWith(
-            () => _FakePopulatedLibraryController(testMovies),
-          ),
-        ],
-      );
+    test(
+      'correctly partitions recentlyAdded, genre rails, and decade buckets',
+      () {
+        container = ProviderContainer(
+          overrides: [
+            libraryControllerProvider.overrideWith(
+              () => _FakePopulatedLibraryController(testMovies),
+            ),
+          ],
+        );
 
-      final state = container.read(homeFeedControllerProvider);
+        final state = container.read(homeFeedControllerProvider);
 
-      // 1. Recently Added should be sorted by updatedAt desc
-      expect(state.recentlyAdded.first.title, 'Sci-Fi Gem'); // 2026-10-22
-      expect(state.recentlyAdded[1].title, 'Action Movie 1'); // 2026-10-20
-      expect(state.recentlyAdded.last.title, 'Emotional Drama'); // 2026-10-01
+        // 1. Recently Added should be sorted by updatedAt desc
+        expect(state.recentlyAdded.first.title, 'Sci-Fi Gem'); // 2026-10-22
+        expect(state.recentlyAdded[1].title, 'Action Movie 1'); // 2026-10-20
+        expect(state.recentlyAdded.last.title, 'Emotional Drama'); // 2026-10-01
 
-      // 2. Genre rails: Action has 2 movies, Thriller (1), Sci-Fi (1), Drama (1), Comedy (1)
-      expect(state.allGenreSections.first.genre, 'Action');
-      expect(state.allGenreSections.first.totalCount, 2);
+        // 2. Genre rails: Action has 2 movies, Thriller (1), Sci-Fi (1), Drama (1), Comedy (1)
+        expect(state.allGenreSections.first.genre, 'Action');
+        expect(state.allGenreSections.first.totalCount, 2);
 
-      // Verify movies within Action rail are sorted by rating desc
-      expect(state.allGenreSections.first.movies.first.rating, 8.5);
-      expect(state.allGenreSections.first.movies.last.rating, 7.2);
+        // Verify movies within Action rail are sorted by rating desc
+        expect(state.allGenreSections.first.movies.first.rating, 8.5);
+        expect(state.allGenreSections.first.movies.last.rating, 7.2);
 
-      // 3. Decade buckets:
-      // 2020s: 2 (2024, 2022)
-      // 2010s: 1 (2015)
-      // 2000s: 1 (2005)
-      // Classic Cinema (<1990): 1 (1985)
-      final decadeLabels = state.decadeSections.map((d) => d.label).toList();
-      expect(decadeLabels, contains('2020s'));
-      expect(decadeLabels, contains('2010s'));
-      expect(decadeLabels, contains('2000s'));
-      expect(decadeLabels, contains('Classic Cinema (<1990)'));
-      expect(decadeLabels, isNot(contains('1990s'))); // 0 movies in 1990s
-    });
+        // 3. Decade buckets:
+        // 2020s: 2 (2024, 2022)
+        // 2010s: 1 (2015)
+        // 2000s: 1 (2005)
+        // Classic Cinema (<1990): 1 (1985)
+        final decadeLabels = state.decadeSections.map((d) => d.label).toList();
+        expect(decadeLabels, contains('2020s'));
+        expect(decadeLabels, contains('2010s'));
+        expect(decadeLabels, contains('2000s'));
+        expect(decadeLabels, contains('Classic Cinema (<1990)'));
+        expect(decadeLabels, isNot(contains('1990s'))); // 0 movies in 1990s
+      },
+    );
 
     test('lazy rail pagination increments visible rails', () {
       container = ProviderContainer(

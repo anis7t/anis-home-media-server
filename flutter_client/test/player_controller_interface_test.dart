@@ -218,9 +218,12 @@ void main() {
 
         await sub.cancel();
         await controller.dispose();
-      });
+      },
+    );
 
-      test('DecoderMode enum and extension properties work as expected', () async {
+    test(
+      'DecoderMode enum and extension properties work as expected',
+      () async {
         final controller = MockPlayerController();
         expect(controller.decoderMode, DecoderMode.hardwareDirect);
 
@@ -235,6 +238,7 @@ void main() {
 
         await controller.setDecoderMode(DecoderMode.software);
         expect(controller.decoderMode, DecoderMode.software);
-      });
-    });
+      },
+    );
+  });
 }

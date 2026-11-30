@@ -81,11 +81,17 @@ class PlayerErrorCard extends StatelessWidget {
                     label: const Text('Back'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white70,
-                      side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.2),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
                     ),
                   ),
-                if (onBack != null && onRetry != null) const SizedBox(width: 12),
+                if (onBack != null && onRetry != null)
+                  const SizedBox(width: 12),
                 if (onRetry != null)
                   ElevatedButton.icon(
                     onPressed: onRetry,
@@ -94,7 +100,10 @@ class PlayerErrorCard extends StatelessWidget {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFFF334B),
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
                     ),
                   ),
               ],

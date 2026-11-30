@@ -99,7 +99,8 @@ class PlayerKeyDispatcher {
             key == LogicalKeyboardKey.keyK) {
           onCommitDpadScrub?.call();
           return true;
-        } else if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
+        } else if (key == LogicalKeyboardKey.escape ||
+            key == LogicalKeyboardKey.goBack) {
           onCancelDpadScrub?.call();
           return true;
         } else if (key == LogicalKeyboardKey.arrowDown) {
@@ -111,7 +112,8 @@ class PlayerKeyDispatcher {
 
       // If controls are hidden: any D-pad input reveals controls
       if (!controlsVisible) {
-        if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyJ) {
+        if (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.keyJ) {
           onUserInteraction();
           final step = holdStep(dpadHoldCount);
           onSeekRelative(-step);
@@ -120,7 +122,8 @@ class PlayerKeyDispatcher {
             onRequestSeekPreview(Duration.zero);
           }
           return true;
-        } else if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyL) {
+        } else if (key == LogicalKeyboardKey.arrowRight ||
+            key == LogicalKeyboardKey.keyL) {
           onUserInteraction();
           final step = holdStep(dpadHoldCount);
           onSeekRelative(step);
@@ -138,11 +141,13 @@ class PlayerKeyDispatcher {
           onSetTvFocusZone(TvPlayerFocusZone.controls);
           onSetTvFocusedControlIndex(1); // Default to Play/Pause
           return true;
-        } else if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+        } else if (key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown) {
           onUserInteraction();
           onSetTvFocusZone(TvPlayerFocusZone.timeline);
           return true;
-        } else if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
+        } else if (key == LogicalKeyboardKey.escape ||
+            key == LogicalKeyboardKey.goBack) {
           onHandleBack(forceExit: false);
           return true;
         }
@@ -151,7 +156,6 @@ class PlayerKeyDispatcher {
 
       // Controls ARE currently visible:
       onUserInteraction(); // Resets auto-hide timer
-
 
       // D-Pad UP: Move from controls into timeline
       if (key == LogicalKeyboardKey.arrowUp) {
@@ -172,12 +176,15 @@ class PlayerKeyDispatcher {
       }
 
       // D-Pad LEFT
-      if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyJ) {
+      if (key == LogicalKeyboardKey.arrowLeft ||
+          key == LogicalKeyboardKey.keyJ) {
         if (tvFocusZone == TvPlayerFocusZone.timeline) {
           final step = holdStep(dpadHoldCount);
           onSeekRelative(-step);
           if (onRequestSeekPreview != null) {
-            onRequestSeekPreview(Duration.zero); // caller resolves actual target
+            onRequestSeekPreview(
+              Duration.zero,
+            ); // caller resolves actual target
           }
           return true;
         } else {
@@ -190,17 +197,21 @@ class PlayerKeyDispatcher {
       }
 
       // D-Pad RIGHT
-      if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyL) {
+      if (key == LogicalKeyboardKey.arrowRight ||
+          key == LogicalKeyboardKey.keyL) {
         if (tvFocusZone == TvPlayerFocusZone.timeline) {
           final step = holdStep(dpadHoldCount);
           onSeekRelative(step);
           if (onRequestSeekPreview != null) {
-            onRequestSeekPreview(Duration.zero); // caller resolves actual target
+            onRequestSeekPreview(
+              Duration.zero,
+            ); // caller resolves actual target
           }
           return true;
         } else {
           // Only move focus on fresh key-down, not on held repeats
-          if (event is KeyDownEvent && tvFocusedControlIndex < tvControlCount - 1) {
+          if (event is KeyDownEvent &&
+              tvFocusedControlIndex < tvControlCount - 1) {
             onSetTvFocusedControlIndex(tvFocusedControlIndex + 1);
           }
           return true;
@@ -243,7 +254,8 @@ class PlayerKeyDispatcher {
       }
 
       // BACK KEY on TV (Controls are visible: perform normal player exit)
-      if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
+      if (key == LogicalKeyboardKey.escape ||
+          key == LogicalKeyboardKey.goBack) {
         onHandleBack(forceExit: false);
         return true;
       }
@@ -271,7 +283,8 @@ class PlayerKeyDispatcher {
     if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyJ) {
       onSeekRelative(-10);
       return true;
-    } else if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyL) {
+    } else if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.keyL) {
       onSeekRelative(10);
       return true;
     }
@@ -281,7 +294,10 @@ class PlayerKeyDispatcher {
       } else {
         final next = (volume + 5.0).clamp(0.0, 100.0);
         onVolumeChanged(next);
-        onShowHudToast('${next.round()}% Volume', icon: Icons.volume_up_rounded);
+        onShowHudToast(
+          '${next.round()}% Volume',
+          icon: Icons.volume_up_rounded,
+        );
       }
       return true;
     } else if (key == LogicalKeyboardKey.arrowDown) {
@@ -290,7 +306,10 @@ class PlayerKeyDispatcher {
       } else {
         final next = (volume - 5.0).clamp(0.0, 100.0);
         onVolumeChanged(next);
-        onShowHudToast('${next.round()}% Volume', icon: Icons.volume_down_rounded);
+        onShowHudToast(
+          '${next.round()}% Volume',
+          icon: Icons.volume_down_rounded,
+        );
       }
       return true;
     }

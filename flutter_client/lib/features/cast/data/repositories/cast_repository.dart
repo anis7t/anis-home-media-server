@@ -39,44 +39,74 @@ class CastRepository {
       if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
         return CastDiscovery.fromJson(response.data as Map<String, dynamic>);
       }
-      throw ServerException('Unexpected response from /api/cast/devices', statusCode: response.statusCode);
+      throw ServerException(
+        'Unexpected response from /api/cast/devices',
+        statusCode: response.statusCode,
+      );
     } on DioException catch (e) {
       throw NetworkException(_messageFor(e, 'Could not list cast devices'));
     }
   }
 
   /// Asks a device to play [filename]. The server builds the URL it hands over.
-  Future<void> play({required String deviceId, required String filename, Duration? position}) async {
+  Future<void> play({
+    required String deviceId,
+    required String filename,
+    Duration? position,
+  }) async {
     await _ensureBaseUrl();
     try {
-      final payload = <String, dynamic>{'device_id': deviceId, 'filename': filename};
-      if (position != null) payload['position'] = position.inMilliseconds / 1000.0;
+      final payload = <String, dynamic>{
+        'device_id': deviceId,
+        'filename': filename,
+      };
+      if (position != null) {
+        payload['position'] = position.inMilliseconds / 1000.0;
+      }
       final response = await _dio.post('/api/cast/play', data: payload);
       _requireOk(response);
     } on DioException catch (e) {
-      throw ServerException(_messageFor(e, 'Could not start casting'), statusCode: e.response?.statusCode);
+      throw ServerException(
+        _messageFor(e, 'Could not start casting'),
+        statusCode: e.response?.statusCode,
+      );
     }
   }
 
   /// play / pause / stop / seek / volume.
-  Future<void> control({required String deviceId, required String action, double? value}) async {
+  Future<void> control({
+    required String deviceId,
+    required String action,
+    double? value,
+  }) async {
     await _ensureBaseUrl();
     try {
-      final payload = <String, dynamic>{'device_id': deviceId, 'action': action};
+      final payload = <String, dynamic>{
+        'device_id': deviceId,
+        'action': action,
+      };
       if (value != null) payload['value'] = value;
       final response = await _dio.post('/api/cast/control', data: payload);
       _requireOk(response);
     } on DioException catch (e) {
-      throw ServerException(_messageFor(e, 'Device did not accept $action'), statusCode: e.response?.statusCode);
+      throw ServerException(
+        _messageFor(e, 'Device did not accept $action'),
+        statusCode: e.response?.statusCode,
+      );
     }
   }
 
   Future<CastPlaybackStatus?> status(String deviceId) async {
     await _ensureBaseUrl();
     try {
-      final response = await _dio.get('/api/cast/status', queryParameters: {'device_id': deviceId});
+      final response = await _dio.get(
+        '/api/cast/status',
+        queryParameters: {'device_id': deviceId},
+      );
       final data = response.data;
-      if (response.statusCode == 200 && data is Map<String, dynamic> && data['ok'] == true) {
+      if (response.statusCode == 200 &&
+          data is Map<String, dynamic> &&
+          data['ok'] == true) {
         return CastPlaybackStatus.fromJson(data);
       }
       return null;
@@ -88,7 +118,9 @@ class CastRepository {
   void _requireOk(Response response) {
     final data = response.data;
     if (response.statusCode == 200 && data is Map && data['ok'] == true) return;
-    final message = (data is Map ? data['error']?.toString() : null) ?? 'Cast request failed';
+    final message =
+        (data is Map ? data['error']?.toString() : null) ??
+        'Cast request failed';
     throw ServerException(message, statusCode: response.statusCode);
   }
 

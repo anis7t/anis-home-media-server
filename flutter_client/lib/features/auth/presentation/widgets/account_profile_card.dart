@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/api/api_client.dart';
 import '../providers/auth_providers.dart';
@@ -70,7 +71,11 @@ class AccountProfileCard extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        _buildRoleBadge(isAuthenticated, isAdmin, identity?.role),
+                        _buildRoleBadge(
+                          isAuthenticated,
+                          isAdmin,
+                          identity?.role,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -175,12 +180,18 @@ class AccountProfileCard extends ConsumerWidget {
                     onPressed: authState.isLoading
                         ? null
                         : () async {
-                            final launcher = ref.read(oauthLauncherServiceProvider);
-                            final ok = await launcher.launchGoogleSignIn(baseUrl);
+                            final launcher = ref.read(
+                              oauthLauncherServiceProvider,
+                            );
+                            final ok = await launcher.launchGoogleSignIn(
+                              baseUrl,
+                            );
                             if (!ok && context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Could not open browser for Google Sign-In'),
+                                  content: Text(
+                                    'Could not open browser for Google Sign-In',
+                                  ),
                                   backgroundColor: AppColors.brandRed,
                                 ),
                               );
@@ -261,7 +272,9 @@ class AccountProfileCard extends ConsumerWidget {
             shape: BoxShape.circle,
             color: AppColors.surface,
             border: Border.all(
-              color: isAuthenticated ? AppColors.brandRed : AppColors.borderMedium,
+              color: isAuthenticated
+                  ? AppColors.brandRed
+                  : AppColors.borderMedium,
               width: 1.5,
             ),
           ),
@@ -282,7 +295,9 @@ class AccountProfileCard extends ConsumerWidget {
             width: 13,
             height: 13,
             decoration: BoxDecoration(
-              color: isAuthenticated ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+              color: isAuthenticated
+                  ? const Color(0xFF10B981)
+                  : const Color(0xFFF59E0B),
               shape: BoxShape.circle,
               border: Border.all(color: AppColors.surfaceElevated, width: 2),
             ),

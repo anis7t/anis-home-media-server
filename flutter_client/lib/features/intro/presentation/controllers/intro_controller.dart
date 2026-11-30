@@ -1,8 +1,10 @@
 import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-bool get _isInTest => !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+bool get _isInTest =>
+    !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
 
 /// The intro's state.
 ///
@@ -48,5 +50,6 @@ class IntroController extends Notifier<IntroState> {
   }
 }
 
-final introControllerProvider =
-    NotifierProvider<IntroController, IntroState>(() => IntroController());
+final introControllerProvider = NotifierProvider<IntroController, IntroState>(
+  () => IntroController(),
+);

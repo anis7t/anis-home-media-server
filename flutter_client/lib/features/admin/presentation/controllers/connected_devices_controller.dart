@@ -52,16 +52,9 @@ class ConnectedDevicesNotifier extends Notifier<ConnectedDevicesState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final res = await _repo.getDevices();
-      state = state.copyWith(
-        isLoading: false,
-        data: res,
-        errorMessage: null,
-      );
+      state = state.copyWith(isLoading: false, data: res, errorMessage: null);
     } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: e.toString(),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
 
@@ -103,5 +96,3 @@ class ConnectedDevicesNotifier extends Notifier<ConnectedDevicesState> {
     }
   }
 }
-
-

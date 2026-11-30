@@ -59,9 +59,7 @@ Future<void> _loadRealFont() async {
     if (!file.existsSync()) continue;
     final bytes = file.readAsBytesSync();
     final loader = FontLoader(kTestFontFamily)
-      ..addFont(
-        Future<ByteData>.value(ByteData.view(bytes.buffer)),
-      );
+      ..addFont(Future<ByteData>.value(ByteData.view(bytes.buffer)));
     await loader.load();
     return;
   }
@@ -88,10 +86,7 @@ void main() {
             child: MaterialApp(
               home: Scaffold(
                 backgroundColor: const Color(0xFF101418),
-                body: BrandIntroOverlay(
-                  key: overlayKey,
-                  onFinished: () {},
-                ),
+                body: BrandIntroOverlay(key: overlayKey, onFinished: () {}),
               ),
             ),
           ),
@@ -126,7 +121,8 @@ void main() {
           expect(
             words.left,
             greaterThan(mark.right),
-            reason: 'the lockup is side by side in landscape, so the words are '
+            reason:
+                'the lockup is side by side in landscape, so the words are '
                 'to the RIGHT of the mark',
           );
           expect(
@@ -149,10 +145,12 @@ void main() {
         );
 
         final wordmark = tester.widget<Text>(
-          find.descendant(
-            of: find.byKey(overlayKey.currentState!.wordColumnKey),
-            matching: find.byType(Text),
-          ).first,
+          find
+              .descendant(
+                of: find.byKey(overlayKey.currentState!.wordColumnKey),
+                matching: find.byType(Text),
+              )
+              .first,
         );
         final fontSize = wordmark.style?.fontSize ?? 0;
         expect(

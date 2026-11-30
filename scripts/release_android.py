@@ -134,10 +134,14 @@ def next_version_code(registry_path: Path, explicit: int | None) -> int:
 
 def build_apk(flutter: str, version: str, version_code: int) -> Path:
     """Run the release build with the allocated build number and return the produced APK path."""
+    symbols_dir = FLUTTER_CLIENT_DIR / "build/app/outputs/symbols"
+    symbols_dir.mkdir(parents=True, exist_ok=True)
     command = [
         "build",
         "apk",
         "--release",
+        "--obfuscate",
+        f"--split-debug-info={symbols_dir}",
         f"--build-name={version}",
         f"--build-number={version_code}",
     ]

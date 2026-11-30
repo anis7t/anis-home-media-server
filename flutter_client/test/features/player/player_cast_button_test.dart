@@ -37,14 +37,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  testWidgets('offers casting when the file name arrives with the media URL', (tester) async {
-    await pumpPlayer(tester, mediaUrl: 'http://127.0.0.1:8000/media/Some%20Movie.mp4');
+  testWidgets('offers casting when the file name arrives with the media URL', (
+    tester,
+  ) async {
+    await pumpPlayer(
+      tester,
+      mediaUrl: 'http://127.0.0.1:8000/media/Some%20Movie.mp4',
+    );
 
     expect(find.byTooltip('Cast to device'), findsOneWidget);
   });
 
   testWidgets('offers casting for an HLS URL too', (tester) async {
-    await pumpPlayer(tester, mediaUrl: 'http://127.0.0.1:8000/hls/Some%20Movie/playlist.m3u8');
+    await pumpPlayer(
+      tester,
+      mediaUrl: 'http://127.0.0.1:8000/hls/Some%20Movie/playlist.m3u8',
+    );
 
     expect(find.byTooltip('Cast to device'), findsOneWidget);
   });
@@ -59,7 +67,9 @@ void main() {
     expect(find.byTooltip('Cast to device'), findsOneWidget);
   });
 
-  testWidgets('offers no casting when nothing identifies a file', (tester) async {
+  testWidgets('offers no casting when nothing identifies a file', (
+    tester,
+  ) async {
     await pumpPlayer(tester, mediaUrl: 'http://127.0.0.1:8000/not-media/x');
 
     expect(find.byTooltip('Cast to device'), findsNothing);

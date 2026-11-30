@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -77,17 +78,10 @@ class TranscodeDashboardNotifier extends Notifier<TranscodeDashboardState> {
     }
     try {
       final res = await _repo.getTranscodeDashboard();
-      state = state.copyWith(
-        isLoading: false,
-        data: res,
-        errorMessage: null,
-      );
+      state = state.copyWith(isLoading: false, data: res, errorMessage: null);
       _startPollingIfNeeded(res);
     } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: e.toString(),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
 
@@ -129,5 +123,3 @@ class TranscodeDashboardNotifier extends Notifier<TranscodeDashboardState> {
     }
   }
 }
-
-

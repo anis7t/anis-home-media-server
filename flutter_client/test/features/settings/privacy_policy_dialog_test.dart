@@ -7,11 +7,7 @@ void main() {
 
   Widget buildSubject() {
     return const MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: PrivacyPolicyDialog(),
-        ),
-      ),
+      home: Scaffold(body: Center(child: PrivacyPolicyDialog())),
     );
   }
 

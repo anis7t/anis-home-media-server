@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,8 +11,9 @@ import '../domain/device_capabilities.dart';
 /// Service responsible for querying native Android hardware and input attributes
 /// to determine whether the running device is a TV / Fire TV or a mobile device.
 class DeviceCapabilityService {
-  static const MethodChannel _channel =
-      MethodChannel('in.anisparvez.media_server_client/device_mode');
+  static const MethodChannel _channel = MethodChannel(
+    'in.anisparvez.media_server_client/device_mode',
+  );
 
   /// Detects device capabilities synchronously if cached, or asynchronously probes
   /// the native platform channel.
@@ -82,8 +84,8 @@ class DeviceCapabilitiesOverrideNotifier extends Notifier<DeviceCapabilities?> {
 
 final deviceCapabilitiesOverrideProvider =
     NotifierProvider<DeviceCapabilitiesOverrideNotifier, DeviceCapabilities?>(
-  () => DeviceCapabilitiesOverrideNotifier(),
-);
+      () => DeviceCapabilitiesOverrideNotifier(),
+    );
 
 /// Provides the current [DeviceCapabilities]. Overridden in main() at app launch
 /// or in test suites via ProviderScope(overrides: [...]).

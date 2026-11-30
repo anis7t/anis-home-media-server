@@ -25,4 +25,4 @@ String get liveServerOrigin =>
 String? get liveServerSkip => liveServerTestsEnabled
     ? null
     : 'live-server integration test - set $_liveTestsFlag=1 to run it against '
-        '$liveServerOrigin (it mutates live device telemetry)';
+          '$liveServerOrigin (it mutates live device telemetry)';

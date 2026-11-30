@@ -100,5 +100,5 @@ final deviceRepositoryProvider = Provider<DeviceRepository>((ref) {
 /// Last successful heartbeat timestamp (`null` until the first acknowledgement).
 final devicePresenceControllerProvider =
     NotifierProvider<DevicePresenceController, DateTime?>(
-  DevicePresenceController.new,
-);
+      DevicePresenceController.new,
+    );

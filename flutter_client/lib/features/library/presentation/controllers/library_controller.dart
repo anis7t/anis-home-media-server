@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -323,7 +324,9 @@ class LibraryController extends Notifier<LibraryState> {
         // database queries or network latency do not mask scan trigger success.
         unawaited(
           loadLibrary(isRefresh: true).catchError((e) {
-            debugPrint('[LibraryController] Background library refresh after scan error: $e');
+            debugPrint(
+              '[LibraryController] Background library refresh after scan error: $e',
+            );
             return null;
           }),
         );

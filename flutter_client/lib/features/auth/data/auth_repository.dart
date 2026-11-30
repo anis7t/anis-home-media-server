@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+
 import '../../../core/api/api_client.dart';
 import '../../../core/api/api_endpoints.dart';
 import '../../../core/errors/app_exception.dart';
@@ -11,17 +12,16 @@ class AuthRepository {
   final ApiClient apiClient;
   final AuthSecureStorage secureStorage;
 
-  AuthRepository({
-    required this.apiClient,
-    required this.secureStorage,
-  });
+  AuthRepository({required this.apiClient, required this.secureStorage});
 
   /// Queries `/api/auth/me` to hydrate the active caller's identity.
   Future<UserIdentity> getMe() async {
     try {
       final response = await apiClient.dio.get(ApiEndpoints.authMe);
       if (response.data is Map<String, dynamic>) {
-        return UserIdentity.fromAccountJson(response.data as Map<String, dynamic>);
+        return UserIdentity.fromAccountJson(
+          response.data as Map<String, dynamic>,
+        );
       }
       return UserIdentity.guest;
     } on DioException catch (e) {
@@ -40,7 +40,9 @@ class AuthRepository {
   /// Verifies a single-use, 6-digit Admin Access Code (OTP),
   /// extracts the minted `session_token` from the response body or `Set-Cookie` header,
   /// saves it to hardware-backed secure storage, and returns the authenticated user identity.
-  Future<({UserIdentity identity, String sessionToken})> loginWithPin(String pin) async {
+  Future<({UserIdentity identity, String sessionToken})> loginWithPin(
+    String pin,
+  ) async {
     final cleanPin = pin.trim();
     if (cleanPin.isEmpty || cleanPin.length != 6) {
       throw const ValidationException('Please enter a 6-digit access code');
@@ -85,7 +87,9 @@ class AuthRepository {
     } on DioException catch (e) {
       final status = e.response?.statusCode;
       if (status == 401 || status == 403) {
-        throw const UnauthorizedException('Invalid or expired access code. Please try again.');
+        throw const UnauthorizedException(
+          'Invalid or expired access code. Please try again.',
+        );
       }
       rethrow;
     }
@@ -117,7 +121,9 @@ class AuthRepository {
     try {
       await apiClient.dio.post(ApiEndpoints.logout);
     } catch (e) {
-      debugPrint('[AuthRepository] Remote logout failed (proceeding to local wipe): $e');
+      debugPrint(
+        '[AuthRepository] Remote logout failed (proceeding to local wipe): $e',
+      );
     } finally {
       await secureStorage.clearAll();
     }

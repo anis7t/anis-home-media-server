@@ -9,7 +9,11 @@ import '../providers/admin_providers.dart';
 class StoragePoolHud extends ConsumerWidget {
   const StoragePoolHud({super.key});
 
-  void _showPurgeConfirmation(BuildContext context, WidgetRef ref, StorageAuditReport report) {
+  void _showPurgeConfirmation(
+    BuildContext context,
+    WidgetRef ref,
+    StorageAuditReport report,
+  ) {
     final orphanSize = report.audit.totalOrphanedBytes;
     final orphanDirs = report.audit.totalOrphanedDirs;
 
@@ -21,10 +25,7 @@ class StoragePoolHud extends ConsumerWidget {
           borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: AppColors.borderMedium),
         ),
-        title: Text(
-          'Purge Orphaned Caches?',
-          style: AppTypography.titleLarge,
-        ),
+        title: Text('Purge Orphaned Caches?', style: AppTypography.titleLarge),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,7 +49,10 @@ class StoragePoolHud extends ConsumerWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -116,14 +120,25 @@ class StoragePoolHud extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, color: AppColors.brandRed, size: 36),
+            const Icon(
+              Icons.error_outline_rounded,
+              color: AppColors.brandRed,
+              size: 36,
+            ),
             const SizedBox(height: 12),
-            Text('Failed to load storage telemetry', style: AppTypography.titleMedium),
+            Text(
+              'Failed to load storage telemetry',
+              style: AppTypography.titleMedium,
+            ),
             const SizedBox(height: 8),
-            Text(state.errorMessage ?? 'Unknown error', style: AppTypography.labelSmall),
+            Text(
+              state.errorMessage ?? 'Unknown error',
+              style: AppTypography.labelSmall,
+            ),
             const SizedBox(height: 16),
             FilledButton.tonal(
-              onPressed: () => ref.read(storageControllerProvider.notifier).refresh(),
+              onPressed: () =>
+                  ref.read(storageControllerProvider.notifier).refresh(),
               child: const Text('Retry'),
             ),
           ],
@@ -150,14 +165,23 @@ class StoragePoolHud extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.storage_rounded, color: AppColors.brandRed, size: 20),
+                      const Icon(
+                        Icons.storage_rounded,
+                        color: AppColors.brandRed,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
-                      Text('Storage Pool Telemetry', style: AppTypography.titleMedium),
+                      Text(
+                        'Storage Pool Telemetry',
+                        style: AppTypography.titleMedium,
+                      ),
                     ],
                   ),
                   Text(
                     '${report.storage.usedStr} / ${report.storage.totalStr}',
-                    style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary),
+                    style: AppTypography.labelSmall.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -181,9 +205,16 @@ class StoragePoolHud extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.cleaning_services_rounded, color: AppColors.brandRed, size: 20),
+                  const Icon(
+                    Icons.cleaning_services_rounded,
+                    color: AppColors.brandRed,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
-                  Text('Cache Audit & Retention Policy', style: AppTypography.titleMedium),
+                  Text(
+                    'Cache Audit & Retention Policy',
+                    style: AppTypography.titleMedium,
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -214,11 +245,16 @@ class StoragePoolHud extends ConsumerWidget {
               if (settings != null) ...[
                 Text(
                   'Post-Transcode Retention Policy',
-                  style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary),
+                  style: AppTypography.labelSmall.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(10),
@@ -232,15 +268,21 @@ class StoragePoolHud extends ConsumerWidget {
                       items: const [
                         DropdownMenuItem(
                           value: 'keep',
-                          child: Text('Keep • Retain all HLS chunks permanently'),
+                          child: Text(
+                            'Keep • Retain all HLS chunks permanently',
+                          ),
                         ),
                         DropdownMenuItem(
                           value: 'archive',
-                          child: Text('Archive • Move to cold archive after grace period'),
+                          child: Text(
+                            'Archive • Move to cold archive after grace period',
+                          ),
                         ),
                         DropdownMenuItem(
                           value: 'purge_cache',
-                          child: Text('Purge Cache • Auto-purge to maximize SSD space'),
+                          child: Text(
+                            'Purge Cache • Auto-purge to maximize SSD space',
+                          ),
                         ),
                       ],
                       onChanged: (newPolicy) {
@@ -266,13 +308,18 @@ class StoragePoolHud extends ConsumerWidget {
                         ? AppColors.textOnBrand
                         : AppColors.textMuted,
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                   icon: state.isPurging
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
                       : const Icon(Icons.delete_sweep_rounded, size: 20),
                   label: Text(
@@ -280,7 +327,8 @@ class StoragePoolHud extends ConsumerWidget {
                         ? 'Purging Caches...'
                         : 'Purge Orphaned Caches (${_formatBytes(report.audit.totalOrphanedBytes)})',
                   ),
-                  onPressed: report.audit.totalOrphanedDirs > 0 && !state.isPurging
+                  onPressed:
+                      report.audit.totalOrphanedDirs > 0 && !state.isPurging
                       ? () => _showPurgeConfirmation(context, ref, report)
                       : null,
                 ),
@@ -306,12 +354,16 @@ class StoragePoolHud extends ConsumerWidget {
             children: [
               Text(
                 '${drive.drive} (${drive.label})',
-                style: AppTypography.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+                style: AppTypography.bodyMedium.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               Text(
                 '${drive.percent.toStringAsFixed(1)}% • ${drive.freeStr} free',
                 style: AppTypography.labelSmall.copyWith(
-                  color: isWarning ? AppColors.brandRed : AppColors.textSecondary,
+                  color: isWarning
+                      ? AppColors.brandRed
+                      : AppColors.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -350,7 +402,12 @@ class StoragePoolHud extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: AppTypography.labelSmall.copyWith(color: AppColors.textMuted)),
+          Text(
+            label,
+            style: AppTypography.labelSmall.copyWith(
+              color: AppColors.textMuted,
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
             value,
@@ -360,7 +417,12 @@ class StoragePoolHud extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(sub, style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary)),
+          Text(
+            sub,
+            style: AppTypography.labelSmall.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
         ],
       ),
     );

@@ -1,14 +1,7 @@
 export 'quality_option.dart';
 
 /// Playback state of the player engine.
-enum PlayerPlaybackState {
-  idle,
-  opening,
-  playing,
-  paused,
-  completed,
-  error,
-}
+enum PlayerPlaybackState { idle, opening, playing, paused, completed, error }
 
 /// Generic subtitle track model.
 class PlayerSubtitleTrack {
@@ -117,11 +110,7 @@ class PlayerError {
   final String? code;
   final dynamic originalError;
 
-  const PlayerError({
-    required this.message,
-    this.code,
-    this.originalError,
-  });
+  const PlayerError({required this.message, this.code, this.originalError});
 
   @override
   String toString() => 'PlayerError($message, code: $code)';

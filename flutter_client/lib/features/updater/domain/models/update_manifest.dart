@@ -7,15 +7,17 @@ class ManifestValidationResult {
   final UpdateManifest? manifest;
 
   const ManifestValidationResult.valid(this.manifest)
-      : isValid = true,
-        errorMessage = null;
+    : isValid = true,
+      errorMessage = null;
 
   const ManifestValidationResult.invalid(this.errorMessage)
-      : isValid = false,
-        manifest = null;
+    : isValid = false,
+      manifest = null;
 
   @override
-  String toString() => isValid ? 'Valid manifest: ${manifest?.version}' : 'Invalid manifest: $errorMessage';
+  String toString() => isValid
+      ? 'Valid manifest: ${manifest?.version}'
+      : 'Invalid manifest: $errorMessage';
 }
 
 /// Structured manifest delivered by `/api/app/update?channel=...`.
@@ -77,7 +79,9 @@ class UpdateManifest {
     // 1. Channel validation
     final channelStr = json['channel']?.toString().trim();
     if (channelStr == null || channelStr.isEmpty) {
-      return const ManifestValidationResult.invalid('Manifest is missing channel');
+      return const ManifestValidationResult.invalid(
+        'Manifest is missing channel',
+      );
     }
     final manifestChannel = AppChannel.fromString(channelStr);
     if (manifestChannel != expectedChannel) {
@@ -89,7 +93,9 @@ class UpdateManifest {
     // 2. Package ID validation
     final pkgId = json['packageId']?.toString().trim();
     if (pkgId == null || pkgId.isEmpty) {
-      return const ManifestValidationResult.invalid('Manifest is missing packageId');
+      return const ManifestValidationResult.invalid(
+        'Manifest is missing packageId',
+      );
     }
     if (pkgId != expectedPackageId) {
       return ManifestValidationResult.invalid(
@@ -100,7 +106,9 @@ class UpdateManifest {
     // 3. Version & VersionCode validation
     final versionStr = json['version']?.toString().trim();
     if (versionStr == null || versionStr.isEmpty) {
-      return const ManifestValidationResult.invalid('Manifest is missing version string');
+      return const ManifestValidationResult.invalid(
+        'Manifest is missing version string',
+      );
     }
 
     final rawVersionCode = json['versionCode'];
@@ -108,7 +116,9 @@ class UpdateManifest {
         ? rawVersionCode
         : int.tryParse(rawVersionCode?.toString() ?? '');
     if (vCode == null || vCode <= 0) {
-      return const ManifestValidationResult.invalid('Invalid or missing versionCode');
+      return const ManifestValidationResult.invalid(
+        'Invalid or missing versionCode',
+      );
     }
 
     // VersionCode must be strictly greater than installed
@@ -125,30 +135,44 @@ class UpdateManifest {
         'Device SDK $currentSdk is lower than required minimum SDK $minSdk',
       );
     }
-    final targetSdk = int.tryParse(json['targetAndroidSdk']?.toString() ?? '') ?? 36;
+    final targetSdk =
+        int.tryParse(json['targetAndroidSdk']?.toString() ?? '') ?? 36;
 
     // 5. APK URL validation
     final url = json['apkUrl']?.toString().trim();
     if (url == null || url.isEmpty) {
-      return const ManifestValidationResult.invalid('Manifest is missing apkUrl');
+      return const ManifestValidationResult.invalid(
+        'Manifest is missing apkUrl',
+      );
     }
 
     // 6. SHA-256 and Size validation
     final hash = json['sha256']?.toString().trim().toLowerCase();
-    if (hash == null || hash.length != 64 || !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
-      return const ManifestValidationResult.invalid('Manifest contains invalid SHA-256 hash');
+    if (hash == null ||
+        hash.length != 64 ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
+      return const ManifestValidationResult.invalid(
+        'Manifest contains invalid SHA-256 hash',
+      );
     }
 
     final rawSize = json['fileSizeBytes'];
-    final size = rawSize is int ? rawSize : int.tryParse(rawSize?.toString() ?? '');
+    final size = rawSize is int
+        ? rawSize
+        : int.tryParse(rawSize?.toString() ?? '');
     if (size == null || size <= 0) {
-      return const ManifestValidationResult.invalid('Manifest specifies invalid file size');
+      return const ManifestValidationResult.invalid(
+        'Manifest specifies invalid file size',
+      );
     }
 
     final notes = json['releaseNotes']?.toString() ?? '';
-    final minSupp = int.tryParse(json['minSupportedVersionCode']?.toString() ?? '') ?? 1;
+    final minSupp =
+        int.tryParse(json['minSupportedVersionCode']?.toString() ?? '') ?? 1;
     final gitCommit = json['gitCommit']?.toString();
-    final releaseDate = json['releaseDate']?.toString() ?? DateTime.now().toUtc().toIso8601String();
+    final releaseDate =
+        json['releaseDate']?.toString() ??
+        DateTime.now().toUtc().toIso8601String();
 
     // A manifest that declares this install below its supported floor is not offering an optional
     // update: the channel no longer supports the build, so the update is forced and the "Later"
@@ -178,19 +202,19 @@ class UpdateManifest {
   }
 
   Map<String, dynamic> toJson() => {
-        'channel': channel.id,
-        'version': version,
-        'versionCode': versionCode,
-        'releaseDate': releaseDate,
-        'minAndroidSdk': minAndroidSdk,
-        'targetAndroidSdk': targetAndroidSdk,
-        'packageId': packageId,
-        'apkUrl': apkUrl,
-        'sha256': sha256,
-        'fileSizeBytes': fileSizeBytes,
-        'releaseNotes': releaseNotes,
-        'mandatory': mandatory,
-        'minSupportedVersionCode': minSupportedVersionCode,
-        if (gitCommit != null) 'gitCommit': gitCommit,
-      };
+    'channel': channel.id,
+    'version': version,
+    'versionCode': versionCode,
+    'releaseDate': releaseDate,
+    'minAndroidSdk': minAndroidSdk,
+    'targetAndroidSdk': targetAndroidSdk,
+    'packageId': packageId,
+    'apkUrl': apkUrl,
+    'sha256': sha256,
+    'fileSizeBytes': fileSizeBytes,
+    'releaseNotes': releaseNotes,
+    'mandatory': mandatory,
+    'minSupportedVersionCode': minSupportedVersionCode,
+    if (gitCommit != null) 'gitCommit': gitCommit,
+  };
 }

@@ -95,7 +95,9 @@ class QualitySelectorSheet extends StatelessWidget {
     }
     if (option.isDirect || option.quality == 'source') {
       final details = <String>[];
-      if (option.dimensionsLabel.isNotEmpty) details.add(option.dimensionsLabel);
+      if (option.dimensionsLabel.isNotEmpty) {
+        details.add(option.dimensionsLabel);
+      }
       details.add('Bitstream direct play without transcoding');
       return details.join(' • ');
     }
@@ -122,9 +124,7 @@ class QualitySelectorSheet extends StatelessWidget {
       decoration: const BoxDecoration(
         color: Color(0xFF141822),
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(
-          top: BorderSide(color: Color(0x33FFFFFF), width: 1),
-        ),
+        border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 1)),
       ),
       child: SafeArea(
         top: false,
@@ -165,8 +165,15 @@ class QualitySelectorSheet extends StatelessWidget {
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
-                    constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white70,
+                      size: 20,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
                     focusNode: FocusNode(canRequestFocus: false),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
@@ -187,7 +194,8 @@ class QualitySelectorSheet extends StatelessWidget {
                       () {
                         final option = items[idx];
                         final isSelected = selectedQuality == option.quality;
-                        final isAutofocus = isSelected || (!hasMatch && idx == 0);
+                        final isAutofocus =
+                            isSelected || (!hasMatch && idx == 0);
                         final subtitle = _formatOptionSubtitle(option);
 
                         return TvFocusable(
@@ -200,15 +208,24 @@ class QualitySelectorSheet extends StatelessWidget {
                           builder: (context, isFocused, child) {
                             return Container(
                               height: subtitle != null ? 60 : 52,
-                              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 3,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
                               decoration: BoxDecoration(
                                 color: isFocused
                                     ? const Color(0x33FF334B)
-                                    : (isSelected ? Colors.white10 : Colors.transparent),
+                                    : (isSelected
+                                          ? Colors.white10
+                                          : Colors.transparent),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: isFocused ? const Color(0xFFFF334B) : Colors.transparent,
+                                  color: isFocused
+                                      ? const Color(0xFFFF334B)
+                                      : Colors.transparent,
                                   width: isFocused ? 2.5 : 1.0,
                                 ),
                                 boxShadow: isFocused
@@ -225,8 +242,10 @@ class QualitySelectorSheet extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
                                         Row(
                                           children: [
@@ -237,17 +256,32 @@ class QualitySelectorSheet extends StatelessWidget {
                                                     ? const Color(0xFFFF334B)
                                                     : Colors.white,
                                                 fontSize: 14,
-                                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                                fontWeight: isSelected
+                                                    ? FontWeight.bold
+                                                    : FontWeight.w600,
                                               ),
                                             ),
-                                            if (!option.isReady && !option.isDirect && option.quality != 'auto') ...[
+                                            if (!option.isReady &&
+                                                !option.isDirect &&
+                                                option.quality != 'auto') ...[
                                               const SizedBox(width: 8),
                                               Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1.5,
+                                                    ),
                                                 decoration: BoxDecoration(
-                                                  color: const Color(0x26FF9800),
-                                                  borderRadius: BorderRadius.circular(4),
-                                                  border: Border.all(color: const Color(0x66FF9800)),
+                                                  color: const Color(
+                                                    0x26FF9800,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                  border: Border.all(
+                                                    color: const Color(
+                                                      0x66FF9800,
+                                                    ),
+                                                  ),
                                                 ),
                                                 child: const Text(
                                                   'ON-DEMAND',
@@ -266,7 +300,9 @@ class QualitySelectorSheet extends StatelessWidget {
                                           Text(
                                             subtitle,
                                             style: TextStyle(
-                                              color: Colors.white.withValues(alpha: 0.65),
+                                              color: Colors.white.withValues(
+                                                alpha: 0.65,
+                                              ),
                                               fontSize: 11,
                                             ),
                                           ),

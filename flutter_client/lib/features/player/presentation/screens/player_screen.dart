@@ -672,7 +672,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       String deviceId = widget.deviceId ?? 'dev_flutter_client';
       if (widget.deviceId == null) {
         try {
-          deviceId = await ref.read(deviceIdentityServiceProvider).getOrCreateDeviceId();
+          deviceId = await ref
+              .read(deviceIdentityServiceProvider)
+              .getOrCreateDeviceId();
         } catch (_) {}
       }
 
@@ -854,7 +856,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   void _openQualitySheet() {
     _onUserInteraction();
     final hasDirectReady = _qualityLadder.any((q) => q.isDirect && q.isReady);
-    final supportsDirect = _playbackMode == PlaybackMode.directPlay || hasDirectReady;
+    final supportsDirect =
+        _playbackMode == PlaybackMode.directPlay || hasDirectReady;
     QualitySelectorSheet.show(
       context: context,
       qualityLadder: _qualityLadder,
@@ -1728,10 +1731,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     final isActuallyPlaying = castState.isCasting
         ? castState.playbackState == 'playing'
         : (_state == PlayerPlaybackState.playing ||
-            (!_isBuffering &&
-                _position > Duration.zero &&
-                _state != PlayerPlaybackState.paused &&
-                _state != PlayerPlaybackState.completed));
+              (!_isBuffering &&
+                  _position > Duration.zero &&
+                  _state != PlayerPlaybackState.paused &&
+                  _state != PlayerPlaybackState.completed));
 
     final isOpening =
         _state == PlayerPlaybackState.opening ||

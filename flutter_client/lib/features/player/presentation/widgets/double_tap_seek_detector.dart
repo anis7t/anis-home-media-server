@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 /// Wraps the player surface to detect double-tap seeking gestures:
@@ -53,6 +54,7 @@ class _DoubleTapSeekDetectorState extends State<DoubleTapSeekDetector>
   Timer? _rightTimer;
 
   bool _dragging = false;
+
   /// Y where the drag began, in surface coordinates. The fraction reported to
   /// callers is measured from here, so it is the whole drag distance rather than
   /// one frame of it (and it includes the touch-slop distance).
@@ -149,8 +151,9 @@ class _DoubleTapSeekDetectorState extends State<DoubleTapSeekDetector>
               onVerticalDragEnd: widget.onVerticalDragDelta == null
                   ? null
                   : (_) => _onDragEnd(),
-              onVerticalDragCancel:
-                  widget.onVerticalDragDelta == null ? null : _onDragEnd,
+              onVerticalDragCancel: widget.onVerticalDragDelta == null
+                  ? null
+                  : _onDragEnd,
               onDoubleTapDown: (details) {
                 if (totalWidth <= 0) return;
                 final xRatio = details.localPosition.dx / totalWidth;
@@ -240,7 +243,10 @@ class _DoubleTapSeekDetectorState extends State<DoubleTapSeekDetector>
             ),
             const SizedBox(height: 8.0),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10.0,
+                vertical: 4.0,
+              ),
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.6),
                 borderRadius: BorderRadius.circular(12.0),

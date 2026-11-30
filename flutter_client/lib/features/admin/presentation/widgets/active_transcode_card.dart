@@ -23,12 +23,17 @@ class ActiveTranscodeCard extends ConsumerWidget {
         title: Text('Cancel Transcode?', style: AppTypography.titleLarge),
         content: Text(
           'Are you sure you want to stop transcoding "${job.title}" (${job.presetLabel})?\n\nIn-progress chunks will be safely closed.',
-          style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary),
+          style: AppTypography.bodyMedium.copyWith(
+            color: AppColors.textSecondary,
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Keep Transcoding', style: TextStyle(color: AppColors.textSecondary)),
+            child: const Text(
+              'Keep Transcoding',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -74,7 +79,9 @@ class ActiveTranscodeCard extends ConsumerWidget {
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                  color: isRunning ? AppColors.statusSuccess : AppColors.brandRed,
+                  color: isRunning
+                      ? AppColors.statusSuccess
+                      : AppColors.brandRed,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -82,7 +89,10 @@ class ActiveTranscodeCard extends ConsumerWidget {
               Expanded(
                 child: Text(
                   job.title,
-                  style: AppTypography.titleMedium.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+                  style: AppTypography.titleMedium.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -107,7 +117,11 @@ class ActiveTranscodeCard extends ConsumerWidget {
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                icon: const Icon(Icons.cancel_outlined, color: AppColors.brandRed, size: 20),
+                icon: const Icon(
+                  Icons.cancel_outlined,
+                  color: AppColors.brandRed,
+                  size: 20,
+                ),
                 tooltip: 'Cancel job',
                 onPressed: () => _showCancelDialog(context, ref),
               ),
@@ -120,7 +134,9 @@ class ActiveTranscodeCard extends ConsumerWidget {
               value: pct,
               minHeight: 6,
               backgroundColor: AppColors.surface,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.brandRed),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                AppColors.brandRed,
+              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -129,7 +145,9 @@ class ActiveTranscodeCard extends ConsumerWidget {
             children: [
               Text(
                 '${job.percent.toStringAsFixed(1)}% • ${job.currentSizeStr} of ${job.estimatedTotalSizeStr}',
-                style: AppTypography.labelSmall.copyWith(color: AppColors.textMuted),
+                style: AppTypography.labelSmall.copyWith(
+                  color: AppColors.textMuted,
+                ),
               ),
               Row(
                 children: [
@@ -146,7 +164,9 @@ class ActiveTranscodeCard extends ConsumerWidget {
                   if (job.fpsStr != null) ...[
                     Text(
                       job.fpsStr!,
-                      style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary),
+                      style: AppTypography.labelSmall.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                     const SizedBox(width: 6),
                   ],

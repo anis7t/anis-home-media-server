@@ -39,7 +39,7 @@ void main() {
               'used_str': '250 GB',
               'free_str': '250 GB',
               'total_str': '500 GB',
-            }
+            },
           ],
         },
         'audit': {
@@ -77,11 +77,7 @@ void main() {
     });
 
     test('PurgeResult parses freed bytes and count', () {
-      final json = {
-        'freed_bytes': 204800,
-        'purged_count': 3,
-        'dry_run': false,
-      };
+      final json = {'freed_bytes': 204800, 'purged_count': 3, 'dry_run': false};
 
       final result = PurgeResult.fromJson(json);
       expect(result.freedBytes, 204800);
@@ -91,74 +87,83 @@ void main() {
   });
 
   group('Transcode Dashboard Models', () {
-    test('TranscodeDashboardResponse parses summary, active, and recent jobs', () {
-      final json = {
-        'summary': {
-          'active_count': 1,
-          'running_count': 1,
-          'queued_count': 0,
-          'total_current_bytes': 150000000,
-          'total_current_size_str': '150 MB',
-          'total_estimated_bytes': 500000000,
-          'total_estimated_size_str': '500 MB',
-          'overall_eta_seconds': 120.0,
-          'overall_eta_str': '2m 0s',
-          'hardware_engine': {
-            'primary': {
-              'name': 'AMD Radeon RX 560X',
-              'adapter': 1,
-              'backend': 'AMF / D3D11VA (Discrete)',
-              'status': 'Active Encoding',
-            },
-            'secondary': {
-              'name': 'AMD Radeon Vega 8',
-              'adapter': 0,
-              'backend': 'AMF / D3D11VA (Integrated)',
-              'status': 'Idle / Standby',
+    test(
+      'TranscodeDashboardResponse parses summary, active, and recent jobs',
+      () {
+        final json = {
+          'summary': {
+            'active_count': 1,
+            'running_count': 1,
+            'queued_count': 0,
+            'total_current_bytes': 150000000,
+            'total_current_size_str': '150 MB',
+            'total_estimated_bytes': 500000000,
+            'total_estimated_size_str': '500 MB',
+            'overall_eta_seconds': 120.0,
+            'overall_eta_str': '2m 0s',
+            'hardware_engine': {
+              'primary': {
+                'name': 'AMD Radeon RX 560X',
+                'adapter': 1,
+                'backend': 'AMF / D3D11VA (Discrete)',
+                'status': 'Active Encoding',
+              },
+              'secondary': {
+                'name': 'AMD Radeon Vega 8',
+                'adapter': 0,
+                'backend': 'AMF / D3D11VA (Integrated)',
+                'status': 'Idle / Standby',
+              },
             },
           },
-        },
-        'active_jobs': [
-          {
-            'id': 101,
-            'filename': 'Movie.2024.1080p.mkv',
-            'title': 'Movie 2024',
-            'year': 2024,
-            'runtime': 120,
-            'poster_url': '/poster/Movie.2024.1080p.mkv',
-            'mode': 'standard',
-            'preset_label': '1080p',
-            'status': 'running',
-            'percent': 45.5,
-            'speed_str': '2.4x',
-            'fps_str': '58 fps',
-            'eta_str': '2m 10s',
-            'current_size_str': '150 MB',
-            'estimated_total_size_str': '500 MB',
-          }
-        ],
-        'recent_jobs': [
-          {
-            'id': 99,
-            'filename': 'OldMovie.mkv',
-            'title': 'Old Movie',
-            'status': 'completed',
-            'elapsed_str': '4m 12s',
-            'updated_at': '2026-10-24T20:00:00Z',
-          }
-        ],
-      };
+          'active_jobs': [
+            {
+              'id': 101,
+              'filename': 'Movie.2024.1080p.mkv',
+              'title': 'Movie 2024',
+              'year': 2024,
+              'runtime': 120,
+              'poster_url': '/poster/Movie.2024.1080p.mkv',
+              'mode': 'standard',
+              'preset_label': '1080p',
+              'status': 'running',
+              'percent': 45.5,
+              'speed_str': '2.4x',
+              'fps_str': '58 fps',
+              'eta_str': '2m 10s',
+              'current_size_str': '150 MB',
+              'estimated_total_size_str': '500 MB',
+            },
+          ],
+          'recent_jobs': [
+            {
+              'id': 99,
+              'filename': 'OldMovie.mkv',
+              'title': 'Old Movie',
+              'status': 'completed',
+              'elapsed_str': '4m 12s',
+              'updated_at': '2026-10-24T20:00:00Z',
+            },
+          ],
+        };
 
-      final response = TranscodeDashboardResponse.fromJson(json);
-      expect(response.summary.activeCount, 1);
-      expect(response.summary.hardwareEngine.primary.name, 'AMD Radeon RX 560X');
-      expect(response.summary.hardwareEngine.primary.status, 'Active Encoding');
-      expect(response.activeJobs.length, 1);
-      expect(response.activeJobs.first.title, 'Movie 2024');
-      expect(response.activeJobs.first.speedStr, '2.4x');
-      expect(response.recentJobs.length, 1);
-      expect(response.recentJobs.first.status, 'completed');
-    });
+        final response = TranscodeDashboardResponse.fromJson(json);
+        expect(response.summary.activeCount, 1);
+        expect(
+          response.summary.hardwareEngine.primary.name,
+          'AMD Radeon RX 560X',
+        );
+        expect(
+          response.summary.hardwareEngine.primary.status,
+          'Active Encoding',
+        );
+        expect(response.activeJobs.length, 1);
+        expect(response.activeJobs.first.title, 'Movie 2024');
+        expect(response.activeJobs.first.speedStr, '2.4x');
+        expect(response.recentJobs.length, 1);
+        expect(response.recentJobs.first.status, 'completed');
+      },
+    );
   });
 
   group('Connected Device Models', () {
@@ -178,7 +183,7 @@ void main() {
             'last_seen_ago': '2 minutes ago',
             'is_active': true,
             'is_current': true,
-          }
+          },
         ],
         'stats': {
           'total_devices': 5,
@@ -247,7 +252,7 @@ void main() {
             'details': {'success': true},
             'ip_address': '192.168.1.50',
             'created_at': '2026-10-24T21:30:00Z',
-          }
+          },
         ],
         'total': 1,
         'limit': 50,

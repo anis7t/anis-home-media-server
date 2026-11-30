@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../features/auth/presentation/providers/auth_providers.dart';
 import '../device/data/device_capability_service.dart';
 import '../storage/settings_service.dart';
@@ -42,15 +43,16 @@ class ApiClient {
     required String baseUrl,
     required DeviceAuthInterceptor authInterceptor,
     Dio? customDio,
-  }) : dio = customDio ??
-            Dio(
-              BaseOptions(
-                baseUrl: baseUrl,
-                connectTimeout: const Duration(seconds: 15),
-                receiveTimeout: const Duration(seconds: 30),
-                sendTimeout: const Duration(seconds: 30),
-              ),
-            ),
+  }) : dio =
+           customDio ??
+           Dio(
+             BaseOptions(
+               baseUrl: baseUrl,
+               connectTimeout: const Duration(seconds: 15),
+               receiveTimeout: const Duration(seconds: 30),
+               sendTimeout: const Duration(seconds: 30),
+             ),
+           ),
        baseUrlNotifier = ValueNotifier<String>(baseUrl) {
     dio.interceptors.add(authInterceptor);
   }
@@ -63,7 +65,9 @@ class ApiClient {
   /// Tests connectivity to the media server by querying `/api/system-status`.
   Future<ConnectionTestResult> testConnection({String? overrideUrl}) async {
     final sw = Stopwatch()..start();
-    final targetUrl = SettingsService.sanitizeUrl(overrideUrl ?? dio.options.baseUrl);
+    final targetUrl = SettingsService.sanitizeUrl(
+      overrideUrl ?? dio.options.baseUrl,
+    );
 
     try {
       final response = await dio.get(

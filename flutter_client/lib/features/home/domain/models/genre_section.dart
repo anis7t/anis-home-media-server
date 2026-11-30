@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import '../../../library/domain/models/movie_item.dart';
 
 /// Represents a distinct genre section/rail on the endless home feed.
@@ -24,7 +25,8 @@ class GenreSection {
           listEquals(movies, other.movies);
 
   @override
-  int get hashCode => genre.hashCode ^ totalCount.hashCode ^ movies.length.hashCode;
+  int get hashCode =>
+      genre.hashCode ^ totalCount.hashCode ^ movies.length.hashCode;
 }
 
 /// Represents a decade/release era grouping for the hierarchical navigation tree.

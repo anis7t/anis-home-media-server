@@ -48,9 +48,7 @@ class PlaybackSpeedSheet extends StatelessWidget {
       decoration: const BoxDecoration(
         color: Color(0xFF141822),
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(
-          top: BorderSide(color: Color(0x33FFFFFF), width: 1),
-        ),
+        border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 1)),
       ),
       child: SafeArea(
         top: false,
@@ -91,8 +89,15 @@ class PlaybackSpeedSheet extends StatelessWidget {
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
-                    constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white70,
+                      size: 20,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -111,7 +116,10 @@ class PlaybackSpeedSheet extends StatelessWidget {
                 builder: (context, isFocused, child) {
                   return Container(
                     height: 52,
-                    margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 2,
+                    ),
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: BoxDecoration(
                       color: isFocused
@@ -119,7 +127,9 @@ class PlaybackSpeedSheet extends StatelessWidget {
                           : (isSelected ? Colors.white10 : Colors.transparent),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: isFocused ? const Color(0xFFFF334B) : Colors.transparent,
+                        color: isFocused
+                            ? const Color(0xFFFF334B)
+                            : Colors.transparent,
                         width: isFocused ? 2.5 : 1.0,
                       ),
                       boxShadow: isFocused
@@ -138,9 +148,13 @@ class PlaybackSpeedSheet extends StatelessWidget {
                         Text(
                           _formatRate(rate),
                           style: TextStyle(
-                            color: isSelected ? const Color(0xFFFF334B) : Colors.white,
+                            color: isSelected
+                                ? const Color(0xFFFF334B)
+                                : Colors.white,
                             fontSize: 15,
-                            fontWeight: isSelected || isFocused ? FontWeight.bold : FontWeight.w500,
+                            fontWeight: isSelected || isFocused
+                                ? FontWeight.bold
+                                : FontWeight.w500,
                           ),
                         ),
                         const Spacer(),

@@ -25,7 +25,12 @@ class _FixedCastController extends CastController {
   Future<void> sendControl(String action, {double? value}) async {}
 }
 
-const _tv = CastDevice(id: 'dlna:1', name: 'TV', kind: 'dlna', model: 'UA43DU7000KLXL');
+const _tv = CastDevice(
+  id: 'dlna:1',
+  name: 'TV',
+  kind: 'dlna',
+  model: 'UA43DU7000KLXL',
+);
 const _seekRefusal =
     'This device does not allow seeking from another app - use its own remote to jump ahead. (UPnP 701)';
 
@@ -33,7 +38,11 @@ void main() {
   Future<void> pumpCasting(WidgetTester tester, CastState state) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [castControllerProvider.overrideWith(() => _FixedCastController(state))],
+        overrides: [
+          castControllerProvider.overrideWith(
+            () => _FixedCastController(state),
+          ),
+        ],
         child: MaterialApp(
           home: PlayerScreen(
             mediaUrl: 'http://127.0.0.1:8000/media/Some%20Movie.mp4',
@@ -49,23 +58,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  testWidgets('while the TV plays, the bar shows the position instead of an old refusal',
-      (tester) async {
-    await pumpCasting(
-      tester,
-      const CastState(
-        activeDevice: _tv,
-        playbackState: 'playing',
-        position: Duration(minutes: 1, seconds: 5),
-        error: _seekRefusal,
-      ),
-    );
+  testWidgets(
+    'while the TV plays, the bar shows the position instead of an old refusal',
+    (tester) async {
+      await pumpCasting(
+        tester,
+        const CastState(
+          activeDevice: _tv,
+          playbackState: 'playing',
+          position: Duration(minutes: 1, seconds: 5),
+          error: _seekRefusal,
+        ),
+      );
 
-    expect(find.textContaining('TV · 1:05'), findsOneWidget);
-    expect(find.textContaining('does not allow seeking'), findsNothing);
-  });
+      expect(find.textContaining('TV · 1:05'), findsOneWidget);
+      expect(find.textContaining('does not allow seeking'), findsNothing);
+    },
+  );
 
-  testWidgets('when nothing is playing, the refusal is what the bar reports', (tester) async {
+  testWidgets('when nothing is playing, the refusal is what the bar reports', (
+    tester,
+  ) async {
     await pumpCasting(
       tester,
       const CastState(
@@ -78,7 +91,9 @@ void main() {
     expect(find.textContaining('does not allow seeking'), findsOneWidget);
   });
 
-  testWidgets('a paused cast shows the paused position, not the refusal', (tester) async {
+  testWidgets('a paused cast shows the paused position, not the refusal', (
+    tester,
+  ) async {
     await pumpCasting(
       tester,
       const CastState(

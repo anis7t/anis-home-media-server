@@ -1,7 +1,9 @@
 import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../constants/storage_keys.dart';
 import '../models/app_channel.dart';
 import 'device_identity_service.dart';
@@ -96,7 +98,10 @@ class SettingsService {
   /// Persists the last update check timestamp.
   Future<void> setLastUpdateCheckTime(DateTime timestamp) async {
     final p = await _getPrefs();
-    await p.setString(StorageKeys.lastUpdateCheckTime, timestamp.toUtc().toIso8601String());
+    await p.setString(
+      StorageKeys.lastUpdateCheckTime,
+      timestamp.toUtc().toIso8601String(),
+    );
   }
 }
 

@@ -168,8 +168,9 @@ class IntroFrameOptions {
 ///
 /// One span per character, with a non-breaking space for a real space, so the
 /// word never breaks.
-List<String> splitLetters(String text) =>
-    text.runes.map((r) => r == 0x20 ? '\u00A0' : String.fromCharCode(r)).toList();
+List<String> splitLetters(String text) => text.runes
+    .map((r) => r == 0x20 ? '\u00A0' : String.fromCharCode(r))
+    .toList();
 
 const String kWordmark1 = "Anis'";
 const String kWordmark2 = 'Home Media Server';
@@ -228,7 +229,9 @@ IntroFrame computeIntroFrame(double t, IntroFrameOptions opts) {
   final fe = pk <= 0 ? 0.0 : 4 + 11 * pk;
 
   // ── the lockup is dismissed gently (source 566-569) ─────────────────────────
-  final pl = eInOutCubic(clampNum(seg(t, IntroT.curtain, IntroT.curtain + 0.62), 0, 1));
+  final pl = eInOutCubic(
+    clampNum(seg(t, IntroT.curtain, IntroT.curtain + 0.62), 0, 1),
+  );
 
   // ── the camera shake (source 541-544), made deterministic (D9) ──────────────
   final shake = shakeAt(t, reduced);
@@ -250,11 +253,10 @@ IntroFrame computeIntroFrame(double t, IntroFrameOptions opts) {
     seamOpacity: jsToFixed(
       pk <= 0
           ? 0
-          : math.pow(
-                math.sin(math.min(1, pk * 1.06) * math.pi),
-                1.25,
-              ).toDouble() *
-              0.9,
+          : math
+                    .pow(math.sin(math.min(1, pk * 1.06) * math.pi), 1.25)
+                    .toDouble() *
+                0.9,
       3,
     ),
     vignetteOpacity: jsToFixed(1 - pke, 3),

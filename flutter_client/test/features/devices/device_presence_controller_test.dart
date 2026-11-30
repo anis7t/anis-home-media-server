@@ -17,10 +17,9 @@ import 'package:media_server_client/features/devices/presentation/widgets/device
 
 /// A shared client is enough for the fakes below: nothing here performs I/O.
 ApiClient _testApiClient() => ApiClient(
-      baseUrl: SettingsService.defaultServerUrl,
-      authInterceptor:
-          DeviceAuthInterceptor(DeviceIdentityService()),
-    );
+  baseUrl: SettingsService.defaultServerUrl,
+  authInterceptor: DeviceAuthInterceptor(DeviceIdentityService()),
+);
 
 /// Reports a saved LAN origin, like a configured install.
 class FakeSettingsService extends SettingsService {
@@ -63,7 +62,7 @@ class RecordingAdapter implements HttpClientAdapter {
 /// asserted without a live server.
 class FakeDeviceRepository extends DeviceRepository {
   FakeDeviceRepository({this.result = true, this.delay = Duration.zero})
-      : super(_testApiClient());
+    : super(_testApiClient());
 
   bool result;
   Duration delay;
@@ -112,7 +111,11 @@ void main() {
         expect(repo.calls, 4);
 
         container.dispose();
-        expect(async.periodicTimerCount, 0, reason: 'timer cancelled on dispose');
+        expect(
+          async.periodicTimerCount,
+          0,
+          reason: 'timer cancelled on dispose',
+        );
       });
     });
 
@@ -120,7 +123,9 @@ void main() {
       fakeAsync((async) {
         final repo = FakeDeviceRepository();
         final container = _containerWith(repo);
-        final notifier = container.read(devicePresenceControllerProvider.notifier);
+        final notifier = container.read(
+          devicePresenceControllerProvider.notifier,
+        );
         async.flushMicrotasks();
         expect(repo.calls, 1);
 
@@ -144,14 +149,20 @@ void main() {
       fakeAsync((async) {
         final repo = FakeDeviceRepository();
         final container = _containerWith(repo);
-        final notifier = container.read(devicePresenceControllerProvider.notifier);
+        final notifier = container.read(
+          devicePresenceControllerProvider.notifier,
+        );
         async.flushMicrotasks();
 
         notifier.start();
         notifier.start();
         async.elapse(const Duration(seconds: 45));
 
-        expect(repo.calls, 2, reason: 'one registration ping + one interval tick');
+        expect(
+          repo.calls,
+          2,
+          reason: 'one registration ping + one interval tick',
+        );
         container.dispose();
       });
     });
@@ -222,25 +233,27 @@ void main() {
   });
 
   group('DeviceRepository - active origin', () {
-    test('sends the heartbeat to the saved server, not the default origin',
-        () async {
-      final apiClient = _testApiClient();
-      final adapter = RecordingAdapter();
-      apiClient.dio.httpClientAdapter = adapter;
+    test(
+      'sends the heartbeat to the saved server, not the default origin',
+      () async {
+        final apiClient = _testApiClient();
+        final adapter = RecordingAdapter();
+        apiClient.dio.httpClientAdapter = adapter;
 
-      final repo = DeviceRepository(
-        apiClient,
-        FakeSettingsService('http://192.168.1.16:8000'),
-      );
+        final repo = DeviceRepository(
+          apiClient,
+          FakeSettingsService('http://192.168.1.16:8000'),
+        );
 
-      expect(await repo.sendHeartbeat(), isTrue);
-      expect(
-        adapter.requestedUrls.single,
-        'http://192.168.1.16:8000/api/devices/heartbeat',
-        reason: 'a cold start must not ping the default 127.0.0.1 origin',
-      );
-      expect(apiClient.dio.options.baseUrl, 'http://192.168.1.16:8000');
-    });
+        expect(await repo.sendHeartbeat(), isTrue);
+        expect(
+          adapter.requestedUrls.single,
+          'http://192.168.1.16:8000/api/devices/heartbeat',
+          reason: 'a cold start must not ping the default 127.0.0.1 origin',
+        );
+        expect(apiClient.dio.options.baseUrl, 'http://192.168.1.16:8000');
+      },
+    );
 
     test('an unacknowledged ping returns false instead of throwing', () async {
       final apiClient = _testApiClient();
@@ -254,45 +267,46 @@ void main() {
       expect(await repo.sendHeartbeat(), isFalse);
     });
 
-    test('posts client-hints once after the first acknowledged heartbeat',
-        () async {
-      final apiClient = _testApiClient();
-      final adapter = RecordingAdapter();
-      apiClient.dio.httpClientAdapter = adapter;
+    test(
+      'posts client-hints once after the first acknowledged heartbeat',
+      () async {
+        final apiClient = _testApiClient();
+        final adapter = RecordingAdapter();
+        apiClient.dio.httpClientAdapter = adapter;
 
-      final repo = DeviceRepository(
-        apiClient,
-        FakeSettingsService('https://media.anisparvez.in'),
-        () => const DeviceCapabilities(
-          isTv: true,
-          hasTouchscreen: false,
-          hasLeanbackFeature: true,
-          model: 'BRAVIA VU31',
-          manufacturer: 'Sony',
-          androidVersion: '14',
-        ),
-      );
+        final repo = DeviceRepository(
+          apiClient,
+          FakeSettingsService('https://media.anisparvez.in'),
+          () => const DeviceCapabilities(
+            isTv: true,
+            hasTouchscreen: false,
+            hasLeanbackFeature: true,
+            model: 'BRAVIA VU31',
+            manufacturer: 'Sony',
+            androidVersion: '14',
+          ),
+        );
 
-      expect(await repo.sendHeartbeat(), isTrue);
-      expect(await repo.sendHeartbeat(), isTrue);
-      expect(adapter.requestedUrls, [
-        'https://media.anisparvez.in/api/devices/heartbeat',
-        'https://media.anisparvez.in/api/devices/client-hints',
-        'https://media.anisparvez.in/api/devices/heartbeat',
-      ]);
-    });
+        expect(await repo.sendHeartbeat(), isTrue);
+        expect(await repo.sendHeartbeat(), isTrue);
+        expect(adapter.requestedUrls, [
+          'https://media.anisparvez.in/api/devices/heartbeat',
+          'https://media.anisparvez.in/api/devices/client-hints',
+          'https://media.anisparvez.in/api/devices/heartbeat',
+        ]);
+      },
+    );
   });
 
   group('DevicePresenceScope - lifecycle wiring', () {
-    testWidgets('mounts tracking and follows app lifecycle transitions',
-        (tester) async {
+    testWidgets('mounts tracking and follows app lifecycle transitions', (
+      tester,
+    ) async {
       final repo = FakeDeviceRepository();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [deviceRepositoryProvider.overrideWithValue(repo)],
-          child: const DevicePresenceScope(
-            child: SizedBox.shrink(),
-          ),
+          child: const DevicePresenceScope(child: SizedBox.shrink()),
         ),
       );
       await tester.pump();

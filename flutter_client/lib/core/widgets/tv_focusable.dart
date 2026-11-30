@@ -14,7 +14,8 @@ import '../../app/theme/app_colors.dart';
 /// - D-pad Select / Enter key invocation
 class TvFocusable extends StatefulWidget {
   final Widget? child;
-  final Widget Function(BuildContext context, bool isFocused, Widget? child)? builder;
+  final Widget Function(BuildContext context, bool isFocused, Widget? child)?
+  builder;
   final FocusNode? focusNode;
   final bool autofocus;
   final VoidCallback? onPressed;
@@ -54,7 +55,10 @@ class TvFocusable extends StatefulWidget {
     this.padding,
     this.margin,
     this.onKeyEvent,
-  }) : assert(child != null || builder != null, 'Either child or builder must be provided.');
+  }) : assert(
+         child != null || builder != null,
+         'Either child or builder must be provided.',
+       );
 
   @override
   State<TvFocusable> createState() => _TvFocusableState();
@@ -171,7 +175,7 @@ class _TvFocusableState extends State<TvFocusable> {
         decoration: BoxDecoration(
           color: isFocused
               ? (widget.focusedBackgroundColor ??
-                  AppColors.brandRed.withValues(alpha: 0.16))
+                    AppColors.brandRed.withValues(alpha: 0.16))
               : (widget.normalBackgroundColor ?? Colors.transparent),
           borderRadius: effectiveRadius,
           border: Border.all(

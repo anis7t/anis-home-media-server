@@ -91,13 +91,16 @@ void main() {
     }
   });
 
-  test('the shake is zero outside the impact window, and under reduced motion', () {
-    expect(shakeAt(0.0, false).x, 0);
-    expect(shakeAt(0.61, false).x, 0);
-    expect(shakeAt(1.05, false).x, 0);
-    expect(shakeAt(0.75, true).x, 0);
-    expect(shakeAt(0.75, true).y, 0);
-  });
+  test(
+    'the shake is zero outside the impact window, and under reduced motion',
+    () {
+      expect(shakeAt(0.0, false).x, 0);
+      expect(shakeAt(0.61, false).x, 0);
+      expect(shakeAt(1.05, false).x, 0);
+      expect(shakeAt(0.75, true).x, 0);
+      expect(shakeAt(0.75, true).y, 0);
+    },
+  );
 
   test('the shake is bounded by nine pixels', () {
     for (var ms = 620; ms < 1040; ms += 3) {

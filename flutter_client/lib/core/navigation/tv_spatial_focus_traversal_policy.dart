@@ -1,4 +1,5 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 /// 2D Spatial Focus Traversal Policy for TV and D-pad interfaces.
@@ -67,7 +68,8 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
     final nearestScope = currentNode.nearestScope;
     if (nearestScope == null) return false;
 
-    final hasActiveChild = nearestScope.focusedChild != null &&
+    final hasActiveChild =
+        nearestScope.focusedChild != null &&
         nearestScope.focusedChild != nearestScope &&
         nearestScope.focusedChild!.context != null;
 
@@ -90,16 +92,17 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
     final sourceRect = focusedChild.rect;
 
     final candidates = nearestScope.traversalDescendants
-        .where((node) =>
-            node != focusedChild &&
-            node.canRequestFocus &&
-            node.context != null)
+        .where(
+          (node) =>
+              node != focusedChild &&
+              node.canRequestFocus &&
+              node.context != null,
+        )
         .toList();
 
     if (candidates.isEmpty) {
       return false;
     }
-
 
     FocusNode? bestCandidate;
     double bestScore = double.infinity;
@@ -129,10 +132,7 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
           ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
       };
 
-      requestFocusCallback(
-        bestCandidate,
-        alignmentPolicy: policy,
-      );
+      requestFocusCallback(bestCandidate, alignmentPolicy: policy);
       return true;
     }
 
@@ -150,7 +150,10 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
         if (target.center.dy <= source.center.dy + 1.0) {
           return false;
         }
-        final overlapY = max(0.0, min(source.bottom, target.bottom) - max(source.top, target.top));
+        final overlapY = max(
+          0.0,
+          min(source.bottom, target.bottom) - max(source.top, target.top),
+        );
         final minH = min(source.height, target.height);
         if (minH > 0 && (overlapY / minH) > 0.6) {
           return false; // Same visual row
@@ -161,7 +164,10 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
         if (target.center.dy >= source.center.dy - 1.0) {
           return false;
         }
-        final overlapY = max(0.0, min(source.bottom, target.bottom) - max(source.top, target.top));
+        final overlapY = max(
+          0.0,
+          min(source.bottom, target.bottom) - max(source.top, target.top),
+        );
         final minH = min(source.height, target.height);
         if (minH > 0 && (overlapY / minH) > 0.6) {
           return false; // Same visual row
@@ -172,7 +178,10 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
         if (target.center.dx <= source.center.dx + 1.0) {
           return false;
         }
-        final overlapX = max(0.0, min(source.right, target.right) - max(source.left, target.left));
+        final overlapX = max(
+          0.0,
+          min(source.right, target.right) - max(source.left, target.left),
+        );
         final minW = min(source.width, target.width);
         if (minW > 0 && (overlapX / minW) > 0.6) {
           return false; // Same visual column
@@ -183,7 +192,10 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
         if (target.center.dx >= source.center.dx - 1.0) {
           return false;
         }
-        final overlapX = max(0.0, min(source.right, target.right) - max(source.left, target.left));
+        final overlapX = max(
+          0.0,
+          min(source.right, target.right) - max(source.left, target.left),
+        );
         final minW = min(source.width, target.width);
         if (minW > 0 && (overlapX / minW) > 0.6) {
           return false; // Same visual column
@@ -203,7 +215,10 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
         final primaryDist = target.top >= source.bottom
             ? target.top - source.bottom
             : max(0.0, target.center.dy - source.center.dy);
-        final overlapX = max(0.0, min(source.right, target.right) - max(source.left, target.left));
+        final overlapX = max(
+          0.0,
+          min(source.right, target.right) - max(source.left, target.left),
+        );
         final orthoDist = overlapX > 0.0
             ? 0.0
             : max(source.left - target.right, target.left - source.right);
@@ -214,7 +229,10 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
         final primaryDist = source.top >= target.bottom
             ? source.top - target.bottom
             : max(0.0, source.center.dy - target.center.dy);
-        final overlapX = max(0.0, min(source.right, target.right) - max(source.left, target.left));
+        final overlapX = max(
+          0.0,
+          min(source.right, target.right) - max(source.left, target.left),
+        );
         final orthoDist = overlapX > 0.0
             ? 0.0
             : max(source.left - target.right, target.left - source.right);
@@ -225,7 +243,10 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
         final primaryDist = target.left >= source.right
             ? target.left - source.right
             : max(0.0, target.center.dx - source.center.dx);
-        final overlapY = max(0.0, min(source.bottom, target.bottom) - max(source.top, target.top));
+        final overlapY = max(
+          0.0,
+          min(source.bottom, target.bottom) - max(source.top, target.top),
+        );
         final orthoDist = overlapY > 0.0
             ? 0.0
             : max(source.top - target.bottom, target.top - source.bottom);
@@ -236,7 +257,10 @@ class TvSpatialFocusTraversalPolicy extends FocusTraversalPolicy {
         final primaryDist = source.left >= target.right
             ? source.left - target.right
             : max(0.0, source.center.dx - target.center.dx);
-        final overlapY = max(0.0, min(source.bottom, target.bottom) - max(source.top, target.top));
+        final overlapY = max(
+          0.0,
+          min(source.bottom, target.bottom) - max(source.top, target.top),
+        );
         final orthoDist = overlapY > 0.0
             ? 0.0
             : max(source.top - target.bottom, target.top - source.bottom);

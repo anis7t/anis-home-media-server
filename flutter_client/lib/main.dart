@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
+
 import 'app/app.dart';
 import 'app/routes.dart';
 import 'core/device/domain/device_capabilities.dart';
@@ -25,7 +26,8 @@ Future<void> main(List<String> args) async {
       ? args.firstWhere((a) => a.startsWith('--route=')).substring(8)
       : null;
 
-  final startAtPlayer = args.contains('--player') ||
+  final startAtPlayer =
+      args.contains('--player') ||
       args.contains('--player-poc') ||
       args.contains('--poc') ||
       routeArg == '/player' ||
@@ -80,9 +82,7 @@ Future<void> main(List<String> args) async {
         introScoreProvider.overrideWithValue(introScore),
       ],
       child: DevicePresenceScope(
-        child: MediaServerApp(
-          initialRoute: initialRoute,
-        ),
+        child: MediaServerApp(initialRoute: initialRoute),
       ),
     ),
   );

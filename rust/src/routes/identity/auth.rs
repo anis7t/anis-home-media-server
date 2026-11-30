@@ -34,6 +34,11 @@ pub struct AllowlistPayload {
     pub emails: Option<serde_json::Value>,
 }
 
+#[derive(Debug, Deserialize, Default)]
+pub struct MobileAppCallbackQuery {
+    pub session_token: Option<String>,
+}
+
 fn get_host_url(headers: &HeaderMap) -> String {
     // A configured public origin wins over the request headers. The `Host`
     // header is attacker-controlled, and this value becomes the Google OAuth
@@ -265,13 +270,14 @@ pub async fn logout_handler(
     Ok(res)
 }
 
-/// `GET /auth/callback/mobile`
-///
-/// Bridge page served after Google OAuth sign-in completing on a mobile browser / Custom Tab.
-/// Extracts the session token from the cookie set by `/auth/google/callback` and immediately
-/// deep-links into the Android app via custom scheme `ahms://auth/callback?session_token=<token>`.
-pub async fn mobile_oauth_callback_handler(headers: HeaderMap) -> Response {
-    let token = headers
+fn sanitize_mobile_token(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect()
+}
+
+fn extract_cookie_session_token(headers: &HeaderMap) -> String {
+    headers
         .get(axum::http::header::COOKIE)
         .and_then(|v| v.to_str().ok())
         .and_then(|cookies| {
@@ -287,14 +293,14 @@ pub async fn mobile_oauth_callback_handler(headers: HeaderMap) -> Response {
             }
             None
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
 
-    // Sanitize token characters strictly for safe HTML and URL injection
-    let clean_token: String = token
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
-
+fn render_mobile_callback_page(
+    clean_token: &str,
+    target_prefix: &str,
+    fallback_prefix: &str,
+) -> Response {
     let html = r##"<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -352,9 +358,11 @@ pub async fn mobile_oauth_callback_handler(headers: HeaderMap) -> Response {
         var match = document.cookie.match(/session_token=([^;]+)/);
         if (match) token = match[1];
       }
-      var targetUri = "ahms://auth/callback?session_token=" + encodeURIComponent(token);
+      var encoded = encodeURIComponent(token);
+      var targetUri = "{target_prefix}" + encoded;
+      var fallbackUri = "{fallback_prefix}" + encoded;
       var btn = document.getElementById("app-btn");
-      if (btn) btn.href = targetUri;
+      if (btn) btn.href = fallbackUri;
       setTimeout(function() {
         window.location.href = targetUri;
       }, 50);
@@ -362,7 +370,9 @@ pub async fn mobile_oauth_callback_handler(headers: HeaderMap) -> Response {
   </script>
 </body>
 </html>"##
-        .replace("{token}", &clean_token);
+        .replace("{token}", clean_token)
+        .replace("{target_prefix}", target_prefix)
+        .replace("{fallback_prefix}", fallback_prefix);
 
     (
         StatusCode::OK,
@@ -370,4 +380,137 @@ pub async fn mobile_oauth_callback_handler(headers: HeaderMap) -> Response {
         html,
     )
         .into_response()
+}
+
+/// `GET /auth/callback/mobile`
+///
+/// Bridge page served after Google OAuth sign-in completing on a mobile browser / Custom Tab.
+/// Extracts the session token from the cookie set by `/auth/google/callback` and hands off
+/// to the Android app via the verified HTTPS App Link (`https://media.anisparvez.in/auth/app-callback`)
+/// on the public origin, or `ahms://auth/callback` on local LAN connections / button fallback.
+pub async fn mobile_oauth_callback_handler(headers: HeaderMap) -> Response {
+    let clean_token = sanitize_mobile_token(&extract_cookie_session_token(&headers));
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let custom_scheme = "ahms://auth/callback?session_token=";
+    let target_prefix = if host.eq_ignore_ascii_case("media.anisparvez.in") {
+        "https://media.anisparvez.in/auth/app-callback?session_token="
+    } else {
+        custom_scheme
+    };
+    render_mobile_callback_page(&clean_token, target_prefix, custom_scheme)
+}
+
+/// `GET /auth/app-callback`
+///
+/// Fallback handler when `https://media.anisparvez.in/auth/app-callback?session_token=...`
+/// opens in a browser rather than being intercepted by Android App Links.
+pub async fn mobile_app_link_fallback_handler(
+    Query(query): Query<MobileAppCallbackQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let raw_token = query
+        .session_token
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| extract_cookie_session_token(&headers));
+    let clean_token = sanitize_mobile_token(&raw_token);
+    let custom_scheme = "ahms://auth/callback?session_token=";
+    render_mobile_callback_page(&clean_token, custom_scheme, custom_scheme)
+}
+
+/// `GET /.well-known/assetlinks.json`
+///
+/// Android Digital Asset Links manifest authorizing `in.anisparvez.media_server_client`
+/// to verify HTTPS App Links for `https://media.anisparvez.in/auth/app-callback`.
+pub async fn assetlinks_handler() -> Response {
+    const DEFAULT_RELEASE_CERT_SHA256: &str =
+        "5E:75:4F:1F:43:E2:4A:D5:51:30:52:83:E9:21:62:1E:71:F6:58:E6:61:80:EF:4D:F0:96:E7:E6:E2:F9:D8:B4";
+
+    let mut fingerprints = vec![DEFAULT_RELEASE_CERT_SHA256.to_string()];
+    if let Ok(extra) = std::env::var("MEDIA_SERVER_ANDROID_CERT_SHA256") {
+        for fp in extra.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            if !fingerprints.iter().any(|existing| existing == fp) {
+                fingerprints.push(fp.to_string());
+            }
+        }
+    }
+
+    let payload = serde_json::json!([
+        {
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "android_app",
+                "package_name": "in.anisparvez.media_server_client",
+                "sha256_cert_fingerprints": fingerprints,
+            }
+        }
+    ]);
+
+    (StatusCode::OK, Json(payload)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_mobile_token_strips_unsafe_characters() {
+        assert_eq!(sanitize_mobile_token("sess_abc-123!@#"), "sess_abc-123");
+    }
+
+    #[tokio::test]
+    async fn assetlinks_handler_returns_valid_package_and_fingerprint() {
+        let resp = assetlinks_handler().await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 16 * 1024)
+            .await
+            .expect("assetlinks body");
+        let parsed: serde_json::Value = serde_json::from_slice(&body).expect("valid json");
+        let arr = parsed.as_array().expect("json array");
+        assert_eq!(
+            arr[0]["target"]["package_name"],
+            "in.anisparvez.media_server_client"
+        );
+        let fps = arr[0]["target"]["sha256_cert_fingerprints"]
+            .as_array()
+            .expect("fingerprints array");
+        assert!(fps
+            .iter()
+            .any(|v| v.as_str().unwrap_or_default().starts_with("5E:75:4F:1F:")));
+    }
+
+    #[tokio::test]
+    async fn mobile_oauth_callback_uses_app_link_on_public_host_and_custom_scheme_on_lan() {
+        let mut public_headers = HeaderMap::new();
+        public_headers.insert(header::HOST, "media.anisparvez.in".parse().unwrap());
+        public_headers.insert(
+            header::COOKIE,
+            "session_token=sess_test_123".parse().unwrap(),
+        );
+        let public_resp = mobile_oauth_callback_handler(public_headers).await;
+        let public_body = axum::body::to_bytes(public_resp.into_body(), 32 * 1024)
+            .await
+            .unwrap();
+        let public_html = String::from_utf8(public_body.to_vec()).unwrap();
+        assert!(
+            public_html.contains("https://media.anisparvez.in/auth/app-callback?session_token=")
+        );
+        assert!(public_html.contains("ahms://auth/callback?session_token="));
+
+        let mut lan_headers = HeaderMap::new();
+        lan_headers.insert(header::HOST, "10.0.0.2:8000".parse().unwrap());
+        lan_headers.insert(
+            header::COOKIE,
+            "session_token=sess_test_123".parse().unwrap(),
+        );
+        let lan_resp = mobile_oauth_callback_handler(lan_headers).await;
+        let lan_body = axum::body::to_bytes(lan_resp.into_body(), 32 * 1024)
+            .await
+            .unwrap();
+        let lan_html = String::from_utf8(lan_body.to_vec()).unwrap();
+        assert!(!lan_html.contains("https://media.anisparvez.in/auth/app-callback"));
+        assert!(lan_html.contains("ahms://auth/callback?session_token="));
+    }
 }

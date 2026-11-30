@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import 'movie_extended_details.dart';
 import 'movie_item.dart';
 import 'movie_specs.dart';

@@ -23,8 +23,7 @@ class MockSecureStorage extends FlutterSecureStorage {
     WebOptions? webOptions,
     WindowsOptions? wOptions,
     AppleOptions? mOptions,
-  }) async =>
-      memory[key];
+  }) async => memory[key];
 
   @override
   Future<void> write({
@@ -49,35 +48,37 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('DeviceAuthInterceptor', () {
-    test('Injects X-Device-Id, User-Agent, and Accept headers into RequestOptions', () async {
-      const fixedDevId = 'dev_1122334455667788';
-      final mockStorage = MockSecureStorage({
-        StorageKeys.deviceId: fixedDevId,
-      });
+    test(
+      'Injects X-Device-Id, User-Agent, and Accept headers into RequestOptions',
+      () async {
+        const fixedDevId = 'dev_1122334455667788';
+        final mockStorage = MockSecureStorage({
+          StorageKeys.deviceId: fixedDevId,
+        });
 
-      final deviceService = DeviceIdentityService(
-        secureStorage: mockStorage,
-      );
+        final deviceService = DeviceIdentityService(secureStorage: mockStorage);
 
-      final interceptor = DeviceAuthInterceptor(deviceService);
+        final interceptor = DeviceAuthInterceptor(deviceService);
 
-      final options = RequestOptions(path: '/api/system-status');
-      final handler = RequestInterceptorHandler();
+        final options = RequestOptions(path: '/api/system-status');
+        final handler = RequestInterceptorHandler();
 
-      // Trigger onRequest interceptor
-      await interceptor.onRequest(options, handler);
+        // Trigger onRequest interceptor
+        await interceptor.onRequest(options, handler);
 
-      // Verify injected headers
-      expect(options.headers['X-Device-Id'], equals(fixedDevId));
-      expect(options.headers['User-Agent'], contains('MediaServer-Flutter/1.0'));
-      expect(options.headers['Accept'], equals('application/json'));
-    });
+        // Verify injected headers
+        expect(options.headers['X-Device-Id'], equals(fixedDevId));
+        expect(
+          options.headers['User-Agent'],
+          contains('MediaServer-Flutter/1.0'),
+        );
+        expect(options.headers['Accept'], equals('application/json'));
+      },
+    );
 
     test('Maps DioException to AppException on error', () {
       final mockStorage = MockSecureStorage();
-      final deviceService = DeviceIdentityService(
-        secureStorage: mockStorage,
-      );
+      final deviceService = DeviceIdentityService(secureStorage: mockStorage);
       final interceptor = DeviceAuthInterceptor(deviceService);
 
       final reqOptions = RequestOptions(

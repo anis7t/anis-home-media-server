@@ -30,7 +30,8 @@ class PlayerSurface extends StatelessWidget {
             controller: controller,
             fit: fit,
             controls: NoVideoControls,
-            subtitleViewConfiguration: subtitleSettings?.toConfiguration() ??
+            subtitleViewConfiguration:
+                subtitleSettings?.toConfiguration() ??
                 const SubtitleViewConfiguration(),
           ),
         ),
@@ -38,4 +39,3 @@ class PlayerSurface extends StatelessWidget {
     );
   }
 }
-

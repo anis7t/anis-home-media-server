@@ -8,6 +8,7 @@ import 'package:media_server_client/features/auth/domain/models/user_identity.da
 import 'package:media_server_client/features/auth/data/auth_secure_storage.dart';
 import 'package:media_server_client/features/auth/presentation/providers/auth_providers.dart';
 import 'package:media_server_client/features/auth/presentation/widgets/admin_pin_sheet.dart';
+
 import 'auth_notifier_test.dart';
 import 'auth_secure_storage_test.dart';
 
@@ -22,7 +23,9 @@ void main() {
     mockSecureStorage = MockSecureStorage();
     authSecureStorage = AuthSecureStorage(secureStorage: mockSecureStorage);
 
-    final deviceService = DeviceIdentityService(secureStorage: mockSecureStorage);
+    final deviceService = DeviceIdentityService(
+      secureStorage: mockSecureStorage,
+    );
     final interceptor = DeviceAuthInterceptor(deviceService);
     final apiClient = ApiClient(
       baseUrl: 'http://127.0.0.1:8000',
@@ -47,18 +50,16 @@ void main() {
         authSecureStorageProvider.overrideWithValue(authSecureStorage),
         authRepositoryProvider.overrideWithValue(fakeRepository),
       ],
-      child: MaterialApp(
-        home: Scaffold(body: child),
-      ),
+      child: MaterialApp(home: Scaffold(body: child)),
     );
   }
 
   group('AdminPinSheet Widget', () {
-    testWidgets('renders PIN sheet title, input, and action buttons', (tester) async {
+    testWidgets('renders PIN sheet title, input, and action buttons', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        buildTestableWidget(
-          child: const AdminPinSheet(),
-        ),
+        buildTestableWidget(child: const AdminPinSheet()),
       );
       await tester.pumpAndSettle();
 
@@ -66,14 +67,15 @@ void main() {
       expect(find.text('Verify & Sign In'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
       expect(find.byType(TextField), findsOneWidget);
-      expect(find.text('Valid for 5 minutes · Single-use single redemption'), findsOneWidget);
+      expect(
+        find.text('Valid for 5 minutes · Single-use single redemption'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('shows validation message on empty submission', (tester) async {
       await tester.pumpWidget(
-        buildTestableWidget(
-          child: const AdminPinSheet(),
-        ),
+        buildTestableWidget(child: const AdminPinSheet()),
       );
       await tester.pumpAndSettle();
 
@@ -84,7 +86,9 @@ void main() {
       expect(find.text('Please enter a 6-digit access code'), findsOneWidget);
     });
 
-    testWidgets('successfully signs in with valid PIN and closes sheet', (tester) async {
+    testWidgets('successfully signs in with valid PIN and closes sheet', (
+      tester,
+    ) async {
       bool? dialogResult;
 
       await tester.pumpWidget(
@@ -116,13 +120,13 @@ void main() {
       expect(dialogResult, isTrue);
     });
 
-    testWidgets('displays error feedback on invalid PIN submission', (tester) async {
+    testWidgets('displays error feedback on invalid PIN submission', (
+      tester,
+    ) async {
       fakeRepository.shouldThrowOnLogin = true;
 
       await tester.pumpWidget(
-        buildTestableWidget(
-          child: const AdminPinSheet(),
-        ),
+        buildTestableWidget(child: const AdminPinSheet()),
       );
       await tester.pumpAndSettle();
 
@@ -134,7 +138,10 @@ void main() {
       await tester.tap(find.text('Verify & Sign In'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Invalid or expired access code. Please try again.'), findsOneWidget);
+      expect(
+        find.text('Invalid or expired access code. Please try again.'),
+        findsOneWidget,
+      );
     });
   });
 }

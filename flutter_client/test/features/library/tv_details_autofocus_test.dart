@@ -17,56 +17,79 @@ void main() {
   );
 
   group('MovieDetailsScreen TV vs Mobile Layout & Autofocus Tests', () {
-    testWidgets('TV mode renders 2-column TV layout and autofocuses primary Play button', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            deviceCapabilitiesProvider.overrideWithValue(DeviceCapabilities.tvDefault),
-          ],
-          child: const MaterialApp(
-            home: MovieDetailsScreen(initialMovie: dummyMovie),
+    testWidgets(
+      'TV mode renders 2-column TV layout and autofocuses primary Play button',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              deviceCapabilitiesProvider.overrideWithValue(
+                DeviceCapabilities.tvDefault,
+              ),
+            ],
+            child: const MaterialApp(
+              home: MovieDetailsScreen(initialMovie: dummyMovie),
+            ),
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
-      // Check TV-specific back button is rendered
-      expect(find.byKey(const ValueKey('tv_details_back_btn')), findsOneWidget);
-      expect(find.byKey(const ValueKey('movie_details_back_btn')), findsNothing);
+        // Check TV-specific back button is rendered
+        expect(
+          find.byKey(const ValueKey('tv_details_back_btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('movie_details_back_btn')),
+          findsNothing,
+        );
 
-      // Verify primary play button is present and focused
-      final playButtonFinder = find.byKey(const ValueKey('primary_play_button'));
-      expect(playButtonFinder, findsOneWidget);
+        // Verify primary play button is present and focused
+        final playButtonFinder = find.byKey(
+          const ValueKey('primary_play_button'),
+        );
+        expect(playButtonFinder, findsOneWidget);
 
-      final button = tester.widget<ElevatedButton>(playButtonFinder);
-      expect(button.autofocus, isTrue);
-    });
+        final button = tester.widget<ElevatedButton>(playButtonFinder);
+        expect(button.autofocus, isTrue);
+      },
+    );
 
-    testWidgets('Mobile mode renders standard mobile layout with autofocus false', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            deviceCapabilitiesProvider.overrideWithValue(DeviceCapabilities.mobileDefault),
-          ],
-          child: const MaterialApp(
-            home: MovieDetailsScreen(initialMovie: dummyMovie),
+    testWidgets(
+      'Mobile mode renders standard mobile layout with autofocus false',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              deviceCapabilitiesProvider.overrideWithValue(
+                DeviceCapabilities.mobileDefault,
+              ),
+            ],
+            child: const MaterialApp(
+              home: MovieDetailsScreen(initialMovie: dummyMovie),
+            ),
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
-      // Check mobile back button is rendered
-      expect(find.byKey(const ValueKey('movie_details_back_btn')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tv_details_back_btn')), findsNothing);
+        // Check mobile back button is rendered
+        expect(
+          find.byKey(const ValueKey('movie_details_back_btn')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('tv_details_back_btn')), findsNothing);
 
-      // Verify primary play button has autofocus false
-      final playButtonFinder = find.byKey(const ValueKey('primary_play_button'));
-      expect(playButtonFinder, findsOneWidget);
+        // Verify primary play button has autofocus false
+        final playButtonFinder = find.byKey(
+          const ValueKey('primary_play_button'),
+        );
+        expect(playButtonFinder, findsOneWidget);
 
-      final button = tester.widget<ElevatedButton>(playButtonFinder);
-      expect(button.autofocus, isFalse);
-    });
+        final button = tester.widget<ElevatedButton>(playButtonFinder);
+        expect(button.autofocus, isFalse);
+      },
+    );
   });
 }

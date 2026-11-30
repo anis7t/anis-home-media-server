@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../providers/auth_providers.dart';
@@ -8,10 +9,7 @@ import '../providers/auth_providers.dart';
 class AdminPinSheet extends ConsumerStatefulWidget {
   final bool isUnlockOnly;
 
-  const AdminPinSheet({
-    super.key,
-    this.isUnlockOnly = false,
-  });
+  const AdminPinSheet({super.key, this.isUnlockOnly = false});
 
   /// Displays the PIN entry sheet and returns `true` if authentication/unlock succeeded.
   static Future<bool> show(
@@ -131,7 +129,9 @@ class _AdminPinSheetState extends ConsumerState<AdminPinSheet> {
                   decoration: BoxDecoration(
                     color: AppColors.brandRedGlow,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.brandRed.withValues(alpha: 0.4)),
+                    border: Border.all(
+                      color: AppColors.brandRed.withValues(alpha: 0.4),
+                    ),
                   ),
                   child: const Center(
                     child: Icon(
@@ -147,7 +147,9 @@ class _AdminPinSheetState extends ConsumerState<AdminPinSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        widget.isUnlockOnly ? 'Unlock Administrator Mode' : 'Administrator Verification',
+                        widget.isUnlockOnly
+                            ? 'Unlock Administrator Mode'
+                            : 'Administrator Verification',
                         style: AppTypography.titleLarge.copyWith(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -172,11 +174,16 @@ class _AdminPinSheetState extends ConsumerState<AdminPinSheet> {
             if (_errorMessage != null)
               Container(
                 margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.brandRedGlow,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.brandRed.withValues(alpha: 0.5)),
+                  border: Border.all(
+                    color: AppColors.brandRed.withValues(alpha: 0.5),
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -225,18 +232,26 @@ class _AdminPinSheetState extends ConsumerState<AdminPinSheet> {
                 ),
                 filled: true,
                 fillColor: AppColors.surface,
-                contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+                contentPadding: const EdgeInsets.symmetric(
+                  vertical: 16,
+                  horizontal: 16,
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
                   borderSide: const BorderSide(color: AppColors.borderSubtle),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
-                  borderSide: const BorderSide(color: AppColors.brandRed, width: 1.5),
+                  borderSide: const BorderSide(
+                    color: AppColors.brandRed,
+                    width: 1.5,
+                  ),
                 ),
                 suffixIcon: IconButton(
                   icon: Icon(
-                    _obscureText ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                    _obscureText
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_rounded,
                     color: AppColors.textSecondary,
                     size: 20,
                   ),
@@ -255,10 +270,7 @@ class _AdminPinSheetState extends ConsumerState<AdminPinSheet> {
             const Center(
               child: Text(
                 'Valid for 5 minutes · Single-use single redemption',
-                style: TextStyle(
-                  color: AppColors.textMuted,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
               ),
             ),
             const SizedBox(height: 24),
@@ -286,7 +298,9 @@ class _AdminPinSheetState extends ConsumerState<AdminPinSheet> {
                       ),
                     )
                   : Text(
-                      widget.isUnlockOnly ? 'Unlock Controls' : 'Verify & Sign In',
+                      widget.isUnlockOnly
+                          ? 'Unlock Controls'
+                          : 'Verify & Sign In',
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,

@@ -15,7 +15,11 @@ void main() {
     });
 
     test('QualityOption.source helper', () {
-      final source = QualityOption.source(height: 1080, width: 1920, bitrate: 8000000);
+      final source = QualityOption.source(
+        height: 1080,
+        width: 1920,
+        bitrate: 8000000,
+      );
       expect(source.quality, 'source');
       expect(source.label, 'Original (1080p Direct)');
       expect(source.isDirect, isTrue);

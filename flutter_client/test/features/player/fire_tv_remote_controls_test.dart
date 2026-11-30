@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +21,12 @@ class RemoteTestPlayerController implements PlayerControllerInterface {
   final PlayerTrackInfo _trackInfo = const PlayerTrackInfo(
     subtitleTracks: [
       PlayerSubtitleTrack(id: 'no', title: 'Off', isDefault: false),
-      PlayerSubtitleTrack(id: 'en_1', title: 'English', language: 'en', isDefault: true),
+      PlayerSubtitleTrack(
+        id: 'en_1',
+        title: 'English',
+        language: 'en',
+        isDefault: true,
+      ),
     ],
   );
 
@@ -91,7 +97,13 @@ class RemoteTestPlayerController implements PlayerControllerInterface {
   }
 
   @override
-  Future<void> open(String url, {Map<String, String>? headers, Duration? startPosition, String? externalSubtitleUrl, bool play = true}) async {
+  Future<void> open(
+    String url, {
+    Map<String, String>? headers,
+    Duration? startPosition,
+    String? externalSubtitleUrl,
+    bool play = true,
+  }) async {
     _state = PlayerPlaybackState.playing;
     _stateController.add(_state);
     _durationController.add(_duration);
@@ -154,7 +166,9 @@ class RemoteTestPlayerController implements PlayerControllerInterface {
 Widget createTestApp(PlayerControllerInterface controller) {
   return ProviderScope(
     overrides: [
-      deviceCapabilitiesProvider.overrideWithValue(DeviceCapabilities.tvDefault),
+      deviceCapabilitiesProvider.overrideWithValue(
+        DeviceCapabilities.tvDefault,
+      ),
     ],
     child: MaterialApp(
       home: PlayerScreen(
@@ -188,7 +202,9 @@ void main() {
       expect(controller.playCalled, isTrue);
     });
 
-    testWidgets('mediaRewind and mediaFastForward keys seek -15s and +15s', (tester) async {
+    testWidgets('mediaRewind and mediaFastForward keys seek -15s and +15s', (
+      tester,
+    ) async {
       final controller = RemoteTestPlayerController();
       await tester.pumpWidget(createTestApp(controller));
       controller.emitState(PlayerPlaybackState.playing);
@@ -207,77 +223,92 @@ void main() {
       expect(controller.lastSeekTarget, const Duration(seconds: 600));
     });
 
-    testWidgets('arrowLeft and arrowRight keys scrub timeline and Select commits seek', (tester) async {
-      final controller = RemoteTestPlayerController();
-      await tester.pumpWidget(createTestApp(controller));
-      controller.emitState(PlayerPlaybackState.playing);
-      controller.emitPosition(const Duration(minutes: 10));
-      controller.emitDuration(const Duration(minutes: 90));
-      await tester.pump(const Duration(milliseconds: 100));
+    testWidgets(
+      'arrowLeft and arrowRight keys scrub timeline and Select commits seek',
+      (tester) async {
+        final controller = RemoteTestPlayerController();
+        await tester.pumpWidget(createTestApp(controller));
+        controller.emitState(PlayerPlaybackState.playing);
+        controller.emitPosition(const Duration(minutes: 10));
+        controller.emitDuration(const Duration(minutes: 90));
+        await tester.pump(const Duration(milliseconds: 100));
 
-      // D-Pad Left: scrubs -10s from 600s -> 590s, Select commits seek
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(controller.lastSeekTarget, const Duration(seconds: 590));
+        // D-Pad Left: scrubs -10s from 600s -> 590s, Select commits seek
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(controller.lastSeekTarget, const Duration(seconds: 590));
 
-      // D-Pad Right: scrubs +10s from 590s -> 600s, Select commits seek
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(controller.lastSeekTarget, const Duration(seconds: 600));
-    });
+        // D-Pad Right: scrubs +10s from 590s -> 600s, Select commits seek
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(controller.lastSeekTarget, const Duration(seconds: 600));
+      },
+    );
 
-    testWidgets('D-Pad Select key reveals controls when hidden and toggles play when visible', (tester) async {
-      final controller = RemoteTestPlayerController();
-      await tester.pumpWidget(createTestApp(controller));
-      controller.emitState(PlayerPlaybackState.playing);
-      controller.emitPosition(const Duration(minutes: 10));
-      controller.emitDuration(const Duration(minutes: 90));
-      await tester.pump(const Duration(milliseconds: 100));
+    testWidgets(
+      'D-Pad Select key reveals controls when hidden and toggles play when visible',
+      (tester) async {
+        final controller = RemoteTestPlayerController();
+        await tester.pumpWidget(createTestApp(controller));
+        controller.emitState(PlayerPlaybackState.playing);
+        controller.emitPosition(const Duration(minutes: 10));
+        controller.emitDuration(const Duration(minutes: 90));
+        await tester.pump(const Duration(milliseconds: 100));
 
-      // Wait for auto-hide (3.5s timer)
-      await tester.pump(const Duration(seconds: 4));
-      expect(
-        tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay)).isVisible,
-        isFalse,
-      );
+        // Wait for auto-hide (3.5s timer)
+        await tester.pump(const Duration(seconds: 4));
+        expect(
+          tester
+              .widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay))
+              .isVisible,
+          isFalse,
+        );
 
-      // First Select press: wakes up controls
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(
-        tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay)).isVisible,
-        isTrue,
-      );
+        // First Select press: wakes up controls
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          tester
+              .widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay))
+              .isVisible,
+          isTrue,
+        );
 
-      // Second Select press when visible: toggles pause
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(controller.pauseCalled, isTrue);
-    });
+        // Second Select press when visible: toggles pause
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(controller.pauseCalled, isTrue);
+      },
+    );
 
-    testWidgets('contextMenu key (Fire TV remote Menu button ☰) opens subtitle track sheet', (tester) async {
-      final controller = RemoteTestPlayerController();
-      await tester.pumpWidget(createTestApp(controller));
-      controller.emitState(PlayerPlaybackState.playing);
-      controller.emitPosition(const Duration(minutes: 10));
-      controller.emitDuration(const Duration(minutes: 90));
-      await tester.pump(const Duration(milliseconds: 100));
+    testWidgets(
+      'contextMenu key (Fire TV remote Menu button ☰) opens subtitle track sheet',
+      (tester) async {
+        final controller = RemoteTestPlayerController();
+        await tester.pumpWidget(createTestApp(controller));
+        controller.emitState(PlayerPlaybackState.playing);
+        controller.emitPosition(const Duration(minutes: 10));
+        controller.emitDuration(const Duration(minutes: 90));
+        await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.byType(SubtitleTrackSheet), findsNothing);
+        expect(find.byType(SubtitleTrackSheet), findsNothing);
 
-      // Press Menu key
-      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
+        // Press Menu key
+        await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
 
-      expect(find.byType(SubtitleTrackSheet), findsOneWidget);
-    });
+        expect(find.byType(SubtitleTrackSheet), findsOneWidget);
+      },
+    );
 
-    testWidgets('Back / Escape key exits when controls are visible', (tester) async {
+    testWidgets('Back / Escape key exits when controls are visible', (
+      tester,
+    ) async {
       final controller = RemoteTestPlayerController();
       await tester.pumpWidget(createTestApp(controller));
       controller.emitState(PlayerPlaybackState.playing);
@@ -287,7 +318,9 @@ void main() {
 
       // Controls are initially visible
       expect(
-        tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay)).isVisible,
+        tester
+            .widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay))
+            .isVisible,
         isTrue,
       );
 
@@ -298,31 +331,38 @@ void main() {
       expect(controller.stopCalled, isTrue);
     });
 
-    testWidgets('Back / Escape key reveals controls when hidden without stopping playback', (tester) async {
-      final controller = RemoteTestPlayerController();
-      await tester.pumpWidget(createTestApp(controller));
-      controller.emitState(PlayerPlaybackState.playing);
-      controller.emitPosition(const Duration(minutes: 10));
-      controller.emitDuration(const Duration(minutes: 90));
-      await tester.pump(const Duration(milliseconds: 100));
+    testWidgets(
+      'Back / Escape key reveals controls when hidden without stopping playback',
+      (tester) async {
+        final controller = RemoteTestPlayerController();
+        await tester.pumpWidget(createTestApp(controller));
+        controller.emitState(PlayerPlaybackState.playing);
+        controller.emitPosition(const Duration(minutes: 10));
+        controller.emitDuration(const Duration(minutes: 90));
+        await tester.pump(const Duration(milliseconds: 100));
 
-      // Wait for auto-hide
-      await tester.pump(const Duration(seconds: 5));
-      expect(
-        tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay)).isVisible,
-        isFalse,
-      );
+        // Wait for auto-hide
+        await tester.pump(const Duration(seconds: 5));
+        expect(
+          tester
+              .widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay))
+              .isVisible,
+          isFalse,
+        );
 
-      // Press Back / Escape key when controls are hidden
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump(const Duration(milliseconds: 100));
+        // Press Back / Escape key when controls are hidden
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 100));
 
-      // Controls should now be visible and playback still active
-      expect(
-        tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay)).isVisible,
-        isTrue,
-      );
-      expect(controller.stopCalled, isFalse);
-    });
+        // Controls should now be visible and playback still active
+        expect(
+          tester
+              .widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay))
+              .isVisible,
+          isTrue,
+        );
+        expect(controller.stopCalled, isFalse);
+      },
+    );
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_server_client/features/player/domain/player_controller_interface.dart'
@@ -42,14 +43,12 @@ void main() {
       final positions = <Duration>[];
       final sub = adapter.positionStream.listen((p) => positions.add(p));
 
-      await adapter.open(
-        url,
-        headers: {'X-Device-Id': testDeviceId},
-      );
+      await adapter.open(url, headers: {'X-Device-Id': testDeviceId});
 
       // Wait for stream to decode and position to advance past 1.5s
       final sw = Stopwatch()..start();
-      while (positions.isEmpty || positions.last < const Duration(milliseconds: 1500)) {
+      while (positions.isEmpty ||
+          positions.last < const Duration(milliseconds: 1500)) {
         if (sw.elapsedMilliseconds > 15000) {
           fail('Direct MP4 playback failed to reach 1.5s within 15s');
         }

@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../app/theme/app_colors.dart';
 import '../providers/auth_providers.dart';
 
@@ -174,7 +176,10 @@ class _TvPairingSheetState extends ConsumerState<TvPairingSheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -187,11 +192,17 @@ class _TvPairingSheetState extends ConsumerState<TvPairingSheet> {
                   decoration: BoxDecoration(
                     color: const Color(0xFF10B981).withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
+                    border: Border.all(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.3),
+                    ),
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 24),
+                      Icon(
+                        Icons.check_circle_rounded,
+                        color: Color(0xFF10B981),
+                        size: 24,
+                      ),
                       SizedBox(width: 12),
                       Expanded(
                         child: Text(
@@ -216,12 +227,17 @@ class _TvPairingSheetState extends ConsumerState<TvPairingSheet> {
                   decoration: BoxDecoration(
                     color: AppColors.statusError.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.statusError.withValues(alpha: 0.3)),
+                    border: Border.all(
+                      color: AppColors.statusError.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline_rounded,
-                          color: AppColors.statusError, size: 18),
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        color: AppColors.statusError,
+                        size: 18,
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -280,7 +296,10 @@ class _TvPairingSheetState extends ConsumerState<TvPairingSheet> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: AppColors.brandRed, width: 1.5),
+                    borderSide: const BorderSide(
+                      color: AppColors.brandRed,
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),
@@ -311,14 +330,20 @@ class _TvPairingSheetState extends ConsumerState<TvPairingSheet> {
                   ),
                   filled: true,
                   fillColor: AppColors.surface,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: const BorderSide(color: AppColors.borderSubtle),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: AppColors.brandRed, width: 1.5),
+                    borderSide: const BorderSide(
+                      color: AppColors.brandRed,
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),

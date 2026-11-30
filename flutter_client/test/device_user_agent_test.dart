@@ -40,27 +40,30 @@ void main() {
       );
     });
 
-    test('Android TV prefers native androidVersion and omits build tag numbers', () {
-      expect(
-        buildClientUserAgent(
-          isWeb: false,
-          platformName: 'Android',
-          operatingSystemVersion: 'UKR1.240726.001',
-          isTv: true,
-          androidVersion: '14',
-        ),
-        'MediaServer-Flutter/1.0 (Android 14; AndroidTV; Dart)',
-      );
-      expect(
-        buildClientUserAgent(
-          isWeb: false,
-          platformName: 'Android',
-          operatingSystemVersion: 'UKR1.240726.001',
-          isTv: true,
-        ),
-        'MediaServer-Flutter/1.0 (Android; AndroidTV; Dart)',
-      );
-    });
+    test(
+      'Android TV prefers native androidVersion and omits build tag numbers',
+      () {
+        expect(
+          buildClientUserAgent(
+            isWeb: false,
+            platformName: 'Android',
+            operatingSystemVersion: 'UKR1.240726.001',
+            isTv: true,
+            androidVersion: '14',
+          ),
+          'MediaServer-Flutter/1.0 (Android 14; AndroidTV; Dart)',
+        );
+        expect(
+          buildClientUserAgent(
+            isWeb: false,
+            platformName: 'Android',
+            operatingSystemVersion: 'UKR1.240726.001',
+            isTv: true,
+          ),
+          'MediaServer-Flutter/1.0 (Android; AndroidTV; Dart)',
+        );
+      },
+    );
 
     test('desktop and web platforms keep the plain form', () {
       expect(

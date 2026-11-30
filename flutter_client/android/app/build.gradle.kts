@@ -23,6 +23,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "in.anisparvez.media_server_client"
@@ -76,6 +80,7 @@ android {
                     keyPassword = keyPasswordValue
                     enableV1Signing = true
                     enableV2Signing = true
+                    enableV3Signing = true
                 } else if (releaseRequested && !allowDebugSigning) {
                     // Refusing here is deliberate: a debug-signed release APK can never be installed as
                     // an update over the real app, so silently producing one wastes a whole release.
@@ -93,6 +98,12 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 }

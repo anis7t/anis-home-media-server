@@ -10,6 +10,7 @@ import 'package:media_server_client/features/auth/data/auth_secure_storage.dart'
 import 'package:media_server_client/features/auth/presentation/controllers/auth_notifier.dart';
 import 'package:media_server_client/features/auth/presentation/providers/auth_providers.dart';
 import 'package:media_server_client/features/auth/presentation/widgets/account_profile_card.dart';
+
 import 'auth_notifier_test.dart';
 import 'auth_secure_storage_test.dart';
 
@@ -24,7 +25,9 @@ void main() {
     mockSecureStorage = MockSecureStorage();
     authSecureStorage = AuthSecureStorage(secureStorage: mockSecureStorage);
 
-    final deviceService = DeviceIdentityService(secureStorage: mockSecureStorage);
+    final deviceService = DeviceIdentityService(
+      secureStorage: mockSecureStorage,
+    );
     final interceptor = DeviceAuthInterceptor(deviceService);
     final apiClient = ApiClient(
       baseUrl: 'http://127.0.0.1:8000',
@@ -50,32 +53,33 @@ void main() {
             () => _PreloadedAuthNotifier(initialAuthState),
           ),
       ],
-      child: MaterialApp(
-        home: Scaffold(body: child),
-      ),
+      child: MaterialApp(home: Scaffold(body: child)),
     );
   }
 
   group('AccountProfileCard Widget', () {
-    testWidgets('renders Guest mode details and sign-in action buttons when unauthenticated',
-        (tester) async {
-      await tester.pumpWidget(
-        buildTestableWidget(
-          initialAuthState: AuthState.unauthenticated,
-          child: const AccountProfileCard(),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'renders Guest mode details and sign-in action buttons when unauthenticated',
+      (tester) async {
+        await tester.pumpWidget(
+          buildTestableWidget(
+            initialAuthState: AuthState.unauthenticated,
+            child: const AccountProfileCard(),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Guest Mode'), findsOneWidget);
-      expect(find.text('GUEST'), findsOneWidget);
-      expect(find.text('Browsing as local guest'), findsOneWidget);
-      expect(find.text('Sign In with Google'), findsOneWidget);
-      expect(find.text('Admin PIN'), findsOneWidget);
-    });
+        expect(find.text('Guest Mode'), findsOneWidget);
+        expect(find.text('GUEST'), findsOneWidget);
+        expect(find.text('Browsing as local guest'), findsOneWidget);
+        expect(find.text('Sign In with Google'), findsOneWidget);
+        expect(find.text('Admin PIN'), findsOneWidget);
+      },
+    );
 
-    testWidgets('renders Authenticated Viewer mode with blue badge and email',
-        (tester) async {
+    testWidgets('renders Authenticated Viewer mode with blue badge and email', (
+      tester,
+    ) async {
       const viewerState = AuthState(
         status: AuthStatus.authenticated,
         identity: UserIdentity(
@@ -103,8 +107,9 @@ void main() {
       expect(find.text('Sign In with Google'), findsNothing);
     });
 
-    testWidgets('renders Authenticated Admin mode with red ADMIN badge',
-        (tester) async {
+    testWidgets('renders Authenticated Admin mode with red ADMIN badge', (
+      tester,
+    ) async {
       const adminState = AuthState(
         status: AuthStatus.authenticated,
         identity: UserIdentity(
@@ -131,8 +136,9 @@ void main() {
       expect(find.byIcon(Icons.logout_rounded), findsOneWidget);
     });
 
-    testWidgets('tapping logout button triggers sign-out and wipes session',
-        (tester) async {
+    testWidgets('tapping logout button triggers sign-out and wipes session', (
+      tester,
+    ) async {
       const adminState = AuthState(
         status: AuthStatus.authenticated,
         identity: UserIdentity(

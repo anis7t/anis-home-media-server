@@ -30,8 +30,8 @@ void main() {
       'Generate it with:  node scripts/gen-intro-frame-golden.mjs',
     );
   }
-  final fixture = jsonDecode(fixtureFile.readAsStringSync())
-      as Map<String, dynamic>;
+  final fixture =
+      jsonDecode(fixtureFile.readAsStringSync()) as Map<String, dynamic>;
   final u = (fixture['u'] as num).toDouble();
   final frames = (fixture['frames'] as List).cast<Map<String, dynamic>>();
 
@@ -63,80 +63,137 @@ void main() {
     final expected = frames.firstWhere((f) => (f['t'] as num).toDouble() == t);
     final f = computeIntroFrame(t, IntroFrameOptions(u: unit, reduced: false));
 
-      final icon = expected['icon'] as Map<String, dynamic>;
-      expectSame(f.iconScale, icon['scale'] as num, 'icon scale', t);
-      expectSame(f.iconRotationDeg, icon['rotationDeg'] as num, 'icon rotation', t);
-      expectSame(f.iconOpacity, icon['opacity'] as num, 'icon opacity', t);
+    final icon = expected['icon'] as Map<String, dynamic>;
+    expectSame(f.iconScale, icon['scale'] as num, 'icon scale', t);
+    expectSame(
+      f.iconRotationDeg,
+      icon['rotationDeg'] as num,
+      'icon rotation',
+      t,
+    );
+    expectSame(f.iconOpacity, icon['opacity'] as num, 'icon opacity', t);
 
-      final glow = expected['iconGlow'] as Map<String, dynamic>;
-      expectSame(f.iconGlowOpacity, glow['opacity'] as num, 'icon glow opacity', t);
+    final glow = expected['iconGlow'] as Map<String, dynamic>;
+    expectSame(
+      f.iconGlowOpacity,
+      glow['opacity'] as num,
+      'icon glow opacity',
+      t,
+    );
 
-      void expectWord(IntroWordState actual, Object raw, String what) {
-        final w = raw as Map<String, dynamic>;
-        final expectedBlur = w['blurPx'];
-        if (expectedBlur == null) {
-          expect(actual.blurPx, isNull, reason: 'at t=$t, $what blur');
-        } else {
-          expect(actual.blurPx, isNotNull, reason: 'at t=$t, $what blur');
-          expectSame(actual.blurPx!, expectedBlur as num, '$what blur', t);
-        }
-        final letters = (w['letters'] as List).cast<Map<String, dynamic>>();
-        expect(actual.letters.length, letters.length, reason: 'at t=$t, $what letters');
-        for (var i = 0; i < letters.length; i++) {
-          expectSame(actual.letters[i].translateYEm, letters[i]['translateYEm'] as num,
-              '$what letter $i rise', t);
-          expectSame(actual.letters[i].opacity, letters[i]['opacity'] as num,
-              '$what letter $i opacity', t);
-        }
-      }
-
-      expectWord(f.w1, expected['w1'], 'w1');
-      expectWord(f.w2, expected['w2'], 'w2');
-
-      final sub = expected['sub'] as Map<String, dynamic>;
-      expectSame(f.subLetterSpacingEm, sub['letterSpacingEm'] as num, 'subtitle letter spacing', t);
-      expectSame(f.subOpacity, sub['opacity'] as num, 'subtitle opacity', t);
-      final subBlur = sub['blurPx'];
-      if (subBlur == null) {
-        expect(f.subBlurPx, isNull, reason: 'at t=$t, subtitle blur');
+    void expectWord(IntroWordState actual, Object raw, String what) {
+      final w = raw as Map<String, dynamic>;
+      final expectedBlur = w['blurPx'];
+      if (expectedBlur == null) {
+        expect(actual.blurPx, isNull, reason: 'at t=$t, $what blur');
       } else {
-        expect(f.subBlurPx, isNotNull, reason: 'at t=$t, subtitle blur');
-        expectSame(f.subBlurPx!, subBlur as num, 'subtitle blur', t);
+        expect(actual.blurPx, isNotNull, reason: 'at t=$t, $what blur');
+        expectSame(actual.blurPx!, expectedBlur as num, '$what blur', t);
       }
-
-      final rule = expected['rule'] as Map<String, dynamic>;
-      expectSame(f.ruleScaleX, rule['scaleX'] as num, 'rule scale', t);
-
-      final veilL = expected['veilL'] as Map<String, dynamic>;
-      expectSame(f.veilLTranslatePct, veilL['translatePct'] as num, 'left veil travel', t);
-      expectSame(f.veilFeatherPct, veilL['featherPct'] as num, 'left veil feather', t);
-      final veilR = expected['veilR'] as Map<String, dynamic>;
-      expectSame(f.veilRTranslatePct, veilR['translatePct'] as num, 'right veil travel', t);
-      expectSame(f.veilFeatherPct, veilR['featherPct'] as num, 'right veil feather', t);
-
-      final seam = expected['seam'] as Map<String, dynamic>;
-      expectSame(f.seamOpacity, seam['opacity'] as num, 'seam opacity', t);
-      final vignette = expected['vignette'] as Map<String, dynamic>;
-      expectSame(f.vignetteOpacity, vignette['opacity'] as num, 'vignette opacity', t);
-      final grain = expected['grain'] as Map<String, dynamic>;
-      expectSame(f.grainOpacity, grain['opacity'] as num, 'grain opacity', t);
-
-      final lockup = expected['lockup'] as Map<String, dynamic>;
-      expectSame(f.lockupTranslateXPx, lockup['translateXPx'] as num, 'lockup travel x', t);
-      final travel = travelByUnit[unit.toString()]!;
-      final index = frames.indexOf(expected);
-      expectSame(
-        f.lockupTranslateYPx,
-        travel[index],
-        'lockup travel y (u=$unit)',
-        t,
+      final letters = (w['letters'] as List).cast<Map<String, dynamic>>();
+      expect(
+        actual.letters.length,
+        letters.length,
+        reason: 'at t=$t, $what letters',
       );
-      expectSame(f.lockupScale, lockup['scale'] as num, 'lockup scale', t);
-      expectSame(f.lockupOpacity, lockup['opacity'] as num, 'lockup opacity', t);
+      for (var i = 0; i < letters.length; i++) {
+        expectSame(
+          actual.letters[i].translateYEm,
+          letters[i]['translateYEm'] as num,
+          '$what letter $i rise',
+          t,
+        );
+        expectSame(
+          actual.letters[i].opacity,
+          letters[i]['opacity'] as num,
+          '$what letter $i opacity',
+          t,
+        );
+      }
+    }
 
-      final shake = expected['shake'] as Map<String, dynamic>;
-      expectSame(f.shakeXPx, shake['x'] as num, 'shake x', t);
-      expectSame(f.shakeYPx, shake['y'] as num, 'shake y', t);
+    expectWord(f.w1, expected['w1'], 'w1');
+    expectWord(f.w2, expected['w2'], 'w2');
+
+    final sub = expected['sub'] as Map<String, dynamic>;
+    expectSame(
+      f.subLetterSpacingEm,
+      sub['letterSpacingEm'] as num,
+      'subtitle letter spacing',
+      t,
+    );
+    expectSame(f.subOpacity, sub['opacity'] as num, 'subtitle opacity', t);
+    final subBlur = sub['blurPx'];
+    if (subBlur == null) {
+      expect(f.subBlurPx, isNull, reason: 'at t=$t, subtitle blur');
+    } else {
+      expect(f.subBlurPx, isNotNull, reason: 'at t=$t, subtitle blur');
+      expectSame(f.subBlurPx!, subBlur as num, 'subtitle blur', t);
+    }
+
+    final rule = expected['rule'] as Map<String, dynamic>;
+    expectSame(f.ruleScaleX, rule['scaleX'] as num, 'rule scale', t);
+
+    final veilL = expected['veilL'] as Map<String, dynamic>;
+    expectSame(
+      f.veilLTranslatePct,
+      veilL['translatePct'] as num,
+      'left veil travel',
+      t,
+    );
+    expectSame(
+      f.veilFeatherPct,
+      veilL['featherPct'] as num,
+      'left veil feather',
+      t,
+    );
+    final veilR = expected['veilR'] as Map<String, dynamic>;
+    expectSame(
+      f.veilRTranslatePct,
+      veilR['translatePct'] as num,
+      'right veil travel',
+      t,
+    );
+    expectSame(
+      f.veilFeatherPct,
+      veilR['featherPct'] as num,
+      'right veil feather',
+      t,
+    );
+
+    final seam = expected['seam'] as Map<String, dynamic>;
+    expectSame(f.seamOpacity, seam['opacity'] as num, 'seam opacity', t);
+    final vignette = expected['vignette'] as Map<String, dynamic>;
+    expectSame(
+      f.vignetteOpacity,
+      vignette['opacity'] as num,
+      'vignette opacity',
+      t,
+    );
+    final grain = expected['grain'] as Map<String, dynamic>;
+    expectSame(f.grainOpacity, grain['opacity'] as num, 'grain opacity', t);
+
+    final lockup = expected['lockup'] as Map<String, dynamic>;
+    expectSame(
+      f.lockupTranslateXPx,
+      lockup['translateXPx'] as num,
+      'lockup travel x',
+      t,
+    );
+    final travel = travelByUnit[unit.toString()]!;
+    final index = frames.indexOf(expected);
+    expectSame(
+      f.lockupTranslateYPx,
+      travel[index],
+      'lockup travel y (u=$unit)',
+      t,
+    );
+    expectSame(f.lockupScale, lockup['scale'] as num, 'lockup scale', t);
+    expectSame(f.lockupOpacity, lockup['opacity'] as num, 'lockup opacity', t);
+
+    final shake = expected['shake'] as Map<String, dynamic>;
+    expectSame(f.shakeXPx, shake['x'] as num, 'shake x', t);
+    expectSame(f.shakeYPx, shake['y'] as num, 'shake y', t);
   }
 
   test('the port computes the canonical frame at every sampled instant', () {
@@ -145,25 +202,34 @@ void main() {
     }
   });
 
-  test('the frame is the canonical one at every design unit the sweep visits', () {
-    // The responsive sweep (Slice 11.6) visits three design units: the
-    // phone's, the tablet's and the desktop's. The frame is the same sequence
-    // at all of them - only the lockup's travel scales.
-    for (final unit in travelByUnit.keys) {
-      final value = double.parse(unit);
-      for (final expected in frames) {
-        expectCanonicalFrame((expected['t'] as num).toDouble(), value);
+  test(
+    'the frame is the canonical one at every design unit the sweep visits',
+    () {
+      // The responsive sweep (Slice 11.6) visits three design units: the
+      // phone's, the tablet's and the desktop's. The frame is the same sequence
+      // at all of them - only the lockup's travel scales.
+      for (final unit in travelByUnit.keys) {
+        final value = double.parse(unit);
+        for (final expected in frames) {
+          expectCanonicalFrame((expected['t'] as num).toDouble(), value);
+        }
       }
-    }
-  });
+    },
+  );
 
   test('reduced motion suppresses the shake, the rotation and the scale', () {
     // The canonical's reduced-motion contract is exactly four things: the
     // impact burst, the camera shake, the icon's rotation and the icon's
     // scale. The burst is in the FX painter; these three are here.
     final t = 0.75;
-    final full = computeIntroFrame(t, const IntroFrameOptions(u: 10.8, reduced: false));
-    final reduced = computeIntroFrame(t, const IntroFrameOptions(u: 10.8, reduced: true));
+    final full = computeIntroFrame(
+      t,
+      const IntroFrameOptions(u: 10.8, reduced: false),
+    );
+    final reduced = computeIntroFrame(
+      t,
+      const IntroFrameOptions(u: 10.8, reduced: true),
+    );
 
     expect(reduced.shakeXPx, 0);
     expect(reduced.shakeYPx, 0);
@@ -186,8 +252,14 @@ void main() {
     // Every field except the lockup's vertical travel is independent of the
     // viewport; the travel is `pl * u * 2.4`.
     const t = 2.2;
-    final wide = computeIntroFrame(t, const IntroFrameOptions(u: 20, reduced: false));
-    final narrow = computeIntroFrame(t, const IntroFrameOptions(u: 10, reduced: false));
+    final wide = computeIntroFrame(
+      t,
+      const IntroFrameOptions(u: 20, reduced: false),
+    );
+    final narrow = computeIntroFrame(
+      t,
+      const IntroFrameOptions(u: 10, reduced: false),
+    );
     final delta = (wide.lockupTranslateYPx - narrow.lockupTranslateYPx).abs();
     expect(delta, greaterThan(0.5));
     expect(wide.iconScale, narrow.iconScale);

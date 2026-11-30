@@ -11,10 +11,11 @@ import 'package:flutter/services.dart';
 /// a brightness gesture must never break playback.
 class ScreenBrightnessService {
   ScreenBrightnessService({MethodChannel? channel})
-      : _channel = channel ??
-            const MethodChannel(
-              'in.anisparvez.media_server_client/screen_brightness',
-            );
+    : _channel =
+          channel ??
+          const MethodChannel(
+            'in.anisparvez.media_server_client/screen_brightness',
+          );
 
   final MethodChannel _channel;
 

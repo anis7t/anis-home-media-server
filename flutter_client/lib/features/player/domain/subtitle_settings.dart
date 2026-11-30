@@ -18,7 +18,10 @@ enum SubtitleFontSize {
 
 /// Subtitle vertical position presets matching the web/Android app.
 enum SubtitleVerticalPosition {
-  lowered(EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 20.0), 'Lowered Bottom (Default)'),
+  lowered(
+    EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 20.0),
+    'Lowered Bottom (Default)',
+  ),
   bottom(EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 48.0), 'Bottom'),
   raised(EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 80.0), 'Raised Bottom'),
   middle(EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 0.0), 'Center / Middle'),
@@ -150,5 +153,5 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
 /// Global provider for subtitle size and position settings.
 final subtitleSettingsProvider =
     NotifierProvider<SubtitleSettingsNotifier, SubtitleSettings>(
-  SubtitleSettingsNotifier.new,
-);
+      SubtitleSettingsNotifier.new,
+    );

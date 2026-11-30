@@ -109,7 +109,8 @@ class DeviceListResponse {
   });
 
   factory DeviceListResponse.fromJson(Map<String, dynamic> json) {
-    final devList = (json['devices'] as List<dynamic>?)
+    final devList =
+        (json['devices'] as List<dynamic>?)
             ?.map((e) => ConnectedDevice.fromJson(e as Map<String, dynamic>))
             .toList() ??
         [];

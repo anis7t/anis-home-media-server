@@ -29,12 +29,21 @@ class TranscodeDashboardView extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, color: AppColors.brandRed, size: 36),
+            const Icon(
+              Icons.error_outline_rounded,
+              color: AppColors.brandRed,
+              size: 36,
+            ),
             const SizedBox(height: 12),
-            Text('Failed to load transcode telemetry', style: AppTypography.titleMedium),
+            Text(
+              'Failed to load transcode telemetry',
+              style: AppTypography.titleMedium,
+            ),
             const SizedBox(height: 16),
             FilledButton.tonal(
-              onPressed: () => ref.read(transcodeDashboardControllerProvider.notifier).refresh(),
+              onPressed: () => ref
+                  .read(transcodeDashboardControllerProvider.notifier)
+                  .refresh(),
               child: const Text('Retry'),
             ),
           ],
@@ -46,7 +55,8 @@ class TranscodeDashboardView extends ConsumerWidget {
     final hw = summary.hardwareEngine;
 
     return RefreshIndicator(
-      onRefresh: () => ref.read(transcodeDashboardControllerProvider.notifier).refresh(),
+      onRefresh: () =>
+          ref.read(transcodeDashboardControllerProvider.notifier).refresh(),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -69,18 +79,34 @@ class TranscodeDashboardView extends ConsumerWidget {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.speed_rounded, color: AppColors.brandRed, size: 20),
+                          const Icon(
+                            Icons.speed_rounded,
+                            color: AppColors.brandRed,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
-                          Text('Dual-GPU Hardware Engines', style: AppTypography.titleMedium),
+                          Text(
+                            'Dual-GPU Hardware Engines',
+                            style: AppTypography.titleMedium,
+                          ),
                         ],
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.refresh_rounded, size: 20, color: AppColors.textMuted),
+                        icon: const Icon(
+                          Icons.refresh_rounded,
+                          size: 20,
+                          color: AppColors.textMuted,
+                        ),
                         tooltip: 'Sweep stale jobs',
                         onPressed: state.isActionInProgress
                             ? null
-                            : () => ref.read(transcodeDashboardControllerProvider.notifier).sweepStaleJobs(),
+                            : () => ref
+                                  .read(
+                                    transcodeDashboardControllerProvider
+                                        .notifier,
+                                  )
+                                  .sweepStaleJobs(),
                       ),
                     ],
                   ),
@@ -104,8 +130,11 @@ class TranscodeDashboardView extends ConsumerWidget {
                   child: _buildSummaryBox(
                     label: 'Active Jobs',
                     value: '${summary.activeCount}',
-                    sub: '${summary.runningCount} running • ${summary.queuedCount} queued',
-                    color: summary.activeCount > 0 ? AppColors.brandRed : AppColors.textPrimary,
+                    sub:
+                        '${summary.runningCount} running • ${summary.queuedCount} queued',
+                    color: summary.activeCount > 0
+                        ? AppColors.brandRed
+                        : AppColors.textPrimary,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -127,12 +156,17 @@ class TranscodeDashboardView extends ConsumerWidget {
               children: [
                 Text(
                   'Active Transcode Jobs (${data.activeJobs.length})',
-                  style: AppTypography.titleMedium.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+                  style: AppTypography.titleMedium.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 if (summary.activeCount > 0)
                   Text(
                     'Auto-refreshing (2s)',
-                    style: AppTypography.labelSmall.copyWith(color: AppColors.statusSuccess),
+                    style: AppTypography.labelSmall.copyWith(
+                      color: AppColors.statusSuccess,
+                    ),
                   ),
               ],
             ),
@@ -148,9 +182,16 @@ class TranscodeDashboardView extends ConsumerWidget {
                 ),
                 child: const Column(
                   children: [
-                    Icon(Icons.check_circle_outline_rounded, color: AppColors.textMuted, size: 32),
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      color: AppColors.textMuted,
+                      size: 32,
+                    ),
                     SizedBox(height: 8),
-                    Text('No active transcode streams', style: TextStyle(color: AppColors.textSecondary)),
+                    Text(
+                      'No active transcode streams',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
                   ],
                 ),
               )
@@ -162,13 +203,19 @@ class TranscodeDashboardView extends ConsumerWidget {
             // Recent Jobs History
             Text(
               'Recent History (${data.recentJobs.length})',
-              style: AppTypography.titleMedium.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+              style: AppTypography.titleMedium.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 10),
             if (data.recentJobs.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('No recent transcode history', style: TextStyle(color: AppColors.textMuted)),
+                child: Text(
+                  'No recent transcode history',
+                  style: TextStyle(color: AppColors.textMuted),
+                ),
               )
             else
               ...data.recentJobs.map((j) => _buildRecentJobRow(j)),
@@ -210,7 +257,9 @@ class TranscodeDashboardView extends ConsumerWidget {
                 width: 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: isActive ? AppColors.statusSuccess : AppColors.textMuted,
+                  color: isActive
+                      ? AppColors.statusSuccess
+                      : AppColors.textMuted,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -218,14 +267,20 @@ class TranscodeDashboardView extends ConsumerWidget {
               Expanded(
                 child: Text(
                   gpu.name,
-                  style: AppTypography.titleMedium.copyWith(fontSize: 12, fontWeight: FontWeight.w700),
+                  style: AppTypography.titleMedium.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (gpu.temperatureC != null) ...[
                 const SizedBox(width: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
                   decoration: BoxDecoration(
                     color: tempColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(4),
@@ -249,7 +304,10 @@ class TranscodeDashboardView extends ConsumerWidget {
             children: [
               Text(
                 isDiscrete ? 'Discrete • dx11:1' : 'Integrated • dx11:0',
-                style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: AppColors.textMuted,
+                ),
               ),
               if (gpu.utilizationPct != null)
                 Text(
@@ -257,7 +315,9 @@ class TranscodeDashboardView extends ConsumerWidget {
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: gpu.utilizationPct! > 10 ? AppColors.brandRedLight : AppColors.textSecondary,
+                    color: gpu.utilizationPct! > 10
+                        ? AppColors.brandRedLight
+                        : AppColors.textSecondary,
                   ),
                 ),
             ],
@@ -292,14 +352,27 @@ class TranscodeDashboardView extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: AppTypography.labelSmall.copyWith(color: AppColors.textMuted)),
+          Text(
+            label,
+            style: AppTypography.labelSmall.copyWith(
+              color: AppColors.textMuted,
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
             value,
-            style: AppTypography.titleLarge.copyWith(color: color, fontWeight: FontWeight.w700),
+            style: AppTypography.titleLarge.copyWith(
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 2),
-          Text(sub, style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary)),
+          Text(
+            sub,
+            style: AppTypography.labelSmall.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
         ],
       ),
     );
@@ -308,7 +381,8 @@ class TranscodeDashboardView extends ConsumerWidget {
   Widget _buildRecentJobRow(TranscodeRecentJob job) {
     Color statusColor;
     IconData statusIcon;
-    final isThermalPause = job.status.toLowerCase() == 'failed' &&
+    final isThermalPause =
+        job.status.toLowerCase() == 'failed' &&
         (job.error?.contains('[THERMAL_PAUSE]') ?? false);
 
     if (isThermalPause) {
@@ -330,7 +404,9 @@ class TranscodeDashboardView extends ConsumerWidget {
       }
     }
 
-    final statusLabel = isThermalPause ? 'THERMAL COOLDOWN' : job.status.toUpperCase();
+    final statusLabel = isThermalPause
+        ? 'THERMAL COOLDOWN'
+        : job.status.toUpperCase();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -350,12 +426,18 @@ class TranscodeDashboardView extends ConsumerWidget {
               children: [
                 Text(
                   job.title,
-                  style: AppTypography.titleMedium.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+                  style: AppTypography.titleMedium.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
                   '$statusLabel ${job.elapsedStr != null ? '• ${job.elapsedStr}' : ''}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ],
             ),

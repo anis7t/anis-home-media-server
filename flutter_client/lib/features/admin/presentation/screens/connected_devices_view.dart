@@ -28,12 +28,21 @@ class ConnectedDevicesView extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, color: AppColors.brandRed, size: 36),
+            const Icon(
+              Icons.error_outline_rounded,
+              color: AppColors.brandRed,
+              size: 36,
+            ),
             const SizedBox(height: 12),
-            Text('Failed to load registered devices', style: AppTypography.titleMedium),
+            Text(
+              'Failed to load registered devices',
+              style: AppTypography.titleMedium,
+            ),
             const SizedBox(height: 16),
             FilledButton.tonal(
-              onPressed: () => ref.read(connectedDevicesControllerProvider.notifier).refresh(),
+              onPressed: () => ref
+                  .read(connectedDevicesControllerProvider.notifier)
+                  .refresh(),
               child: const Text('Retry'),
             ),
           ],
@@ -44,7 +53,8 @@ class ConnectedDevicesView extends ConsumerWidget {
     final stats = data.stats;
 
     return RefreshIndicator(
-      onRefresh: () => ref.read(connectedDevicesControllerProvider.notifier).refresh(),
+      onRefresh: () =>
+          ref.read(connectedDevicesControllerProvider.notifier).refresh(),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -68,7 +78,11 @@ class ConnectedDevicesView extends ConsumerWidget {
                       AppColors.textPrimary,
                     ),
                   ),
-                  Container(width: 1, height: 32, color: AppColors.borderSubtle),
+                  Container(
+                    width: 1,
+                    height: 32,
+                    color: AppColors.borderSubtle,
+                  ),
                   Expanded(
                     child: _buildStatItem(
                       'Active Now',
@@ -76,7 +90,11 @@ class ConnectedDevicesView extends ConsumerWidget {
                       AppColors.statusSuccess,
                     ),
                   ),
-                  Container(width: 1, height: 32, color: AppColors.borderSubtle),
+                  Container(
+                    width: 1,
+                    height: 32,
+                    color: AppColors.borderSubtle,
+                  ),
                   Expanded(
                     child: _buildStatItem(
                       'Offline',
@@ -94,11 +112,16 @@ class ConnectedDevicesView extends ConsumerWidget {
               children: [
                 Text(
                   'Registered Clients (${data.devices.length})',
-                  style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700, fontSize: 14),
+                  style: AppTypography.titleMedium.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                  ),
                 ),
                 Text(
                   '${stats.lanCount} LAN • ${stats.cloudflareCount} Tunnel',
-                  style: AppTypography.labelSmall.copyWith(color: AppColors.textMuted),
+                  style: AppTypography.labelSmall.copyWith(
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ],
             ),
@@ -109,7 +132,10 @@ class ConnectedDevicesView extends ConsumerWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 32),
                 child: const Center(
-                  child: Text('No devices registered yet', style: TextStyle(color: AppColors.textSecondary)),
+                  child: Text(
+                    'No devices registered yet',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
                 ),
               )
             else
@@ -123,9 +149,18 @@ class ConnectedDevicesView extends ConsumerWidget {
   Widget _buildStatItem(String label, String value, Color color) {
     return Column(
       children: [
-        Text(value, style: AppTypography.titleMedium.copyWith(color: color, fontWeight: FontWeight.w700)),
+        Text(
+          value,
+          style: AppTypography.titleMedium.copyWith(
+            color: color,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         const SizedBox(height: 2),
-        Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+        ),
       ],
     );
   }

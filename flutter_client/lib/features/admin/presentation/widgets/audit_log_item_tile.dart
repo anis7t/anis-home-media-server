@@ -92,13 +92,21 @@ class AuditLogItemTile extends StatelessWidget {
                   children: [
                     Text(
                       _formatActionTitle(),
-                      style: AppTypography.titleMedium.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+                      style: AppTypography.titleMedium.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     Text(
                       entry.createdAt.length > 16
-                          ? entry.createdAt.substring(0, 16).replaceAll('T', ' ')
+                          ? entry.createdAt
+                                .substring(0, 16)
+                                .replaceAll('T', ' ')
                           : entry.createdAt,
-                      style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -107,13 +115,19 @@ class AuditLogItemTile extends StatelessWidget {
                   children: [
                     Text(
                       'Actor: ${entry.actorType} (${entry.actorId})',
-                      style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary, fontSize: 11),
+                      style: AppTypography.labelSmall.copyWith(
+                        color: AppColors.textSecondary,
+                        fontSize: 11,
+                      ),
                     ),
                     if (entry.ipAddress != null) ...[
                       const SizedBox(width: 8),
                       Text(
                         '• ${entry.ipAddress}',
-                        style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ],
                   ],

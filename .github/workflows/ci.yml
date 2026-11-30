@@ -191,11 +191,45 @@ jobs:
       - name: Install dependencies (flutter pub get)
         run: flutter pub get
 
+      - name: Verify Dart formatting (dart format)
+        run: dart format --output=none --set-exit-if-changed lib test
+
       - name: Verify static analysis (flutter analyze)
         run: flutter analyze
 
       - name: Run Flutter unit & widget tests
         run: flutter test
+
+      - name: Verify Android release APK build, manifest, and signing
+        env:
+          MEDIA_SERVER_ALLOW_DEBUG_SIGNING: "1"
+        run: |
+          flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$BUILD_TOOLS_DIR" ]; then
+            echo "Android build-tools not found under $SDK_ROOT"
+            exit 1
+          fi
+          MANIFEST_DUMP=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree build/app/outputs/flutter-apk/app-release.apk --file AndroidManifest.xml)
+          echo "$MANIFEST_DUMP" | grep -q 'networkSecurityConfig'
+          if echo "$MANIFEST_DUMP" | grep -q 'usesCleartextTraffic'; then
+            echo "Unexpected usesCleartextTraffic attribute in merged AndroidManifest.xml"
+            exit 1
+          fi
+          echo "$MANIFEST_DUMP" | grep -q 'autoVerify.*=true'
+          echo "$MANIFEST_DUMP" | grep -q 'media\.anisparvez\.in'
+          echo "$MANIFEST_DUMP" | grep -q '/auth/app-callback'
+          SIG_VERIFY=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose build/app/outputs/flutter-apk/app-release.apk)
+          echo "$SIG_VERIFY"
+          echo "$SIG_VERIFY" | grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true'
+          echo "$SIG_VERIFY" | grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true'
+
+      - name: Verify Python release scripts
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 -m py_compile scripts/release_android.py scripts/publish_update.py scripts/test_release_scripts.py
+          python3 -m unittest scripts/test_release_scripts.py
 
   security:
     name: Secrets & Security Scan

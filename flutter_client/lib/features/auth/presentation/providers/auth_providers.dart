@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/api/api_client.dart';
 import '../../domain/models/auth_state.dart';
 import '../../domain/models/user_identity.dart';
@@ -23,10 +24,7 @@ final oauthLauncherServiceProvider = Provider<OAuthLauncherService>((ref) {
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   final storage = ref.watch(authSecureStorageProvider);
-  return AuthRepository(
-    apiClient: apiClient,
-    secureStorage: storage,
-  );
+  return AuthRepository(apiClient: apiClient, secureStorage: storage);
 });
 
 /// Central Riverpod NotifierProvider for authentication state.
@@ -56,14 +54,11 @@ final currentUserProvider = Provider<UserIdentity>((ref) {
 final qrAuthRepositoryProvider = Provider<QrAuthRepository>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   final storage = ref.watch(authSecureStorageProvider);
-  return QrAuthRepository(
-    apiClient: apiClient,
-    secureStorage: storage,
-  );
+  return QrAuthRepository(apiClient: apiClient, secureStorage: storage);
 });
 
 /// NotifierProvider for Android TV QR pairing workflow.
 final tvQrPairControllerProvider =
     NotifierProvider<TvQrPairNotifier, TvQrPairState>(() {
-  return TvQrPairNotifier();
-});
+      return TvQrPairNotifier();
+    });

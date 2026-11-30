@@ -5,7 +5,8 @@ import 'package:media_server_client/features/player/data/player_media_resolver.d
 void main() {
   group('PlayerMediaResolver.resolveQualityUrl Tests', () {
     const serverOrigin = 'http://192.168.1.100:8000';
-    const filename = 'Ghost.in.the.Cell.2026.2160p.NF.WEB-DL.DDP5.1.H.265-PandaQT.mkv';
+    const filename =
+        'Ghost.in.the.Cell.2026.2160p.NF.WEB-DL.DDP5.1.H.265-PandaQT.mkv';
     final encoded = Uri.encodeComponent(filename);
 
     test('resolves explicit source quality to /media/ endpoint', () {

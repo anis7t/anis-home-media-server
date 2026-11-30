@@ -66,12 +66,7 @@ class IntroVeilPainter extends CustomPainter {
     final half = stageWidth / 2 + 0.5; // the 1 px overlap at the centre
     // The image is the stage's width, carried by both halves so that they
     // line up into one continuous picture.
-    final image = Rect.fromLTWH(
-      imageLeft,
-      0,
-      half * 2,
-      stageHeight,
-    );
+    final image = Rect.fromLTWH(imageLeft, 0, half * 2, stageHeight);
 
     // The opaque obsidian base. The stage itself paints nothing; the curtain
     // is what is opaque (spec Part I section 5).
@@ -101,10 +96,7 @@ class IntroVeilPainter extends CustomPainter {
     final shader = ui.Gradient.radial(
       centre,
       radius,
-      [
-        colour,
-        colour.withValues(alpha: 0),
-      ],
+      [colour, colour.withValues(alpha: 0)],
       [0.0, bloom.stop],
     );
 
@@ -130,14 +122,7 @@ class IntroVeilPainter extends CustomPainter {
 }
 
 class _Bloom {
-  const _Bloom(
-    this.rx,
-    this.ry,
-    this.cx,
-    this.cy,
-    this.colour,
-    this.stop,
-  );
+  const _Bloom(this.rx, this.ry, this.cx, this.cy, this.colour, this.stop);
 
   /// The ellipse's horizontal radius, as a fraction of the image's width.
   final double rx;

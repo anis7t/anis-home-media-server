@@ -37,7 +37,8 @@ class LibraryMaintenanceView extends ConsumerWidget {
     final logs = state.auditLogs?.logs ?? [];
 
     return RefreshIndicator(
-      onRefresh: () => ref.read(libraryMaintenanceControllerProvider.notifier).refresh(),
+      onRefresh: () =>
+          ref.read(libraryMaintenanceControllerProvider.notifier).refresh(),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -66,16 +67,24 @@ class LibraryMaintenanceView extends ConsumerWidget {
                         children: [
                           Icon(
                             Icons.sync_rounded,
-                            color: isScanning ? AppColors.brandRed : AppColors.textSecondary,
+                            color: isScanning
+                                ? AppColors.brandRed
+                                : AppColors.textSecondary,
                             size: 20,
                           ),
                           const SizedBox(width: 8),
-                          Text('TMDb Library Scanner', style: AppTypography.titleMedium),
+                          Text(
+                            'TMDb Library Scanner',
+                            style: AppTypography.titleMedium,
+                          ),
                         ],
                       ),
                       if (isScanning)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.brandRed.withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(6),
@@ -109,7 +118,9 @@ class LibraryMaintenanceView extends ConsumerWidget {
                   const SizedBox(height: 12),
                   Text(
                     'Scans video storage roots (`D:/Flicks`) to ingest newly added files, queries TMDb metadata, and synchronizes embedded and external subtitles.',
-                    style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary),
+                    style: AppTypography.labelSmall.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   if (scan != null) ...[
@@ -141,7 +152,9 @@ class LibraryMaintenanceView extends ConsumerWidget {
                         backgroundColor: AppColors.brandRed,
                         foregroundColor: AppColors.textOnBrand,
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                       icon: isScanning
                           ? const SizedBox(
@@ -154,12 +167,18 @@ class LibraryMaintenanceView extends ConsumerWidget {
                             )
                           : const Icon(Icons.refresh_rounded, size: 20),
                       label: Text(
-                        isScanning ? 'Scan in progress...' : 'Trigger Full Library Scan',
+                        isScanning
+                            ? 'Scan in progress...'
+                            : 'Trigger Full Library Scan',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       onPressed: isScanning || state.isActionInProgress
                           ? null
-                          : () => ref.read(libraryMaintenanceControllerProvider.notifier).triggerScan(),
+                          : () => ref
+                                .read(
+                                  libraryMaintenanceControllerProvider.notifier,
+                                )
+                                .triggerScan(),
                     ),
                   ),
                 ],
@@ -186,7 +205,11 @@ class LibraryMaintenanceView extends ConsumerWidget {
                       border: Border.all(color: AppColors.borderSubtle),
                     ),
                     child: const Center(
-                      child: Icon(Icons.security_rounded, color: AppColors.brandRed, size: 20),
+                      child: Icon(
+                        Icons.security_rounded,
+                        color: AppColors.brandRed,
+                        size: 20,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -194,9 +217,20 @@ class LibraryMaintenanceView extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Admin Access Control', style: AppTypography.titleMedium.copyWith(fontSize: 14, fontWeight: FontWeight.w700)),
+                        Text(
+                          'Admin Access Control',
+                          style: AppTypography.titleMedium.copyWith(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         const SizedBox(height: 2),
-                        Text('One-Time Access Codes (OTP) via Google Account', style: AppTypography.labelSmall.copyWith(color: AppColors.textSecondary)),
+                        Text(
+                          'One-Time Access Codes (OTP) via Google Account',
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -215,11 +249,16 @@ class LibraryMaintenanceView extends ConsumerWidget {
               children: [
                 Text(
                   'Security Audit Logs (${logs.length})',
-                  style: AppTypography.titleMedium.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+                  style: AppTypography.titleMedium.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 Text(
                   'PostgreSQL 18.4',
-                  style: AppTypography.labelSmall.copyWith(color: AppColors.textMuted),
+                  style: AppTypography.labelSmall.copyWith(
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ],
             ),
@@ -228,7 +267,10 @@ class LibraryMaintenanceView extends ConsumerWidget {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Center(
-                  child: Text('No recorded administrative events', style: TextStyle(color: AppColors.textMuted)),
+                  child: Text(
+                    'No recorded administrative events',
+                    style: TextStyle(color: AppColors.textMuted),
+                  ),
                 ),
               )
             else
@@ -250,11 +292,25 @@ class LibraryMaintenanceView extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+          ),
           const SizedBox(height: 2),
-          Text(value, style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700)),
+          Text(
+            value,
+            style: AppTypography.titleMedium.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
           const SizedBox(height: 2),
-          Text(sub, style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+          Text(
+            sub,
+            style: const TextStyle(
+              fontSize: 10,
+              color: AppColors.textSecondary,
+            ),
+          ),
         ],
       ),
     );

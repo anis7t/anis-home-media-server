@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -183,9 +184,7 @@ void main() {
 
   Widget createTvPlayerApp() {
     return ProviderScope(
-      overrides: [
-        deviceCapabilitiesProvider.overrideWithValue(tvCapabilities),
-      ],
+      overrides: [deviceCapabilitiesProvider.overrideWithValue(tvCapabilities)],
       child: MaterialApp(
         home: PlayerScreen(
           mediaUrl: 'http://127.0.0.1:8000/media/test.mp4',
@@ -198,19 +197,24 @@ void main() {
   }
 
   group('TV Player Invariants & Remote Back State Machine Tests', () {
-    testWidgets('TV mode enforces borderless fullscreen and omits mobile split view', (tester) async {
-      await tester.pumpWidget(createTvPlayerApp());
-      controller.emitState(PlayerPlaybackState.playing);
-      await tester.pumpAndSettle();
+    testWidgets(
+      'TV mode enforces borderless fullscreen and omits mobile split view',
+      (tester) async {
+        await tester.pumpWidget(createTvPlayerApp());
+        controller.emitState(PlayerPlaybackState.playing);
+        await tester.pumpAndSettle();
 
-      // In TV mode, the mobile split view (AspectRatio 16/10.5 and details column) should NOT exist
-      expect(find.byType(AspectRatio), findsNothing);
-      // Fullscreen scaffold background should be black
-      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-      expect(scaffold.backgroundColor, Colors.black);
-    });
+        // In TV mode, the mobile split view (AspectRatio 16/10.5 and details column) should NOT exist
+        expect(find.byType(AspectRatio), findsNothing);
+        // Fullscreen scaffold background should be black
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+        expect(scaffold.backgroundColor, Colors.black);
+      },
+    );
 
-    testWidgets('TV mode hides Cast button and Fullscreen toggle button', (tester) async {
+    testWidgets('TV mode hides Cast button and Fullscreen toggle button', (
+      tester,
+    ) async {
       await tester.pumpWidget(createTvPlayerApp());
       controller.emitState(PlayerPlaybackState.playing);
       await tester.pumpAndSettle();
@@ -224,43 +228,55 @@ void main() {
       expect(find.byTooltip('Exit Fullscreen (f)'), findsNothing);
     });
 
-    testWidgets('TV remote Back key when controls are hidden reveals controls and keeps playback active', (tester) async {
-      await tester.pumpWidget(createTvPlayerApp());
-      controller.emitState(PlayerPlaybackState.playing);
-      await tester.pumpAndSettle();
+    testWidgets(
+      'TV remote Back key when controls are hidden reveals controls and keeps playback active',
+      (tester) async {
+        await tester.pumpWidget(createTvPlayerApp());
+        controller.emitState(PlayerPlaybackState.playing);
+        await tester.pumpAndSettle();
 
-      // Fast-forward past auto-hide timer (4s) so controls become hidden
-      await tester.pump(const Duration(seconds: 5));
-      final overlayHidden = tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay));
-      expect(overlayHidden.isVisible, isFalse);
+        // Fast-forward past auto-hide timer (4s) so controls become hidden
+        await tester.pump(const Duration(seconds: 5));
+        final overlayHidden = tester.widget<PlayerControlsOverlay>(
+          find.byType(PlayerControlsOverlay),
+        );
+        expect(overlayHidden.isVisible, isFalse);
 
-      // Press Back key (escape / goBack) with controls hidden
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+        // Press Back key (escape / goBack) with controls hidden
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
 
-      // Controls should now be revealed, focus restored to timeline, controller NOT stopped
-      expect(controller.stopCalled, isFalse);
-      final overlayRevealed = tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay));
-      expect(overlayRevealed.isVisible, isTrue);
-      expect(overlayRevealed.isTimelineFocused, isTrue);
-    });
+        // Controls should now be revealed, focus restored to timeline, controller NOT stopped
+        expect(controller.stopCalled, isFalse);
+        final overlayRevealed = tester.widget<PlayerControlsOverlay>(
+          find.byType(PlayerControlsOverlay),
+        );
+        expect(overlayRevealed.isVisible, isTrue);
+        expect(overlayRevealed.isTimelineFocused, isTrue);
+      },
+    );
 
-    testWidgets('TV remote Back key when controls are visible stops controller and exits', (tester) async {
-      await tester.pumpWidget(createTvPlayerApp());
-      controller.emitState(PlayerPlaybackState.playing);
-      await tester.pumpAndSettle();
+    testWidgets(
+      'TV remote Back key when controls are visible stops controller and exits',
+      (tester) async {
+        await tester.pumpWidget(createTvPlayerApp());
+        controller.emitState(PlayerPlaybackState.playing);
+        await tester.pumpAndSettle();
 
-      // Initially controls overlay should be visible
-      expect(find.byType(PlayerControlsOverlay), findsOneWidget);
-      final overlay1 = tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay));
-      expect(overlay1.isVisible, isTrue);
+        // Initially controls overlay should be visible
+        expect(find.byType(PlayerControlsOverlay), findsOneWidget);
+        final overlay1 = tester.widget<PlayerControlsOverlay>(
+          find.byType(PlayerControlsOverlay),
+        );
+        expect(overlay1.isVisible, isTrue);
 
-      // Press Back key (escape / goBack) with controls visible
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump(const Duration(milliseconds: 100));
+        // Press Back key (escape / goBack) with controls visible
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 100));
 
-      // Controller should be stopped and progress flushed
-      expect(controller.stopCalled, isTrue);
-    });
+        // Controller should be stopped and progress flushed
+        expect(controller.stopCalled, isTrue);
+      },
+    );
   });
 }

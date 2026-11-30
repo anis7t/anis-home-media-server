@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/tv_focusable.dart';
@@ -59,7 +60,8 @@ class PrivacyPolicyDialog extends StatelessWidget {
                       color: AppColors.textMuted,
                       size: 20,
                     ),
-                    onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+                    onPressed: () =>
+                        Navigator.of(context, rootNavigator: true).pop(),
                   ),
                 ],
               ),
@@ -73,32 +75,27 @@ class PrivacyPolicyDialog extends StatelessWidget {
                     children: [
                       _buildSection(
                         title: 'Zero Third-Party Tracking',
-                        body:
-                            "Anis' Home Media Server is a private, self-hosted media platform. It contains zero advertising trackers, analytics SDKs, marketing beacons, or third-party cookies. Your personal data, browsing behavior, and watch activity are never transmitted, sold, or shared with external parties.",
+                        body: "Anis' Home Media Server is a private, self-hosted media platform. It contains zero advertising trackers, analytics SDKs, marketing beacons, or third-party cookies. Your personal data, browsing behavior, and watch activity are never transmitted, sold, or shared with external parties.",
                       ),
                       const SizedBox(height: 14),
                       _buildSection(
                         title: 'First-Party Operational Diagnostics',
-                        body:
-                            'The server gathers internal operational telemetry—including hardware GPU/CPU utilization, playback performance metrics ("Stats for Nerds"), client device hints, and network presence heartbeats—strictly for local media transcoding orchestration and fleet management. Telemetry is privacy-scoped to your active device by default.',
+                        body: 'The server gathers internal operational telemetry—including hardware GPU/CPU utilization, playback performance metrics ("Stats for Nerds"), client device hints, and network presence heartbeats—strictly for local media transcoding orchestration and fleet management. Telemetry is privacy-scoped to your active device by default.',
                       ),
                       const SizedBox(height: 14),
                       _buildSection(
                         title: 'Local Database Persistence',
-                        body:
-                            "Playback progress, user accounts, and paired device identities are stored strictly in the server's local PostgreSQL database on your host machine.",
+                        body: "Playback progress, user accounts, and paired device identities are stored strictly in the server's local PostgreSQL database on your host machine.",
                       ),
                       const SizedBox(height: 14),
                       _buildSection(
                         title: 'External Media Metadata',
-                        body:
-                            'During media library scans, the backend server makes direct API queries to The Movie Database (TMDb) solely to fetch poster artwork, ratings, and synopses. No user identities or viewing activity are included in these metadata requests.',
+                        body: 'During media library scans, the backend server makes direct API queries to The Movie Database (TMDb) solely to fetch poster artwork, ratings, and synopses. No user identities or viewing activity are included in these metadata requests.',
                       ),
                       const SizedBox(height: 14),
                       _buildSection(
                         title: 'Encrypted Remote Transport',
-                        body:
-                            'Remote access is routed through a dedicated Cloudflare Named Tunnel strictly as an encrypted transport bridge; no user-facing trackers or third-party cookies are injected.',
+                        body: 'Remote access is routed through a dedicated Cloudflare Named Tunnel strictly as an encrypted transport bridge; no user-facing trackers or third-party cookies are injected.',
                       ),
                     ],
                   ),
@@ -114,9 +111,13 @@ class PrivacyPolicyDialog extends StatelessWidget {
                   borderWidth: 2,
                   focusedBorderColor: AppColors.brandRedLight,
                   focusedBackgroundColor: AppColors.surfaceHighlight,
-                  onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+                  onPressed: () =>
+                      Navigator.of(context, rootNavigator: true).pop(),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.brandRed,
                       borderRadius: BorderRadius.circular(8),

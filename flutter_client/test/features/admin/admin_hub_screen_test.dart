@@ -75,8 +75,18 @@ class _FakeAdminRepository extends Fake implements AdminRepository {
         overallEtaSeconds: 0,
         overallEtaStr: '0s',
         hardwareEngine: DualGpuHardwareInfo(
-          primary: GpuEngineStatus(name: 'RX 560X', adapter: 1, backend: 'AMF', status: 'Idle'),
-          secondary: GpuEngineStatus(name: 'Vega 8', adapter: 0, backend: 'AMF', status: 'Idle'),
+          primary: GpuEngineStatus(
+            name: 'RX 560X',
+            adapter: 1,
+            backend: 'AMF',
+            status: 'Idle',
+          ),
+          secondary: GpuEngineStatus(
+            name: 'Vega 8',
+            adapter: 0,
+            backend: 'AMF',
+            status: 'Idle',
+          ),
         ),
       ),
       activeJobs: [],
@@ -115,7 +125,11 @@ class _FakeAdminRepository extends Fake implements AdminRepository {
   }
 
   @override
-  Future<AuditLogResponse> getAuditLogs({int limit = 50, int offset = 0, String? action}) async {
+  Future<AuditLogResponse> getAuditLogs({
+    int limit = 50,
+    int offset = 0,
+    String? action,
+  }) async {
     return const AuditLogResponse(logs: [], total: 0, limit: 50, offset: 0);
   }
 }
@@ -134,53 +148,62 @@ void main() {
       overrides: [
         isTvModeProvider.overrideWithValue(isTv),
         storageControllerProvider.overrideWith(() => StorageNotifier(fakeRepo)),
-        transcodeDashboardControllerProvider.overrideWith(() => TranscodeDashboardNotifier(fakeRepo)),
-        connectedDevicesControllerProvider.overrideWith(() => ConnectedDevicesNotifier(fakeRepo)),
-        libraryMaintenanceControllerProvider.overrideWith(() => LibraryMaintenanceNotifier(fakeRepo)),
+        transcodeDashboardControllerProvider.overrideWith(
+          () => TranscodeDashboardNotifier(fakeRepo),
+        ),
+        connectedDevicesControllerProvider.overrideWith(
+          () => ConnectedDevicesNotifier(fakeRepo),
+        ),
+        libraryMaintenanceControllerProvider.overrideWith(
+          () => LibraryMaintenanceNotifier(fakeRepo),
+        ),
       ],
-      child: const MaterialApp(
-        home: AdminHubScreen(),
-      ),
+      child: const MaterialApp(home: AdminHubScreen()),
     );
   }
 
-  testWidgets('AdminHubScreen renders Mobile layout and switches tabs on pill tap', (tester) async {
-    await tester.pumpWidget(buildTestableWidget(isTv: false));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'AdminHubScreen renders Mobile layout and switches tabs on pill tap',
+    (tester) async {
+      await tester.pumpWidget(buildTestableWidget(isTv: false));
+      await tester.pumpAndSettle();
 
-    // Verify title and segmented pill chips
-    expect(find.text('Admin Management Hub'), findsOneWidget);
-    expect(find.text('Storage & Retention'), findsOneWidget);
-    expect(find.text('Transcodes & Dual-GPU'), findsOneWidget);
-    expect(find.text('Connected Devices'), findsOneWidget);
-    expect(find.text('Library & Security'), findsOneWidget);
+      // Verify title and segmented pill chips
+      expect(find.text('Admin Management Hub'), findsOneWidget);
+      expect(find.text('Storage & Retention'), findsOneWidget);
+      expect(find.text('Transcodes & Dual-GPU'), findsOneWidget);
+      expect(find.text('Connected Devices'), findsOneWidget);
+      expect(find.text('Library & Security'), findsOneWidget);
 
-    // Initial tab 0 is Storage & Retention
-    expect(find.text('Storage Pool Telemetry'), findsOneWidget);
+      // Initial tab 0 is Storage & Retention
+      expect(find.text('Storage Pool Telemetry'), findsOneWidget);
 
-    // Tap Tab 1: Transcodes
-    await tester.ensureVisible(find.text('Transcodes & Dual-GPU'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Transcodes & Dual-GPU'));
-    await tester.pumpAndSettle();
-    expect(find.text('Dual-GPU Hardware Engines'), findsOneWidget);
+      // Tap Tab 1: Transcodes
+      await tester.ensureVisible(find.text('Transcodes & Dual-GPU'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Transcodes & Dual-GPU'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dual-GPU Hardware Engines'), findsOneWidget);
 
-    // Tap Tab 2: Connected Devices
-    await tester.ensureVisible(find.text('Connected Devices'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Connected Devices'));
-    await tester.pumpAndSettle();
-    expect(find.text('Total Devices'), findsOneWidget);
+      // Tap Tab 2: Connected Devices
+      await tester.ensureVisible(find.text('Connected Devices'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Connected Devices'));
+      await tester.pumpAndSettle();
+      expect(find.text('Total Devices'), findsOneWidget);
 
-    // Tap Tab 3: Library & Security
-    await tester.ensureVisible(find.text('Library & Security'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Library & Security'));
-    await tester.pumpAndSettle();
-    expect(find.text('TMDb Library Scanner'), findsOneWidget);
-  });
+      // Tap Tab 3: Library & Security
+      await tester.ensureVisible(find.text('Library & Security'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Library & Security'));
+      await tester.pumpAndSettle();
+      expect(find.text('TMDb Library Scanner'), findsOneWidget);
+    },
+  );
 
-  testWidgets('AdminHubScreen renders TV layout with left navigation rail', (tester) async {
+  testWidgets('AdminHubScreen renders TV layout with left navigation rail', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);

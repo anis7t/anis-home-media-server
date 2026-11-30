@@ -69,10 +69,7 @@ class StorageNotifier extends Notifier<StorageState> {
         errorMessage: null,
       );
     } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: e.toString(),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
 
@@ -94,20 +91,12 @@ class StorageNotifier extends Notifier<StorageState> {
     state = state.copyWith(isPurging: true, errorMessage: null);
     try {
       final result = await _repo.purgeOrphanedCaches(dryRun: dryRun);
-      state = state.copyWith(
-        isPurging: false,
-        lastPurgeResult: result,
-      );
+      state = state.copyWith(isPurging: false, lastPurgeResult: result);
       await refresh();
       return result;
     } catch (e) {
-      state = state.copyWith(
-        isPurging: false,
-        errorMessage: e.toString(),
-      );
+      state = state.copyWith(isPurging: false, errorMessage: e.toString());
       return null;
     }
   }
 }
-
-

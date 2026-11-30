@@ -76,11 +76,7 @@ class _BrandMarkPainter extends CustomPainter {
         ..shader = ui.Gradient.linear(
           Offset(9 * s, 9 * s),
           Offset(26.5 * s, 27 * s),
-          const [
-            Color(0xFFFF334B),
-            Color(0xFFE50914),
-            Color(0xFF990014),
-          ],
+          const [Color(0xFFFF334B), Color(0xFFE50914), Color(0xFF990014)],
           const [0.0, 0.45, 1.0],
         ),
     );
@@ -92,10 +88,7 @@ class _BrandMarkPainter extends CustomPainter {
         ..shader = ui.Gradient.linear(
           Offset(9 * s, 9 * s),
           Offset(9 * s, 20 * s),
-          const [
-            Color(0x59FFFFFF),
-            Color(0x05FFFFFF),
-          ],
+          const [Color(0x59FFFFFF), Color(0x05FFFFFF)],
         ),
     );
 

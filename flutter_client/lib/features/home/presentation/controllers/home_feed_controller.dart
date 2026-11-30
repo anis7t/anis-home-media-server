@@ -109,11 +109,13 @@ class HomeFeedController extends Notifier<HomeFeedState> {
         if (rCmp != 0) return rCmp;
         return (b.year ?? 0).compareTo(a.year ?? 0);
       });
-      genreSections.add(GenreSection(
-        genre: genre,
-        movies: sortedMovies,
-        totalCount: sortedMovies.length,
-      ));
+      genreSections.add(
+        GenreSection(
+          genre: genre,
+          movies: sortedMovies,
+          totalCount: sortedMovies.length,
+        ),
+      );
     });
 
     // Sort genre rails by movie count descending, then alphabetically
@@ -144,12 +146,14 @@ class HomeFeedController extends Notifier<HomeFeedState> {
       }).length;
 
       if (count > 0) {
-        decades.add(DecadeSection(
-          label: label,
-          count: count,
-          minYear: minY,
-          maxYear: maxY,
-        ));
+        decades.add(
+          DecadeSection(
+            label: label,
+            count: count,
+            minYear: minY,
+            maxYear: maxY,
+          ),
+        );
       }
     });
 
@@ -168,8 +172,10 @@ class HomeFeedController extends Notifier<HomeFeedState> {
   void loadMoreRails() {
     if (!state.hasMoreRails || state.isLoadingMore) return;
 
-    final nextCount = (state.visibleRailCount + railsPerBatch)
-        .clamp(0, state.allGenreSections.length);
+    final nextCount = (state.visibleRailCount + railsPerBatch).clamp(
+      0,
+      state.allGenreSections.length,
+    );
 
     state = state.copyWith(visibleRailCount: nextCount);
   }
@@ -177,6 +183,4 @@ class HomeFeedController extends Notifier<HomeFeedState> {
 
 /// Riverpod provider for HomeFeedController.
 final homeFeedControllerProvider =
-    NotifierProvider<HomeFeedController, HomeFeedState>(
-  HomeFeedController.new,
-);
+    NotifierProvider<HomeFeedController, HomeFeedState>(HomeFeedController.new);

@@ -37,10 +37,7 @@ class DualGpuHardwareInfo {
   final GpuEngineStatus primary;
   final GpuEngineStatus secondary;
 
-  const DualGpuHardwareInfo({
-    required this.primary,
-    required this.secondary,
-  });
+  const DualGpuHardwareInfo({required this.primary, required this.secondary});
 
   factory DualGpuHardwareInfo.fromJson(Map<String, dynamic> json) {
     return DualGpuHardwareInfo(
@@ -92,8 +89,8 @@ class TranscodeDashboardSummary {
           (json['total_estimated_bytes'] as num?)?.toInt() ?? 0,
       totalEstimatedSizeStr:
           (json['total_estimated_size_str'] as String?) ?? '0 B',
-      overallEtaSeconds:
-          ((json['overall_eta_seconds'] as num?) ?? 0).toDouble(),
+      overallEtaSeconds: ((json['overall_eta_seconds'] as num?) ?? 0)
+          .toDouble(),
       overallEtaStr: (json['overall_eta_str'] as String?) ?? '0s',
       hardwareEngine: DualGpuHardwareInfo.fromJson(
         (json['hardware_engine'] as Map<String, dynamic>?) ?? {},
@@ -209,11 +206,13 @@ class TranscodeDashboardResponse {
   });
 
   factory TranscodeDashboardResponse.fromJson(Map<String, dynamic> json) {
-    final active = (json['active_jobs'] as List<dynamic>?)
+    final active =
+        (json['active_jobs'] as List<dynamic>?)
             ?.map((e) => TranscodeActiveJob.fromJson(e as Map<String, dynamic>))
             .toList() ??
         [];
-    final recent = (json['recent_jobs'] as List<dynamic>?)
+    final recent =
+        (json['recent_jobs'] as List<dynamic>?)
             ?.map((e) => TranscodeRecentJob.fromJson(e as Map<String, dynamic>))
             .toList() ??
         [];

@@ -43,6 +43,7 @@ class PlayerControlsOverlay extends StatefulWidget {
   final VoidCallback? onOpenSubtitleSheet;
   final VoidCallback? onToggleAspectRatio;
   final VoidCallback? onOpenCastSheet;
+
   /// True while a device is playing this media, so the button shows it.
   final bool isCasting;
   final VoidCallback? onSurfaceTap;
@@ -106,7 +107,6 @@ class PlayerControlsOverlay extends StatefulWidget {
     this.dpadScrubPosition,
   });
 
-
   @override
   State<PlayerControlsOverlay> createState() => _PlayerControlsOverlayState();
 }
@@ -124,6 +124,7 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
     }
     return '$minutes:${seconds.toString().padLeft(2, '0')}';
   }
+
   Widget _buildButtonWrapper({
     required int index,
     required Widget child,
@@ -142,9 +143,7 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
           duration: const Duration(milliseconds: 150),
           curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
-            color: isFocused
-                ? const Color(0x44FF334B)
-                : Colors.black26,
+            color: isFocused ? const Color(0x44FF334B) : Colors.black26,
             borderRadius: radius,
             border: Border.all(
               color: isFocused ? const Color(0xFFFF334B) : Colors.transparent,
@@ -208,7 +207,10 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
               left: 0,
               right: 0,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
@@ -226,8 +228,14 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                     children: [
                       IconButton(
                         tooltip: 'Back',
-                        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                        icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        icon: const Icon(
+                          Icons.arrow_back_rounded,
+                          color: Colors.white,
+                        ),
                         onPressed: widget.onBack,
                       ),
                       const SizedBox(width: 8),
@@ -246,7 +254,8 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
+                            if (widget.subtitle != null &&
+                                widget.subtitle!.isNotEmpty)
                               Text(
                                 widget.subtitle!,
                                 style: TextStyle(
@@ -261,13 +270,20 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                       ),
                       if (!widget.isTv && widget.onOpenCastSheet != null)
                         IconButton(
-                          tooltip: widget.isCasting ? 'Casting' : 'Cast to device',
-                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                          tooltip: widget.isCasting
+                              ? 'Casting'
+                              : 'Cast to device',
+                          constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight: 44,
+                          ),
                           icon: Icon(
                             widget.isCasting
                                 ? Icons.cast_connected_rounded
                                 : Icons.cast_rounded,
-                            color: widget.isCasting ? const Color(0xFFFF334B) : Colors.white,
+                            color: widget.isCasting
+                                ? const Color(0xFFFF334B)
+                                : Colors.white,
                             size: 22,
                           ),
                           onPressed: widget.onOpenCastSheet,
@@ -275,7 +291,10 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                       if (!widget.isTv && widget.onToggleAspectRatio != null)
                         IconButton(
                           tooltip: 'Aspect Ratio',
-                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                          constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight: 44,
+                          ),
                           icon: const Icon(
                             Icons.aspect_ratio_rounded,
                             color: Colors.white,
@@ -292,7 +311,9 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
             // Center play/pause indicator (prominent circle when paused or playing with controls visible)
             // Suppressed during active seeking/buffering/toast overlays and positioned slightly above center
             // to completely prevent vertical collision with the timeline scrubber bar.
-            if (!widget.isBuffering && !widget.isDoubleTapSeeking && !widget.isOverlayActive)
+            if (!widget.isBuffering &&
+                !widget.isDoubleTapSeeking &&
+                !widget.isOverlayActive)
               LayoutBuilder(
                 builder: (context, constraints) {
                   final isCompact = constraints.maxWidth < 620;
@@ -317,7 +338,9 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                           ],
                         ),
                         child: Icon(
-                          widget.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          widget.isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
                           color: Colors.white,
                           size: isCompact ? 36 : 48,
                         ),
@@ -367,10 +390,15 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                               _formatDuration(widget.position),
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.95),
-                                fontSize: MediaQuery.of(context).size.width < 620 ? 11.5 : 12.5,
+                                fontSize:
+                                    MediaQuery.of(context).size.width < 620
+                                    ? 11.5
+                                    : 12.5,
                                 fontWeight: FontWeight.w600,
                                 letterSpacing: 0.2,
-                                fontFeatures: const [FontFeature.tabularFigures()],
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                             GestureDetector(
@@ -382,7 +410,10 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                 });
                               },
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6.0,
+                                  vertical: 4.0,
+                                ),
                                 child: Text(
                                   _showRemainingTime
                                       ? '-${_formatDuration(remaining)}'
@@ -391,10 +422,15 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                     color: _showRemainingTime
                                         ? const Color(0xFFFF334B)
                                         : Colors.white.withValues(alpha: 0.95),
-                                    fontSize: MediaQuery.of(context).size.width < 620 ? 11.5 : 12.5,
+                                    fontSize:
+                                        MediaQuery.of(context).size.width < 620
+                                        ? 11.5
+                                        : 12.5,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: 0.2,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -417,12 +453,14 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                           seekPreviewController: widget.seekPreviewController,
                           previewMeta: widget.previewMeta,
                           previewStateOverride: widget.previewStateOverride,
-                          touchTargetHeight: MediaQuery.of(context).size.width < 620 ? 16.0 : 22.0,
+                          touchTargetHeight:
+                              MediaQuery.of(context).size.width < 620
+                              ? 16.0
+                              : 22.0,
                           isFocused: widget.isTv && widget.isTimelineFocused,
                           dpadScrubPosition: widget.dpadScrubPosition,
                         ),
                       ),
-
 
                       // Control buttons row with responsive layout
                       LayoutBuilder(
@@ -458,12 +496,16 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                               _buildButtonWrapper(
                                 index: 1,
                                 child: IconButton(
-                                  tooltip: widget.isPlaying ? 'Pause (Space / k)' : 'Play (Space / k)',
+                                  tooltip: widget.isPlaying
+                                      ? 'Pause (Space / k)'
+                                      : 'Play (Space / k)',
                                   constraints: btnConstraints,
                                   padding: EdgeInsets.zero,
                                   visualDensity: VisualDensity.compact,
                                   icon: Icon(
-                                    widget.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                    widget.isPlaying
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
                                     color: Colors.white,
                                     size: isCompact ? 22 : 26,
                                   ),
@@ -471,13 +513,16 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                 ),
                               ),
 
-                              if (!isCompact && !widget.isTv) const SizedBox(width: 2),
+                              if (!isCompact && !widget.isTv)
+                                const SizedBox(width: 2),
 
                               // Mute / Unmute
                               _buildButtonWrapper(
                                 index: 2,
                                 child: IconButton(
-                                  tooltip: widget.volume == 0 ? 'Unmute (m)' : 'Mute (m)',
+                                  tooltip: widget.volume == 0
+                                      ? 'Unmute (m)'
+                                      : 'Mute (m)',
                                   constraints: btnConstraints,
                                   padding: EdgeInsets.zero,
                                   visualDensity: VisualDensity.compact,
@@ -485,8 +530,8 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                     widget.volume == 0
                                         ? Icons.volume_off_rounded
                                         : widget.volume < 50
-                                            ? Icons.volume_down_rounded
-                                            : Icons.volume_up_rounded,
+                                        ? Icons.volume_down_rounded
+                                        : Icons.volume_up_rounded,
                                     color: Colors.white,
                                     size: isCompact ? 19 : 22,
                                   ),
@@ -501,8 +546,13 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                   child: SliderTheme(
                                     data: SliderTheme.of(context).copyWith(
                                       trackHeight: 3,
-                                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6,
+                                      ),
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                            overlayRadius: 12,
+                                          ),
                                       activeTrackColor: const Color(0xFFFF334B),
                                       inactiveTrackColor: Colors.white24,
                                       thumbColor: Colors.white,
@@ -575,8 +625,11 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                         color: Colors.white12,
                                         borderRadius: BorderRadius.circular(12),
                                         border: Border.all(
-                                          color: widget.selectedQualityLabel != 'HD' &&
-                                                  widget.selectedQualityLabel != 'Auto'
+                                          color:
+                                              widget.selectedQualityLabel !=
+                                                      'HD' &&
+                                                  widget.selectedQualityLabel !=
+                                                      'Auto'
                                               ? const Color(0xFFFF334B)
                                               : Colors.white24,
                                           width: 1,
@@ -585,8 +638,11 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                       child: Text(
                                         widget.selectedQualityLabel,
                                         style: TextStyle(
-                                          color: widget.selectedQualityLabel != 'HD' &&
-                                                  widget.selectedQualityLabel != 'Auto'
+                                          color:
+                                              widget.selectedQualityLabel !=
+                                                      'HD' &&
+                                                  widget.selectedQualityLabel !=
+                                                      'Auto'
                                               ? const Color(0xFFFF334B)
                                               : Colors.white,
                                           fontSize: isCompact ? 10 : 12,
@@ -616,11 +672,14 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                         color: Colors.white12,
                                         borderRadius: BorderRadius.circular(12),
                                         border: Border.all(
-                                          color: widget.decoderModeBadge == 'SW-CPU'
+                                          color:
+                                              widget.decoderModeBadge ==
+                                                  'SW-CPU'
                                               ? const Color(0xFFFF9900)
-                                              : (widget.decoderModeBadge == 'HW-DIRECT'
-                                                  ? const Color(0xFF00E676)
-                                                  : Colors.white24),
+                                              : (widget.decoderModeBadge ==
+                                                        'HW-DIRECT'
+                                                    ? const Color(0xFF00E676)
+                                                    : Colors.white24),
                                           width: 1,
                                         ),
                                       ),
@@ -632,21 +691,29 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                                 ? Icons.speed_rounded
                                                 : Icons.memory_rounded,
                                             size: isCompact ? 10 : 12,
-                                            color: widget.decoderModeBadge == 'SW-CPU'
+                                            color:
+                                                widget.decoderModeBadge ==
+                                                    'SW-CPU'
                                                 ? const Color(0xFFFF9900)
-                                                : (widget.decoderModeBadge == 'HW-DIRECT'
-                                                    ? const Color(0xFF00E676)
-                                                    : Colors.white70),
+                                                : (widget.decoderModeBadge ==
+                                                          'HW-DIRECT'
+                                                      ? const Color(0xFF00E676)
+                                                      : Colors.white70),
                                           ),
                                           const SizedBox(width: 3),
                                           Text(
                                             widget.decoderModeBadge,
                                             style: TextStyle(
-                                              color: widget.decoderModeBadge == 'SW-CPU'
+                                              color:
+                                                  widget.decoderModeBadge ==
+                                                      'SW-CPU'
                                                   ? const Color(0xFFFF9900)
-                                                  : (widget.decoderModeBadge == 'HW-DIRECT'
-                                                      ? const Color(0xFF00E676)
-                                                      : Colors.white),
+                                                  : (widget.decoderModeBadge ==
+                                                            'HW-DIRECT'
+                                                        ? const Color(
+                                                            0xFF00E676,
+                                                          )
+                                                        : Colors.white),
                                               fontSize: isCompact ? 10 : 11,
                                               fontWeight: FontWeight.bold,
                                             ),
@@ -697,7 +764,8 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                 ),
 
                               // Aspect Ratio toggle (on TV, moved into controls row so it's D-pad focusable)
-                              if (widget.isTv && widget.onToggleAspectRatio != null)
+                              if (widget.isTv &&
+                                  widget.onToggleAspectRatio != null)
                                 _buildButtonWrapper(
                                   index: 8,
                                   child: IconButton(
@@ -715,9 +783,12 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                 ),
 
                               // Fullscreen toggle (mobile/desktop only, TV is borderless fullscreen)
-                              if (!widget.isTv && widget.onToggleFullscreen != null)
+                              if (!widget.isTv &&
+                                  widget.onToggleFullscreen != null)
                                 IconButton(
-                                  tooltip: widget.isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)',
+                                  tooltip: widget.isFullscreen
+                                      ? 'Exit Fullscreen (f)'
+                                      : 'Fullscreen (f)',
                                   constraints: btnConstraints,
                                   padding: EdgeInsets.zero,
                                   visualDensity: VisualDensity.compact,
@@ -745,4 +816,3 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
     );
   }
 }
-

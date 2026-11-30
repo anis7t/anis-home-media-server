@@ -29,12 +29,12 @@ class CastDevice {
   IconData get icon => isChromecast ? Icons.cast : Icons.tv_rounded;
 
   factory CastDevice.fromJson(Map<String, dynamic> json) => CastDevice(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? 'Device').toString(),
-        kind: (json['kind'] ?? '').toString(),
-        model: (json['model'] ?? '').toString(),
-        host: (json['host'] ?? '').toString(),
-      );
+    id: (json['id'] ?? '').toString(),
+    name: (json['name'] ?? 'Device').toString(),
+    kind: (json['kind'] ?? '').toString(),
+    model: (json['model'] ?? '').toString(),
+    host: (json['host'] ?? '').toString(),
+  );
 
   @override
   bool operator ==(Object other) => other is CastDevice && other.id == id;
@@ -64,10 +64,15 @@ class CastPlaybackStatus {
   bool get isPlaying => state == 'playing';
   bool get isPaused => state == 'paused';
 
-  factory CastPlaybackStatus.fromJson(Map<String, dynamic> json) => CastPlaybackStatus(
+  factory CastPlaybackStatus.fromJson(Map<String, dynamic> json) =>
+      CastPlaybackStatus(
         state: (json['state'] ?? 'unknown').toString(),
-        position: Duration(milliseconds: (((json['position'] as num?) ?? 0) * 1000).round()),
-        duration: Duration(milliseconds: (((json['duration'] as num?) ?? 0) * 1000).round()),
+        position: Duration(
+          milliseconds: (((json['position'] as num?) ?? 0) * 1000).round(),
+        ),
+        duration: Duration(
+          milliseconds: (((json['duration'] as num?) ?? 0) * 1000).round(),
+        ),
         filename: json['filename']?.toString(),
         lastError: json['last_error']?.toString(),
       );
@@ -80,16 +85,21 @@ class CastDiscovery {
   final bool scanning;
   final Map<String, String> errors;
 
-  const CastDiscovery({required this.devices, required this.scanning, this.errors = const {}});
+  const CastDiscovery({
+    required this.devices,
+    required this.scanning,
+    this.errors = const {},
+  });
 
   factory CastDiscovery.fromJson(Map<String, dynamic> json) => CastDiscovery(
-        devices: ((json['devices'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((raw) => CastDevice.fromJson(raw.cast<String, dynamic>()))
-            .where((device) => device.id.isNotEmpty)
-            .toList(growable: false),
-        scanning: json['scanning'] == true,
-        errors: ((json['errors'] as Map?) ?? const {})
-            .map((key, value) => MapEntry(key.toString(), value.toString())),
-      );
+    devices: ((json['devices'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((raw) => CastDevice.fromJson(raw.cast<String, dynamic>()))
+        .where((device) => device.id.isNotEmpty)
+        .toList(growable: false),
+    scanning: json['scanning'] == true,
+    errors: ((json['errors'] as Map?) ?? const {}).map(
+      (key, value) => MapEntry(key.toString(), value.toString()),
+    ),
+  );
 }

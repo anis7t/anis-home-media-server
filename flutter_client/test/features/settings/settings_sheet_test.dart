@@ -45,40 +45,41 @@ void main() {
   Widget buildTestableWidget(ProviderContainer container) {
     return UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(
-        home: Scaffold(
-          body: SettingsSheet(),
-        ),
-      ),
+      child: const MaterialApp(home: Scaffold(body: SettingsSheet())),
     );
   }
 
-  testWidgets('SettingsSheet displays server, device ID, channel, and version info', (tester) async {
-    tester.view.physicalSize = const Size(800, 1400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
+  testWidgets(
+    'SettingsSheet displays server, device ID, channel, and version info',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
-    final container = createContainer();
-    addTearDown(container.dispose);
-    final controller = container.read(updateControllerProvider.notifier);
-    await controller.init();
+      final container = createContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(updateControllerProvider.notifier);
+      await controller.init();
 
-    await tester.pumpWidget(buildTestableWidget(container));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(buildTestableWidget(container));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('SERVER & CONNECTION'), findsOneWidget);
-    expect(find.text('https://media.anisparvez.in'), findsOneWidget);
-    expect(find.text('APPLICATION VERSION'), findsOneWidget);
-    expect(find.text('Version 1.0.0'), findsOneWidget);
-    expect(find.text('Build 100'), findsOneWidget);
-    expect(find.text('UPDATE CHANNEL'), findsOneWidget);
-    expect(find.textContaining('Production'), findsWidgets);
-    expect(find.text('Developer'), findsWidgets);
-    expect(find.text('Check for Updates'), findsOneWidget);
-  });
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('SERVER & CONNECTION'), findsOneWidget);
+      expect(find.text('https://media.anisparvez.in'), findsOneWidget);
+      expect(find.text('APPLICATION VERSION'), findsOneWidget);
+      expect(find.text('Version 1.0.0'), findsOneWidget);
+      expect(find.text('Build 100'), findsOneWidget);
+      expect(find.text('UPDATE CHANNEL'), findsOneWidget);
+      expect(find.textContaining('Production'), findsWidgets);
+      expect(find.text('Developer'), findsWidgets);
+      expect(find.text('Check for Updates'), findsOneWidget);
+    },
+  );
 
-  testWidgets('Selecting Developer channel displays confirmation dialog', (tester) async {
+  testWidgets('Selecting Developer channel displays confirmation dialog', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -106,85 +107,96 @@ void main() {
     expect(await settingsService.getUpdateChannel(), AppChannel.developer);
   });
 
-  testWidgets('Switching from Developer to Production displays downgrade warning dialog', (tester) async {
-    tester.view.physicalSize = const Size(800, 1400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
+  testWidgets(
+    'Switching from Developer to Production displays downgrade warning dialog',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
-    await settingsService.setUpdateChannel(AppChannel.developer);
-    mockBridge.currentInfo = const AppPlatformInfo(
-      packageName: 'in.anisparvez.media_server_client',
-      versionName: '1.0.2',
-      versionCode: 102,
-    );
+      await settingsService.setUpdateChannel(AppChannel.developer);
+      mockBridge.currentInfo = const AppPlatformInfo(
+        packageName: 'in.anisparvez.media_server_client',
+        versionName: '1.0.2',
+        versionCode: 102,
+      );
 
-    final container = createContainer();
-    addTearDown(container.dispose);
-    final controller = container.read(updateControllerProvider.notifier);
-    await controller.init();
+      final container = createContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(updateControllerProvider.notifier);
+      await controller.init();
 
-    await tester.pumpWidget(buildTestableWidget(container));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(buildTestableWidget(container));
+      await tester.pumpAndSettle();
 
-    // Tap Production channel option
-    await tester.tap(find.textContaining('Production (Stable)'));
-    await tester.pumpAndSettle();
+      // Tap Production channel option
+      await tester.tap(find.textContaining('Production (Stable)'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Switch to Production Channel?'), findsOneWidget);
-    expect(find.textContaining('You are returning to the stable release channel'), findsOneWidget);
-    expect(find.text('Switch to Production'), findsOneWidget);
+      expect(find.text('Switch to Production Channel?'), findsOneWidget);
+      expect(
+        find.textContaining('You are returning to the stable release channel'),
+        findsOneWidget,
+      );
+      expect(find.text('Switch to Production'), findsOneWidget);
 
-    // Confirm switch
-    await tester.tap(find.text('Switch to Production'));
-    await tester.pumpAndSettle();
+      // Confirm switch
+      await tester.tap(find.text('Switch to Production'));
+      await tester.pumpAndSettle();
 
-    expect(await settingsService.getUpdateChannel(), AppChannel.production);
-  });
+      expect(await settingsService.getUpdateChannel(), AppChannel.production);
+    },
+  );
 
-  testWidgets('UpdatePromptDialog renders update details and handles user actions', (tester) async {
-    const manifest = UpdateManifest(
-      channel: AppChannel.developer,
-      version: '1.0.1',
-      versionCode: 101,
-      releaseDate: '2026-09-26T00:00:00Z',
-      minAndroidSdk: 26,
-      targetAndroidSdk: 35,
-      packageId: 'in.anisparvez.media_server_client',
-      apkUrl: '/api/app/download?channel=developer',
-      sha256: 'deadbeef1234567890abcdefdeadbeef1234567890abcdefdeadbeef12345678',
-      fileSizeBytes: 15728640,
-      releaseNotes: 'Fixed subtitle sync\nAdded dual GPU acceleration',
-      mandatory: false,
-    );
-    await settingsService.setUpdateChannel(AppChannel.developer);
-    fakeRepo.manifestToReturn = const ManifestValidationResult.valid(manifest);
+  testWidgets(
+    'UpdatePromptDialog renders update details and handles user actions',
+    (tester) async {
+      const manifest = UpdateManifest(
+        channel: AppChannel.developer,
+        version: '1.0.1',
+        versionCode: 101,
+        releaseDate: '2026-09-26T00:00:00Z',
+        minAndroidSdk: 26,
+        targetAndroidSdk: 35,
+        packageId: 'in.anisparvez.media_server_client',
+        apkUrl: '/api/app/download?channel=developer',
+        sha256:
+            'deadbeef1234567890abcdefdeadbeef1234567890abcdefdeadbeef12345678',
+        fileSizeBytes: 15728640,
+        releaseNotes: 'Fixed subtitle sync\nAdded dual GPU acceleration',
+        mandatory: false,
+      );
+      await settingsService.setUpdateChannel(AppChannel.developer);
+      fakeRepo.manifestToReturn = const ManifestValidationResult.valid(
+        manifest,
+      );
 
-    final container = createContainer();
-    addTearDown(container.dispose);
+      final container = createContainer();
+      addTearDown(container.dispose);
 
-    final controller = container.read(updateControllerProvider.notifier);
-    await controller.init();
-    await controller.checkForUpdates(isManual: true);
+      final controller = container.read(updateControllerProvider.notifier);
+      await controller.init();
+      await controller.checkForUpdates(isManual: true);
 
-    expect(container.read(updateControllerProvider).status, UpdateStatus.updateAvailable);
+      expect(
+        container.read(updateControllerProvider).status,
+        UpdateStatus.updateAvailable,
+      );
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(
-          home: Scaffold(
-            body: UpdatePromptDialog(),
-          ),
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: UpdatePromptDialog())),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.textContaining('Update Available:'), findsOneWidget);
-    expect(find.text('DEVELOPER'), findsOneWidget);
-    expect(find.textContaining('Build 101'), findsOneWidget);
-    expect(find.textContaining('Fixed subtitle sync'), findsOneWidget);
-    expect(find.text('Update Now'), findsOneWidget);
-    expect(find.text('Later'), findsOneWidget);
-  });
+      expect(find.textContaining('Update Available:'), findsOneWidget);
+      expect(find.text('DEVELOPER'), findsOneWidget);
+      expect(find.textContaining('Build 101'), findsOneWidget);
+      expect(find.textContaining('Fixed subtitle sync'), findsOneWidget);
+      expect(find.text('Update Now'), findsOneWidget);
+      expect(find.text('Later'), findsOneWidget);
+    },
+  );
 }
