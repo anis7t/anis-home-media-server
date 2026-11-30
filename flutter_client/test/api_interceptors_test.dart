@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_server_client/core/api/api_interceptors.dart';
 import 'package:media_server_client/core/constants/storage_keys.dart';
+import 'package:media_server_client/core/device/domain/device_capabilities.dart';
 import 'package:media_server_client/core/errors/app_exception.dart';
 import 'package:media_server_client/core/storage/device_identity_service.dart';
 
@@ -98,6 +99,35 @@ void main() {
         (handler.capturedError?.error as NetworkException).message,
         contains('Unable to reach media server'),
       );
+    });
+
+    test('buildAndroidClientHintHeaders emits TV and phone model/OS hints', () {
+      final tvHints = buildAndroidClientHintHeaders(
+        const DeviceCapabilities(
+          isTv: true,
+          hasTouchscreen: false,
+          hasLeanbackFeature: true,
+          model: 'BRAVIA VU31',
+          manufacturer: 'Sony',
+          androidVersion: '14',
+        ),
+      );
+      expect(tvHints, {
+        'Sec-CH-UA-Platform': '"Android"',
+        'Sec-CH-UA-Mobile': '?0',
+        'Sec-CH-UA-Model': '"BRAVIA VU31"',
+        'Sec-CH-UA-Platform-Version': '"14"',
+      });
+
+      final phoneHints = buildAndroidClientHintHeaders(
+        const DeviceCapabilities(
+          isTv: false,
+          model: 'I2011',
+          androidVersion: '13',
+        ),
+      );
+      expect(phoneHints['Sec-CH-UA-Mobile'], '?1');
+      expect(phoneHints['Sec-CH-UA-Model'], '"I2011"');
     });
   });
 }

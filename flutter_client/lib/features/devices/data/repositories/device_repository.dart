@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../../../core/api/api_client.dart';
 import '../../../../core/api/api_endpoints.dart';
+import '../../../../core/device/domain/device_capabilities.dart';
 import '../../../../core/storage/settings_service.dart';
 
 /// Client for the server's device-tracking endpoints.
@@ -13,8 +14,14 @@ import '../../../../core/storage/settings_service.dart';
 class DeviceRepository {
   final ApiClient _apiClient;
   final SettingsService? _settingsService;
+  final DeviceCapabilities Function()? _capabilitiesReader;
+  bool _clientHintsSent = false;
 
-  DeviceRepository(this._apiClient, [this._settingsService]);
+  DeviceRepository(
+    this._apiClient, [
+    this._settingsService,
+    this._capabilitiesReader,
+  ]);
 
   Dio get _dio => _apiClient.dio;
 
@@ -47,9 +54,41 @@ class DeviceRepository {
           receiveTimeout: const Duration(seconds: 5),
         ),
       );
-      return res.statusCode == 200;
+      if (res.statusCode == 200) {
+        await _sendClientHintsOnce();
+        return true;
+      }
+      return false;
     } catch (_) {
       return false;
+    }
+  }
+
+  Future<void> _sendClientHintsOnce() async {
+    if (_clientHintsSent) return;
+    final caps = _capabilitiesReader?.call();
+    if (caps == null) return;
+    final model = caps.model.trim();
+    final version = caps.androidVersion.trim();
+    if (model.isEmpty && version.isEmpty) return;
+
+    _clientHintsSent = true;
+    try {
+      final payload = <String, dynamic>{
+        'platform': 'Android',
+        if (model.isNotEmpty) 'model': model,
+        if (version.isNotEmpty) 'platformVersion': version,
+      };
+      await _dio.post<dynamic>(
+        ApiEndpoints.deviceClientHints,
+        data: payload,
+        options: Options(
+          sendTimeout: const Duration(seconds: 5),
+          receiveTimeout: const Duration(seconds: 5),
+        ),
+      );
+    } catch (_) {
+      // Best-effort telemetry; never block or fail heartbeat presence.
     }
   }
 }

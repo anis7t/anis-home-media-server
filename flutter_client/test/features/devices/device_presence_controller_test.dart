@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_server_client/core/api/api_client.dart';
 import 'package:media_server_client/core/api/api_interceptors.dart';
+import 'package:media_server_client/core/device/domain/device_capabilities.dart';
 import 'package:media_server_client/core/storage/device_identity_service.dart';
 import 'package:media_server_client/core/storage/settings_service.dart';
 import 'package:media_server_client/features/devices/data/repositories/device_repository.dart';
@@ -251,6 +252,34 @@ void main() {
       );
 
       expect(await repo.sendHeartbeat(), isFalse);
+    });
+
+    test('posts client-hints once after the first acknowledged heartbeat',
+        () async {
+      final apiClient = _testApiClient();
+      final adapter = RecordingAdapter();
+      apiClient.dio.httpClientAdapter = adapter;
+
+      final repo = DeviceRepository(
+        apiClient,
+        FakeSettingsService('https://media.anisparvez.in'),
+        () => const DeviceCapabilities(
+          isTv: true,
+          hasTouchscreen: false,
+          hasLeanbackFeature: true,
+          model: 'BRAVIA VU31',
+          manufacturer: 'Sony',
+          androidVersion: '14',
+        ),
+      );
+
+      expect(await repo.sendHeartbeat(), isTrue);
+      expect(await repo.sendHeartbeat(), isTrue);
+      expect(adapter.requestedUrls, [
+        'https://media.anisparvez.in/api/devices/heartbeat',
+        'https://media.anisparvez.in/api/devices/client-hints',
+        'https://media.anisparvez.in/api/devices/heartbeat',
+      ]);
     });
   });
 

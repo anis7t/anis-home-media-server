@@ -170,5 +170,76 @@ void main() {
       expect(newId, isNot(equals('corrupted_or_truncated_uuid')));
       expect(mockStorage.memory[StorageKeys.deviceId], equals(newId));
     });
+
+    test('Concurrent cold-start callers share one generated device ID', () async {
+      final delayedStorage = _DelayedMockSecureStorage(
+        delay: const Duration(milliseconds: 25),
+      );
+      final service = DeviceIdentityService(secureStorage: delayedStorage);
+
+      final ids = await Future.wait([
+        service.getOrCreateDeviceId(),
+        service.getOrCreateDeviceId(),
+        service.getOrCreateDeviceId(),
+      ]);
+
+      expect(ids.toSet().length, equals(1));
+      expect(DeviceIdentityService.isValidDeviceId(ids.first), isTrue);
+      expect(delayedStorage.writeCount, equals(1));
+    });
   });
+}
+
+class _DelayedMockSecureStorage extends MockSecureStorage {
+  final Duration delay;
+  int writeCount = 0;
+
+  _DelayedMockSecureStorage({required this.delay});
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    AppleOptions? mOptions,
+  }) async {
+    await Future<void>.delayed(delay);
+    return super.read(
+      key: key,
+      iOptions: iOptions,
+      aOptions: aOptions,
+      lOptions: lOptions,
+      webOptions: webOptions,
+      wOptions: wOptions,
+      mOptions: mOptions,
+    );
+  }
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    AppleOptions? mOptions,
+  }) async {
+    writeCount++;
+    await Future<void>.delayed(delay);
+    await super.write(
+      key: key,
+      value: value,
+      iOptions: iOptions,
+      aOptions: aOptions,
+      lOptions: lOptions,
+      webOptions: webOptions,
+      wOptions: wOptions,
+      mOptions: mOptions,
+    );
+  }
 }

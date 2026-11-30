@@ -6,6 +6,7 @@ class DeviceCapabilities {
   final bool hasLeanbackFeature;
   final String model;
   final String manufacturer;
+  final String androidVersion;
 
   const DeviceCapabilities({
     required this.isTv,
@@ -14,6 +15,7 @@ class DeviceCapabilities {
     this.hasLeanbackFeature = false,
     this.model = '',
     this.manufacturer = '',
+    this.androidVersion = '',
   });
 
   /// Factory constructor parsing map received from native Android channel.
@@ -28,6 +30,7 @@ class DeviceCapabilities {
       hasLeanbackFeature: map['hasLeanback'] == true,
       model: map['model']?.toString() ?? '',
       manufacturer: map['manufacturer']?.toString() ?? '',
+      androidVersion: map['androidVersion']?.toString() ?? '',
     );
   }
 
@@ -53,6 +56,7 @@ class DeviceCapabilities {
     bool? hasLeanbackFeature,
     String? model,
     String? manufacturer,
+    String? androidVersion,
   }) {
     return DeviceCapabilities(
       isTv: isTv ?? this.isTv,
@@ -61,6 +65,7 @@ class DeviceCapabilities {
       hasLeanbackFeature: hasLeanbackFeature ?? this.hasLeanbackFeature,
       model: model ?? this.model,
       manufacturer: manufacturer ?? this.manufacturer,
+      androidVersion: androidVersion ?? this.androidVersion,
     );
   }
 
@@ -74,7 +79,8 @@ class DeviceCapabilities {
           hasTouchscreen == other.hasTouchscreen &&
           hasLeanbackFeature == other.hasLeanbackFeature &&
           model == other.model &&
-          manufacturer == other.manufacturer;
+          manufacturer == other.manufacturer &&
+          androidVersion == other.androidVersion;
 
   @override
   int get hashCode =>
@@ -83,11 +89,12 @@ class DeviceCapabilities {
       hasTouchscreen.hashCode ^
       hasLeanbackFeature.hashCode ^
       model.hashCode ^
-      manufacturer.hashCode;
+      manufacturer.hashCode ^
+      androidVersion.hashCode;
 
   @override
   String toString() =>
       'DeviceCapabilities(isTv: $isTv, isAmazonFireTv: $isAmazonFireTv, '
       'hasTouchscreen: $hasTouchscreen, hasLeanback: $hasLeanbackFeature, '
-      'model: $model, manufacturer: $manufacturer)';
+      'model: $model, manufacturer: $manufacturer, androidVersion: $androidVersion)';
 }

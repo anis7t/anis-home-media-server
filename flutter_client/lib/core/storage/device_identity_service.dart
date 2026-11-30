@@ -14,6 +14,7 @@ class DeviceIdentityService {
   final SharedPreferences? _sharedPreferences;
 
   String? _cachedDeviceId;
+  Future<String>? _inFlight;
 
   /// Regex validating the canonical `dev_<16 lowercase hex>` format.
   static final RegExp deviceIdRegex = RegExp(r'^dev_[0-9a-f]{16}$');
@@ -49,7 +50,31 @@ class DeviceIdentityService {
   }
 
   /// Returns the existing persisted device ID, or generates and stores a new one.
+  ///
+  /// Concurrent cold-start callers share the same in-flight future so they
+  /// never mint competing device IDs during parallel startup requests.
   Future<String> getOrCreateDeviceId() async {
+    if (_cachedDeviceId != null && isValidDeviceId(_cachedDeviceId)) {
+      return _cachedDeviceId!;
+    }
+
+    final existingInFlight = _inFlight;
+    if (existingInFlight != null) {
+      return existingInFlight;
+    }
+
+    final future = _resolveOrCreateDeviceId();
+    _inFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlight, future)) {
+        _inFlight = null;
+      }
+    }
+  }
+
+  Future<String> _resolveOrCreateDeviceId() async {
     if (_cachedDeviceId != null && isValidDeviceId(_cachedDeviceId)) {
       return _cachedDeviceId!;
     }
@@ -110,6 +135,7 @@ class DeviceIdentityService {
   /// Clears the stored device ID (used primarily for test fixtures and resets).
   Future<void> clearDeviceId() async {
     _cachedDeviceId = null;
+    _inFlight = null;
     try {
       await _secureStorage.delete(key: StorageKeys.deviceId);
     } catch (_) {}

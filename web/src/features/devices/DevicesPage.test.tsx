@@ -442,4 +442,43 @@ describe('DevicesPage admin oversight', () => {
       fetchMock.mock.calls.some(([url]) => String(url) === '/api/admin/users'),
     ).toBe(false);
   });
+
+  it('renders Unknown instead of Localhost when telemetry fields are null or empty', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      if (String(input) === '/api/devices') {
+        return jsonResponse({
+          current_device_id: 'dev_stub',
+          stats: { total_devices: 1, active_now: 1, offline: 0 },
+          devices: [
+            {
+              device_id: 'dev_stub',
+              device_name: 'Client Device',
+              display_name: 'Client Device',
+              custom_name: null,
+              device_icon: '💻',
+              device_type: 'Device',
+              device_os: '',
+              browser: '',
+              client_ip: '',
+              connection_type: '',
+              isp: '',
+              city: '',
+              country: '',
+              first_seen: '2026-11-28',
+              last_seen: 'Recently',
+              is_active: true,
+              is_current: true,
+            },
+          ],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderDevices();
+
+    expect(await screen.findByText('Client Device')).toBeInTheDocument();
+    expect(screen.queryByText('Localhost')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Unknown')).toHaveLength(3);
+  });
 });

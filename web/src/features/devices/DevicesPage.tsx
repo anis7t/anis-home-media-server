@@ -717,15 +717,15 @@ export function DevicesPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-white/50 border-t border-white/5 pt-3">
                   <div>
                     <span className="block text-white/30">Network IP</span>
-                    <span className="text-white/70 font-mono">{d.client_ip}</span>
+                    <span className="text-white/70 font-mono">{d.client_ip || 'Unknown'}</span>
                   </div>
                   <div>
                     <span className="block text-white/30">Route</span>
-                    <span className="text-white/70 truncate block">{d.connection_type}</span>
+                    <span className="text-white/70 truncate block">{d.connection_type || 'Unknown'}</span>
                   </div>
                   <div>
                     <span className="block text-white/30">ISP &amp; Location</span>
-                    <span className="text-white/70 truncate block">{d.city || d.isp || 'Localhost'}</span>
+                    <span className="text-white/70 truncate block">{d.city || d.isp || 'Unknown'}</span>
                   </div>
                   <div>
                     <span className="block text-white/30">Last Active</span>

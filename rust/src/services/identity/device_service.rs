@@ -512,6 +512,25 @@ impl DeviceService {
             };
         }
         if remote_addr == "127.0.0.1" || remote_addr == "::1" || remote_addr == "localhost" {
+            if let Some(forwarded) = x_forwarded_for
+                .and_then(|xff| xff.rsplit(',').map(str::trim).find(|ip| !ip.is_empty()))
+                .filter(|ip| *ip != "127.0.0.1" && *ip != "::1" && *ip != "localhost")
+            {
+                if is_private_ip(forwarded) {
+                    return ConnectionInfo {
+                        connection_type: "Local Network (LAN)".into(),
+                        client_ip: forwarded.to_string(),
+                        public_ip: None,
+                        is_cloudflare: false,
+                    };
+                }
+                return ConnectionInfo {
+                    connection_type: "Internet (Direct)".into(),
+                    client_ip: forwarded.to_string(),
+                    public_ip: Some(forwarded.to_string()),
+                    is_cloudflare: false,
+                };
+            }
             return ConnectionInfo {
                 connection_type: "Localhost (127.0.0.1)".into(),
                 client_ip: remote_addr.to_string(),
@@ -722,8 +741,8 @@ impl DeviceService {
                   CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $14)
         ON CONFLICT (device_id) DO UPDATE SET
             device_name = CASE
-                WHEN EXCLUDED.device_name NOT IN ('Android Smartphone','Desktop PC','Generic Client') THEN EXCLUDED.device_name
-                WHEN devices.device_name IS NOT NULL AND devices.device_name NOT IN ('Android Smartphone','Desktop PC','Generic Client') THEN devices.device_name
+                WHEN EXCLUDED.device_name NOT IN ('Android Smartphone','Desktop PC','Generic Client','Client Device','Dart') THEN EXCLUDED.device_name
+                WHEN devices.device_name IS NOT NULL AND devices.device_name NOT IN ('Android Smartphone','Desktop PC','Generic Client','Client Device','Dart') THEN devices.device_name
                 ELSE EXCLUDED.device_name END,
             device_model = COALESCE(NULLIF(EXCLUDED.device_model,''), devices.device_model),
             device_type = EXCLUDED.device_type,
@@ -766,20 +785,54 @@ impl DeviceService {
 
     /// Keepalive. Returns true when the device already existed.
     ///
-    /// First contact falls through to a full registration, exactly as in
-    /// Flask, so a new client is not recorded as a bare row.
+    /// First contact, bare stub rows (e.g. inserted by `/api/progress` before
+    /// the first heartbeat), and devices whose network IP, connection type, or
+    /// User-Agent changed fall through to full registration so telemetry stays
+    /// accurate instead of remaining permanently blank or stale.
     pub async fn record_heartbeat(pool: &PgPool, device_id: &str, ctx: &RequestFacts) {
-        let updated =
+        let existing = sqlx::query(
+            "SELECT device_name, connection_type, client_ip, user_agent FROM devices WHERE device_id = $1",
+        )
+        .bind(device_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+
+        let needs_registration = match existing {
+            None => true,
+            Some(row) => {
+                let name: Option<String> = row.try_get("device_name").ok().flatten();
+                let conn: Option<String> = row.try_get("connection_type").ok().flatten();
+                let ip: Option<String> = row.try_get("client_ip").ok().flatten();
+                let ua: Option<String> = row.try_get("user_agent").ok().flatten();
+
+                let is_stub = matches!(
+                    name.as_deref(),
+                    None | Some("") | Some("Client Device") | Some("Dart")
+                ) || conn.as_deref().unwrap_or("").is_empty()
+                    || ip.as_deref().unwrap_or("").is_empty()
+                    || (ua.as_deref().unwrap_or("").is_empty() && !ctx.user_agent.is_empty());
+
+                let network_changed = ip.as_deref() != Some(ctx.conn.client_ip.as_str())
+                    || conn.as_deref() != Some(ctx.conn.connection_type.as_str());
+                let ua_changed =
+                    !ctx.user_agent.is_empty() && ua.as_deref() != Some(ctx.user_agent.as_str());
+
+                is_stub || network_changed || ua_changed
+            }
+        };
+
+        if needs_registration {
+            Self::register_from_facts(pool, device_id, ctx).await;
+            return;
+        }
+
+        let _ =
             sqlx::query("UPDATE devices SET last_seen = CURRENT_TIMESTAMP WHERE device_id = $1")
                 .bind(device_id)
                 .execute(pool)
-                .await
-                .map(|r| r.rows_affected())
-                .unwrap_or(0);
-
-        if updated == 0 {
-            Self::register_from_facts(pool, device_id, ctx).await;
-        }
+                .await;
     }
 
     /// Full registration from already-gathered request facts.
@@ -1621,6 +1674,40 @@ mod tests {
         let direct =
             DeviceService::classify_connection(None, None, "example:8000", None, "8.8.8.8");
         assert_eq!(direct.connection_type, "Internet (Direct)");
+
+        let caddy_wan = DeviceService::classify_connection(
+            None,
+            None,
+            "media.anisparvez.in",
+            Some("10.0.0.5, 223.181.29.62"),
+            "127.0.0.1",
+        );
+        assert!(!caddy_wan.is_cloudflare);
+        assert_eq!(caddy_wan.connection_type, "Internet (Direct)");
+        assert_eq!(caddy_wan.client_ip, "223.181.29.62");
+        assert_eq!(caddy_wan.public_ip.as_deref(), Some("223.181.29.62"));
+
+        let caddy_lan = DeviceService::classify_connection(
+            None,
+            None,
+            "media.anisparvez.in",
+            Some("192.168.1.25"),
+            "127.0.0.1",
+        );
+        assert_eq!(caddy_lan.connection_type, "Local Network (LAN)");
+        assert_eq!(caddy_lan.client_ip, "192.168.1.25");
+        assert_eq!(caddy_lan.public_ip, None);
+
+        // Non-loopback peer cannot spoof X-Forwarded-For without Cloudflare headers.
+        let non_loopback_spoof = DeviceService::classify_connection(
+            None,
+            None,
+            "192.168.1.9:8000",
+            Some("223.181.29.62"),
+            "192.168.1.9",
+        );
+        assert_eq!(non_loopback_spoof.connection_type, "Local Network (LAN)");
+        assert_eq!(non_loopback_spoof.client_ip, "192.168.1.9");
     }
 
     #[test]

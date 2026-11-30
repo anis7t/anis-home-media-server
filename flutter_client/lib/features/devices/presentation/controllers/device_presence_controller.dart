@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/api/api_client.dart';
+import '../../../../core/device/data/device_capability_service.dart';
 import '../../../../core/storage/settings_service.dart';
 import '../../data/repositories/device_repository.dart';
 
@@ -89,7 +90,11 @@ class DevicePresenceController extends Notifier<DateTime?> {
 final deviceRepositoryProvider = Provider<DeviceRepository>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   final settingsService = ref.watch(settingsServiceProvider);
-  return DeviceRepository(apiClient, settingsService);
+  return DeviceRepository(
+    apiClient,
+    settingsService,
+    () => ref.read(deviceCapabilitiesProvider),
+  );
 });
 
 /// Last successful heartbeat timestamp (`null` until the first acknowledgement).

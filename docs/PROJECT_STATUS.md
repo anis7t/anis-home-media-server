@@ -1,8 +1,24 @@
 # Project Status, Completed Work, Bugs & Hosting Requirements
 
-Last reviewed: 2026-11-23
+Last reviewed: 2026-11-30
 Repository: `anis7t/media-server`
 Working branch: `main`
+
+---
+
+## 2026-11-30 — End-to-End Client Telemetry, Proxy IP Attribution & Android Client Release v1.4.14
+
+- **Root-Cause Resolution for Missing Remote TV Telemetry (`2026-11-28`, `BRAVIA VU31`)**:
+  - **Flutter Device ID Race (`flutter_client/lib/core/storage/device_identity_service.dart`, `player_screen.dart`)**: Added `_inFlight` `Future<String>?` deduplication to `DeviceIdentityService.getOrCreateDeviceId()` so concurrent cold-start calls share a single `dev_<16 hex>` ID instead of splitting across requests; updated `PlayerScreen._openMedia()` to reuse `ref.read(deviceIdentityServiceProvider)`.
+  - **Android OS Version, TV Form Factor & Client Hints (`MainActivity.kt`, `device_capabilities.dart`, `api_interceptors.dart`, `api_client.dart`, `device_repository.dart`)**: Exposed `Build.VERSION.RELEASE` (`androidVersion`) from native Android capabilities; updated `buildClientUserAgent()` to avoid matching build tags (`UKR1.240726.001`) and emit `AndroidTV` on TVs; attached `Sec-CH-UA-*` headers in `DeviceAuthInterceptor` and sent one-shot `POST /api/devices/client-hints` after the first acknowledged heartbeat.
+  - **Rust Caddy Proxy Attribution & Heartbeat Enrichment (`rust/src/services/identity/device_service.rs`)**: Updated `classify_connection()` to honor the rightmost `X-Forwarded-For` IP when `remote_addr` is loopback (`127.0.0.1`, `::1`, `localhost`) so direct Caddy proxy traffic classifies as `Internet (Direct)` / `Local Network (LAN)` instead of `Localhost (127.0.0.1)`; updated `record_heartbeat()` and `register_device()` to enrich `'Client Device'` / `'Dart'` stub rows and refresh changed IP/connection/UA metadata.
+  - **Web UI Fallback (`web/src/features/devices/DevicesPage.tsx`)**: Replaced blank IP/route and `'Localhost'` fallback with `'Unknown'` when telemetry fields are empty.
+  - **PostgreSQL Cleanup**: Consolidated the split Nov 28 Sony BRAVIA TV rows (`dev_f18674e1aab1b803` backfilled as `BRAVIA VU31` / `Smart TV` / `Android 14` / `223.181.28.61` / `user_id = 1` with `Spiderman Brand New Day.mkv` history; orphaned `dev_c6fabb693e3b4ec4` deleted).
+- **Production Delivery & Verification**:
+  - Rust: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `146` unit tests + `263` integration tests passed; release binary built and deployed to `MediaServerRust`.
+  - Web: `tsc -b`, `oxlint`, `46` test files (`341` tests) passed; `web/dist/` rebuilt.
+  - Flutter: `flutter analyze` (`0` issues), `440` unit/widget tests passed (`13` live-server tests skipped by default); published production APK `v1.4.14` (`versionCode 160`, SHA-256 `4696866279bd81f231db1c6fe99df8930c097e5b6a46167121b36d98c5dc903c`).
+  - Plan & Walkthrough: `docs/PLAN_FLUTTER_DEVICE_TELEMETRY_AND_IDENTITY_FIX.md` and `docs/WALKTHROUGH_FLUTTER_DEVICE_TELEMETRY_AND_IDENTITY_FIX.md`.
 
 ---
 

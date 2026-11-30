@@ -43,7 +43,8 @@ class MainActivity : FlutterActivity() {
                             "hasLeanback" to hasLeanback,
                             "hasTouchscreen" to hasTouch,
                             "model" to Build.MODEL,
-                            "manufacturer" to Build.MANUFACTURER
+                            "manufacturer" to Build.MANUFACTURER,
+                            "androidVersion" to (Build.VERSION.RELEASE ?: "")
                         ))
                     } catch (e: Exception) {
                         result.error("DEVICE_CAPABILITIES_ERROR", e.message, null)

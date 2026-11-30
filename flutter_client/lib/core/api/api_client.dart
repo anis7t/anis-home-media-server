@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/auth/presentation/providers/auth_providers.dart';
+import '../device/data/device_capability_service.dart';
 import '../storage/settings_service.dart';
 import 'api_endpoints.dart';
 import 'api_interceptors.dart';
@@ -121,6 +122,7 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   final authInterceptor = DeviceAuthInterceptor(
     deviceService,
     secureStorage: secureStorage,
+    capabilitiesReader: () => ref.read(deviceCapabilitiesProvider),
     onUnauthorized: () {
       ref.read(authNotifierProvider.notifier).handleUnauthorized();
     },
