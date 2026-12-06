@@ -1,18 +1,14 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../domain/models/qr_pair_session.dart';
 import '../../data/qr_auth_repository.dart';
 import '../providers/auth_providers.dart';
 import 'auth_notifier.dart';
 
 /// State of an active Android TV QR pairing workflow.
-enum TvQrStateStatus {
-  loading,
-  waiting,
-  confirmed,
-  expired,
-  error,
-}
+enum TvQrStateStatus { loading, waiting, confirmed, expired, error }
 
 class TvQrPairState {
   final TvQrStateStatus status;
@@ -28,31 +24,31 @@ class TvQrPairState {
   });
 
   const TvQrPairState.loading()
-      : status = TvQrStateStatus.loading,
-        session = null,
-        remainingSeconds = 0,
-        errorMessage = null;
+    : status = TvQrStateStatus.loading,
+      session = null,
+      remainingSeconds = 0,
+      errorMessage = null;
 
   const TvQrPairState.waiting({
     required this.session,
     required this.remainingSeconds,
-  })  : status = TvQrStateStatus.waiting,
-        errorMessage = null;
+  }) : status = TvQrStateStatus.waiting,
+       errorMessage = null;
 
   const TvQrPairState.confirmed(this.session)
-      : status = TvQrStateStatus.confirmed,
-        remainingSeconds = 0,
-        errorMessage = null;
+    : status = TvQrStateStatus.confirmed,
+      remainingSeconds = 0,
+      errorMessage = null;
 
   const TvQrPairState.expired({this.session})
-      : status = TvQrStateStatus.expired,
-        remainingSeconds = 0,
-        errorMessage = null;
+    : status = TvQrStateStatus.expired,
+      remainingSeconds = 0,
+      errorMessage = null;
 
   const TvQrPairState.error(String message, {this.session})
-      : status = TvQrStateStatus.error,
-        remainingSeconds = 0,
-        errorMessage = message;
+    : status = TvQrStateStatus.error,
+      remainingSeconds = 0,
+      errorMessage = message;
 }
 
 /// Riverpod controller managing the lifecycle, countdown timer, and polling of TV QR pairing.
@@ -64,11 +60,9 @@ class TvQrPairNotifier extends Notifier<TvQrPairState> {
   Timer? _pollingTimer;
   int _consecutivePollErrors = 0;
 
-  TvQrPairNotifier({
-    QrAuthRepository? repository,
-    AuthNotifier? authNotifier,
-  })  : _injectedRepository = repository,
-        _injectedAuthNotifier = authNotifier;
+  TvQrPairNotifier({QrAuthRepository? repository, AuthNotifier? authNotifier})
+    : _injectedRepository = repository,
+      _injectedAuthNotifier = authNotifier;
 
   QrAuthRepository get repository =>
       _injectedRepository ?? ref.read(qrAuthRepositoryProvider);
@@ -116,9 +110,7 @@ class TvQrPairNotifier extends Notifier<TvQrPairState> {
       _startCountdown(session);
       _startPolling(session);
     } catch (e) {
-      state = TvQrPairState.error(
-        'Failed to generate QR pairing session: $e',
-      );
+      state = TvQrPairState.error('Failed to generate QR pairing session: $e');
     }
   }
 
@@ -142,7 +134,9 @@ class TvQrPairNotifier extends Notifier<TvQrPairState> {
 
   void _startPolling(QrPairSession session) {
     _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(milliseconds: 2500), (timer) async {
+    _pollingTimer = Timer.periodic(const Duration(milliseconds: 2500), (
+      timer,
+    ) async {
       if (state.status != TvQrStateStatus.waiting) return;
 
       try {

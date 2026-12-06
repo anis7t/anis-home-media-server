@@ -65,26 +65,29 @@ void main() {
       expect(score.playedFrom, [const Duration(milliseconds: 120)]);
     });
 
-    test('the anchor is the sequence\'s position when the score is ready', () async {
-      // The platform needed longer to prepare than the sequence had been
-      // running, so the score must start from where the PICTURE is - not
-      // from where it was when the sequence began.
-      final score = _FakeScore();
-      var elapsed = const Duration(milliseconds: 10);
-      final controller = IntroScoreController(
-        score: score,
-        elapsedAt: () => elapsed,
-        duration: const Duration(seconds: 3),
-      );
+    test(
+      'the anchor is the sequence\'s position when the score is ready',
+      () async {
+        // The platform needed longer to prepare than the sequence had been
+        // running, so the score must start from where the PICTURE is - not
+        // from where it was when the sequence began.
+        final score = _FakeScore();
+        var elapsed = const Duration(milliseconds: 10);
+        final controller = IntroScoreController(
+          score: score,
+          elapsedAt: () => elapsed,
+          duration: const Duration(seconds: 3),
+        );
 
-      final started = controller.start();
-      // The sequence carries on while the score is still preparing.
-      elapsed = const Duration(milliseconds: 340);
-      score.gate.complete();
-      await started;
+        final started = controller.start();
+        // The sequence carries on while the score is still preparing.
+        elapsed = const Duration(milliseconds: 340);
+        score.gate.complete();
+        await started;
 
-      expect(score.playedFrom, [const Duration(milliseconds: 340)]);
-    });
+        expect(score.playedFrom, [const Duration(milliseconds: 340)]);
+      },
+    );
 
     test('the score is dropped when the sequence is over', () async {
       // A sound out of nowhere is worse than no sound.

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
 import '../../../../app/theme/app_colors.dart';
 import '../controllers/tv_qr_pair_controller.dart';
 import '../providers/auth_providers.dart';
@@ -11,10 +12,7 @@ import 'tv_admin_pin_pad.dart';
 class TvQrPairingScreen extends ConsumerStatefulWidget {
   final VoidCallback? onDismiss;
 
-  const TvQrPairingScreen({
-    super.key,
-    this.onDismiss,
-  });
+  const TvQrPairingScreen({super.key, this.onDismiss});
 
   @override
   ConsumerState<TvQrPairingScreen> createState() => _TvQrPairingScreenState();
@@ -199,7 +197,9 @@ class _TvQrPairingScreenState extends ConsumerState<TvQrPairingScreen> {
                       label: '↻ Generate New Code',
                       isPrimary: true,
                       onPressed: () {
-                        ref.read(tvQrPairControllerProvider.notifier).startSession();
+                        ref
+                            .read(tvQrPairControllerProvider.notifier)
+                            .startSession();
                       },
                     ),
                     const SizedBox(width: 16),
@@ -246,7 +246,9 @@ class _TvQrPairingScreenState extends ConsumerState<TvQrPairingScreen> {
                   label: '↻ Retry Connection',
                   isPrimary: true,
                   onPressed: () {
-                    ref.read(tvQrPairControllerProvider.notifier).startSession();
+                    ref
+                        .read(tvQrPairControllerProvider.notifier)
+                        .startSession();
                   },
                 ),
               ],
@@ -292,7 +294,10 @@ class _TvQrPairingScreenState extends ConsumerState<TvQrPairingScreen> {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.brandRedGlow,
                           borderRadius: BorderRadius.circular(6),
@@ -311,7 +316,10 @@ class _TvQrPairingScreenState extends ConsumerState<TvQrPairingScreen> {
                       const Spacer(),
                       // Countdown pill
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.06),
                           borderRadius: BorderRadius.circular(999),
@@ -358,7 +366,10 @@ class _TvQrPairingScreenState extends ConsumerState<TvQrPairingScreen> {
 
                   // 5-Character Pairing Code Badge
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.surface,
                       borderRadius: BorderRadius.circular(14),
@@ -431,7 +442,9 @@ class _TvActionButtonState extends State<_TvActionButton> {
 
   @override
   Widget build(BuildContext context) {
-    final bg = widget.isPrimary ? AppColors.brandRed : AppColors.surfaceElevated;
+    final bg = widget.isPrimary
+        ? AppColors.brandRed
+        : AppColors.surfaceElevated;
 
     return Focus(
       onFocusChange: (focused) {

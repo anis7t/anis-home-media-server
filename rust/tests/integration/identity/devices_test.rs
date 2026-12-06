@@ -516,6 +516,96 @@ async fn test_heartbeat_accepts_get_like_flask() {
     cleanup(&pool).await;
 }
 
+#[tokio::test]
+async fn test_heartbeat_enriches_progress_stub_and_updates_moved_proxy_ip() {
+    let _serial = SERIAL.lock().await;
+    let (app, pool) = harness().await;
+    cleanup(&pool).await;
+    let id = format!("{}stub", TEST_PREFIX);
+
+    // Simulate a bare stub row created by POST /api/progress before any heartbeat.
+    sqlx::query(
+        "INSERT INTO devices (device_id, device_name, device_type, first_seen, last_seen) \
+         VALUES ($1, 'Client Device', 'Device', CURRENT_TIMESTAMP - interval '1 minute', CURRENT_TIMESTAMP - interval '1 minute')",
+    )
+    .bind(&id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // First heartbeat arrives via local Caddy reverse proxy (127.0.0.1) carrying X-Forwarded-For.
+    let mut req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/devices/heartbeat")
+        .header("x-device-id", &id)
+        .header(
+            header::USER_AGENT,
+            "MediaServer-Flutter/1.0 (Android 14; AndroidTV; Dart)",
+        )
+        .header("sec-ch-ua-model", "\"BRAVIA VU31\"")
+        .header("sec-ch-ua-platform", "\"Android\"")
+        .header("sec-ch-ua-platform-version", "\"14\"")
+        .header("sec-ch-ua-mobile", "?0")
+        .header("x-forwarded-for", "223.181.29.62")
+        .body(Body::empty())
+        .unwrap();
+    let loopback_peer: SocketAddr = "127.0.0.1:54000".parse().unwrap();
+    req.extensions_mut().insert(ConnectInfo(loopback_peer));
+
+    let (status, _) = call(&app, req).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let row = sqlx::query(
+        "SELECT device_name, device_type, device_os, connection_type, client_ip FROM devices WHERE device_id = $1",
+    )
+    .bind(&id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    use sqlx::Row;
+    let name: Option<String> = row.try_get("device_name").unwrap();
+    let dtype: Option<String> = row.try_get("device_type").unwrap();
+    let os: Option<String> = row.try_get("device_os").unwrap();
+    let conn_type: Option<String> = row.try_get("connection_type").unwrap();
+    let ip: Option<String> = row.try_get("client_ip").unwrap();
+
+    assert_eq!(name.as_deref(), Some("BRAVIA VU31"));
+    assert_eq!(dtype.as_deref(), Some("Smart TV"));
+    assert_eq!(os.as_deref(), Some("Android 14"));
+    assert_eq!(conn_type.as_deref(), Some("Internet (Direct)"));
+    assert_eq!(ip.as_deref(), Some("223.181.29.62"));
+
+    // Later heartbeat from a new IP updates network metadata instead of staying stale.
+    let mut moved_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/devices/heartbeat")
+        .header("x-device-id", &id)
+        .header(
+            header::USER_AGENT,
+            "MediaServer-Flutter/1.0 (Android 14; AndroidTV; Dart)",
+        )
+        .header("x-forwarded-for", "192.168.1.77")
+        .body(Body::empty())
+        .unwrap();
+    moved_req
+        .extensions_mut()
+        .insert(ConnectInfo(loopback_peer));
+
+    let (moved_status, _) = call(&app, moved_req).await;
+    assert_eq!(moved_status, StatusCode::OK);
+
+    let (moved_conn, moved_ip): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT connection_type, client_ip FROM devices WHERE device_id = $1")
+            .bind(&id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(moved_conn.as_deref(), Some("Local Network (LAN)"));
+    assert_eq!(moved_ip.as_deref(), Some("192.168.1.77"));
+
+    cleanup(&pool).await;
+}
+
 /// The defect the golden-value unit test cannot see.
 ///
 /// The hash function was always right; header *decoding* was not.

@@ -58,7 +58,8 @@ class AuditLogResponse {
   });
 
   factory AuditLogResponse.fromJson(Map<String, dynamic> json) {
-    final list = (json['logs'] as List<dynamic>?)
+    final list =
+        (json['logs'] as List<dynamic>?)
             ?.map((e) => AuditLogEntry.fromJson(e as Map<String, dynamic>))
             .toList() ??
         [];

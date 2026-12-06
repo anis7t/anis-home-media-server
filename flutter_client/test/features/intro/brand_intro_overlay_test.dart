@@ -47,10 +47,7 @@ Future<void> pumpOverlay(
     MaterialApp(
       home: Scaffold(
         backgroundColor: const Color(0xFF101418),
-        body: BrandIntroOverlay(
-          score: score,
-          onFinished: onFinished,
-        ),
+        body: BrandIntroOverlay(score: score, onFinished: onFinished),
       ),
     ),
   );
@@ -118,33 +115,34 @@ void main() {
       expect(finished, isTrue, reason: 'a tap before the handover dismisses');
     });
 
-    testWidgets('the handover keeps the keyboard, so a remote cannot fall through', (
-      tester,
-    ) async {
-      var finished = false;
-      await pumpOverlay(tester, onFinished: () => finished = true);
+    testWidgets(
+      'the handover keeps the keyboard, so a remote cannot fall through',
+      (tester) async {
+        var finished = false;
+        await pumpOverlay(tester, onFinished: () => finished = true);
 
-      // After the handover the app underneath is live, so the overlay stops
-      // taking touches...
-      await tester.pump(const Duration(milliseconds: 2600));
-      await tester.tapAt(const Offset(960, 540));
-      await tester.pump();
-      expect(
-        finished,
-        isFalse,
-        reason: 'a tap after the handover reaches the app underneath',
-      );
+        // After the handover the app underneath is live, so the overlay stops
+        // taking touches...
+        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.tapAt(const Offset(960, 540));
+        await tester.pump();
+        expect(
+          finished,
+          isFalse,
+          reason: 'a tap after the handover reaches the app underneath',
+        );
 
-      // ...but it keeps the keyboard, so a D-pad press cannot navigate the
-      // app behind the sequence.
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
-      expect(
-        finished,
-        isTrue,
-        reason: 'a key press after the handover still dismisses',
-      );
-    });
+        // ...but it keeps the keyboard, so a D-pad press cannot navigate the
+        // app behind the sequence.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        expect(
+          finished,
+          isTrue,
+          reason: 'a key press after the handover still dismisses',
+        );
+      },
+    );
 
     testWidgets('the score starts with the sequence and stops with it', (
       tester,
@@ -172,11 +170,7 @@ void main() {
 
     testWidgets('the score does not outlive the overlay', (tester) async {
       final score = _FakeScore();
-      await pumpOverlay(
-        tester,
-        onFinished: () {},
-        score: score,
-      );
+      await pumpOverlay(tester, onFinished: () {}, score: score);
       await tester.pump();
 
       // The app can be torn down mid-sequence, and the score must not outlive
@@ -207,11 +201,7 @@ void main() {
     });
 
     testWidgets('the lockup is stacked in portrait', (tester) async {
-      await pumpOverlay(
-        tester,
-        onFinished: () {},
-        size: const Size(540, 960),
-      );
+      await pumpOverlay(tester, onFinished: () {}, size: const Size(540, 960));
       await tester.pump(const Duration(milliseconds: 1400));
       // The portrait layout renders the same layers; the rule is decided by
       // the stage's aspect, and a portrait stage is a portrait stage.

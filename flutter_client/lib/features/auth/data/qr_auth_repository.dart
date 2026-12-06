@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+
 import '../../../core/api/api_client.dart';
 import '../../../core/api/api_endpoints.dart';
 import '../../../core/errors/app_exception.dart';
@@ -38,7 +39,10 @@ class QrAuthRepository {
           ? response.data as Map<String, dynamic>
           : <String, dynamic>{};
 
-      final secret = _extractCookie(response.headers['set-cookie'], 'ms_qr_secret');
+      final secret = _extractCookie(
+        response.headers['set-cookie'],
+        'ms_qr_secret',
+      );
       return QrPairSession.fromJson(data, secret: secret);
     } on DioException catch (e) {
       throw AppException(
@@ -88,9 +92,14 @@ class QrAuthRepository {
         ),
       );
 
-      final sessionToken = _extractCookie(response.headers['set-cookie'], 'session_token');
+      final sessionToken = _extractCookie(
+        response.headers['set-cookie'],
+        'session_token',
+      );
       if (sessionToken == null || sessionToken.isEmpty) {
-        throw const ServerException('Server did not return a session token upon finalize');
+        throw const ServerException(
+          'Server did not return a session token upon finalize',
+        );
       }
 
       await secureStorage.saveSessionToken(sessionToken);

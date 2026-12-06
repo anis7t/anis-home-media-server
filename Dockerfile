@@ -1,5 +1,5 @@
 # Build the React SPA with the same Node.js major used by CI.
-FROM node:22-bookworm-slim AS web-build
+FROM node:24-bookworm-slim AS web-build
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -34,7 +34,8 @@ ENV RUST_HOST=0.0.0.0 \
     MEDIA_SERVER_BASE_DIR=/app \
     MEDIA_SERVER_STATIC_DIR=/app/web/dist \
     MEDIA_SERVER_MEDIA_ROOT=/media \
-    MEDIA_SERVER_CACHE_DIR=/cache
+    MEDIA_SERVER_CACHE_DIR=/cache \
+    MEDIA_SERVER_GPU_LOG_DIR=/tmp/gpu-logs
 
 USER 10001:10001
 EXPOSE 8000

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../../app/routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -131,10 +132,7 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'PLAY • ORGANIZE • ENJOY',
-          style: AppTypography.labelSmall,
-        ),
+        const Text('PLAY • ORGANIZE • ENJOY', style: AppTypography.labelSmall),
       ],
     );
   }
@@ -166,10 +164,7 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
                       color: AppColors.brandRedLight,
                     ),
                     SizedBox(width: 8),
-                    Text(
-                      'Server Origin',
-                      style: AppTypography.titleMedium,
-                    ),
+                    Text('Server Origin', style: AppTypography.titleMedium),
                   ],
                 ),
                 _buildStatusBadge(state),
@@ -265,25 +260,40 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
                 ),
                 child: Column(
                   children: [
-                    _buildInfoRow('Status', 'Online (Ready)', AppColors.statusSuccess),
+                    _buildInfoRow(
+                      'Status',
+                      'Online (Ready)',
+                      AppColors.statusSuccess,
+                    ),
                     const SizedBox(height: 6),
-                    _buildInfoRow('Latency', '${state.latencyMs ?? 0} ms', AppColors.textPrimary),
+                    _buildInfoRow(
+                      'Latency',
+                      '${state.latencyMs ?? 0} ms',
+                      AppColors.textPrimary,
+                    ),
                     if (state.hostname != null) ...[
                       const SizedBox(height: 6),
-                      _buildInfoRow('Host', state.hostname!, AppColors.textPrimary),
+                      _buildInfoRow(
+                        'Host',
+                        state.hostname!,
+                        AppColors.textPrimary,
+                      ),
                     ],
                   ],
                 ),
               ),
             ],
-            if (state.status == ConnectionStatus.failed && state.errorMessage != null) ...[
+            if (state.status == ConnectionStatus.failed &&
+                state.errorMessage != null) ...[
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: AppColors.surfaceElevated,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.statusError.withValues(alpha: 0.3)),
+                  border: Border.all(
+                    color: AppColors.statusError.withValues(alpha: 0.3),
+                  ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,7 +356,10 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
                   ],
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.statusSuccess.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
@@ -444,7 +457,9 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
                   if (ok && mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Server configuration saved successfully'),
+                        content: Text(
+                          'Server configuration saved successfully',
+                        ),
                         duration: Duration(seconds: 2),
                       ),
                     );
@@ -529,11 +544,7 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
       ),
       child: Text(
         text,
-        style: TextStyle(
-          color: fg,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-        ),
+        style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -575,8 +586,8 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
             color: isFocused
                 ? AppColors.brandRed.withValues(alpha: 0.25)
                 : (isSelected
-                    ? AppColors.brandRed.withValues(alpha: 0.8)
-                    : AppColors.surfaceElevated),
+                      ? AppColors.brandRed.withValues(alpha: 0.8)
+                      : AppColors.surfaceElevated),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: isFocused
@@ -600,15 +611,21 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
               Icon(
                 icon,
                 size: 14,
-                color: isFocused || isSelected ? Colors.white : AppColors.textMuted,
+                color: isFocused || isSelected
+                    ? Colors.white
+                    : AppColors.textMuted,
               ),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: isFocused || isSelected ? FontWeight.w600 : FontWeight.w400,
-                  color: isFocused || isSelected ? Colors.white : AppColors.textSecondary,
+                  fontWeight: isFocused || isSelected
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                  color: isFocused || isSelected
+                      ? Colors.white
+                      : AppColors.textSecondary,
                 ),
               ),
             ],

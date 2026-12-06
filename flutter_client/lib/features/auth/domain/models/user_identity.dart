@@ -31,8 +31,11 @@ class UserIdentity {
   /// Deserializes JSON payload from `GET /api/auth/me`.
   factory UserIdentity.fromAccountJson(Map<String, dynamic> json) {
     final isAdmin = json['is_admin'] == true || json['role'] == 'admin';
-    final role = (json['role'] as String?)?.toLowerCase() ??
-        (isAdmin ? 'admin' : (json['authenticated'] == true ? 'viewer' : 'guest'));
+    final role =
+        (json['role'] as String?)?.toLowerCase() ??
+        (isAdmin
+            ? 'admin'
+            : (json['authenticated'] == true ? 'viewer' : 'guest'));
 
     return UserIdentity(
       id: json['id'] is num ? (json['id'] as num).toInt() : null,
@@ -108,15 +111,8 @@ class UserIdentity {
           oauthConfigured == other.oauthConfigured;
 
   @override
-  int get hashCode => Object.hash(
-        id,
-        email,
-        name,
-        pictureUrl,
-        role,
-        isAdmin,
-        oauthConfigured,
-      );
+  int get hashCode =>
+      Object.hash(id, email, name, pictureUrl, role, isAdmin, oauthConfigured);
 
   @override
   String toString() {

@@ -42,8 +42,9 @@ void main() {
       expect(tappedMovie?.filename, 'movie1.mp4');
     });
 
-    testWidgets('renders empty shrink widget when list is empty',
-        (tester) async {
+    testWidgets('renders empty shrink widget when list is empty', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

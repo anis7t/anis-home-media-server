@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,6 +49,15 @@ class _FakeTvPass2PlayerController implements PlayerControllerInterface {
   @override
   PlayerTrackInfo get trackInfo => _trackInfo;
 
+  DecoderMode _decoderMode = DecoderMode.hardwareDirect;
+  @override
+  DecoderMode get decoderMode => _decoderMode;
+
+  @override
+  Future<void> setDecoderMode(DecoderMode mode) async {
+    _decoderMode = mode;
+  }
+
   @override
   Stream<Duration> get positionStream => _positionController.stream;
   @override
@@ -62,31 +72,41 @@ class _FakeTvPass2PlayerController implements PlayerControllerInterface {
   Stream<VideoDimensions> get dimensionsStream => _dimensionsController.stream;
 
   @override
-  Future<void> open(String url, {Map<String, String>? headers, Duration? startPosition, String? externalSubtitleUrl, bool play = true}) async {}
+  Future<void> open(
+    String url, {
+    Map<String, String>? headers,
+    Duration? startPosition,
+    String? externalSubtitleUrl,
+    bool play = true,
+  }) async {}
   @override
   Future<void> play() async {
     playCalled = true;
     _state = PlayerPlaybackState.playing;
     _stateController.add(_state);
   }
+
   @override
   Future<void> pause() async {
     pauseCalled = true;
     _state = PlayerPlaybackState.paused;
     _stateController.add(_state);
   }
+
   @override
   Future<void> stop() async {
     stopCalled = true;
     _state = PlayerPlaybackState.idle;
     _stateController.add(_state);
   }
+
   @override
   Future<void> seek(Duration position) async {
     lastSeekTarget = position;
     _position = position;
     _positionController.add(_position);
   }
+
   @override
   Future<void> setRate(double rate) async {}
   @override
@@ -94,6 +114,7 @@ class _FakeTvPass2PlayerController implements PlayerControllerInterface {
     setVolumeCalled = true;
     _volume = volume;
   }
+
   @override
   Future<void> setAudioTrack(PlayerAudioTrack track) async {}
   @override
@@ -133,9 +154,7 @@ void main() {
 
   Widget createTvPlayerApp() {
     return ProviderScope(
-      overrides: [
-        deviceCapabilitiesProvider.overrideWithValue(tvCapabilities),
-      ],
+      overrides: [deviceCapabilitiesProvider.overrideWithValue(tvCapabilities)],
       child: MaterialApp(
         home: PlayerScreen(
           mediaUrl: 'http://127.0.0.1:8000/media/test.mp4',
@@ -167,7 +186,9 @@ void main() {
       expect(controller.volume, initialVolume);
     });
 
-    testWidgets('Aspect Ratio button is rendered within controls row on TV', (tester) async {
+    testWidgets('Aspect Ratio button is rendered within controls row on TV', (
+      tester,
+    ) async {
       await tester.pumpWidget(createTvPlayerApp());
       await tester.pump(const Duration(milliseconds: 100));
 
@@ -175,43 +196,54 @@ void main() {
       expect(find.byTooltip('Aspect Ratio'), findsOneWidget);
     });
 
-    testWidgets('TV remote Back key reveals controls when hidden and exits when visible', (tester) async {
-      await tester.pumpWidget(createTvPlayerApp());
-      await controller.play();
-      await tester.pump(const Duration(milliseconds: 100));
+    testWidgets(
+      'TV remote Back key reveals controls when hidden and exits when visible',
+      (tester) async {
+        await tester.pumpWidget(createTvPlayerApp());
+        await controller.play();
+        await tester.pump(const Duration(milliseconds: 100));
 
-      // 1. Controls are visible initially, Zone is timeline (Zone 1)
-      final overlay1 = tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay));
-      expect(overlay1.isVisible, isTrue);
-      expect(overlay1.isTimelineFocused, isTrue);
+        // 1. Controls are visible initially, Zone is timeline (Zone 1)
+        final overlay1 = tester.widget<PlayerControlsOverlay>(
+          find.byType(PlayerControlsOverlay),
+        );
+        expect(overlay1.isVisible, isTrue);
+        expect(overlay1.isTimelineFocused, isTrue);
 
-      // 2. Press ArrowDown to enter controls row (Zone 2)
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump(const Duration(milliseconds: 100));
+        // 2. Press ArrowDown to enter controls row (Zone 2)
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump(const Duration(milliseconds: 100));
 
-      final overlay2 = tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay));
-      expect(overlay2.isTimelineFocused, isFalse);
-      expect(overlay2.tvFocusedControlIndex, greaterThanOrEqualTo(0));
+        final overlay2 = tester.widget<PlayerControlsOverlay>(
+          find.byType(PlayerControlsOverlay),
+        );
+        expect(overlay2.isTimelineFocused, isFalse);
+        expect(overlay2.tvFocusedControlIndex, greaterThanOrEqualTo(0));
 
-      // 3. Fast-forward past auto-hide so controls become hidden
-      await tester.pump(const Duration(seconds: 5));
-      final overlayHidden = tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay));
-      expect(overlayHidden.isVisible, isFalse);
+        // 3. Fast-forward past auto-hide so controls become hidden
+        await tester.pump(const Duration(seconds: 5));
+        final overlayHidden = tester.widget<PlayerControlsOverlay>(
+          find.byType(PlayerControlsOverlay),
+        );
+        expect(overlayHidden.isVisible, isFalse);
 
-      // 4. Press Back / Escape key when hidden: reveals controls, restores timeline focus, keeps playing
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump(const Duration(milliseconds: 100));
+        // 4. Press Back / Escape key when hidden: reveals controls, restores timeline focus, keeps playing
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 100));
 
-      final overlayRevealed = tester.widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay));
-      expect(overlayRevealed.isVisible, isTrue);
-      expect(overlayRevealed.isTimelineFocused, isTrue);
-      expect(controller.stopCalled, isFalse);
+        final overlayRevealed = tester.widget<PlayerControlsOverlay>(
+          find.byType(PlayerControlsOverlay),
+        );
+        expect(overlayRevealed.isVisible, isTrue);
+        expect(overlayRevealed.isTimelineFocused, isTrue);
+        expect(controller.stopCalled, isFalse);
 
-      // 5. Press Back / Escape key when visible: stops player & exits
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump(const Duration(milliseconds: 100));
+        // 5. Press Back / Escape key when visible: stops player & exits
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 100));
 
-      expect(controller.stopCalled, isTrue);
-    });
+        expect(controller.stopCalled, isTrue);
+      },
+    );
   });
 }

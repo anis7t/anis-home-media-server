@@ -89,7 +89,6 @@ class BrandIntroOverlayState extends State<BrandIntroOverlay>
   /// start of the sequence.
   bool _scoreStarted = false;
 
-
   /// The measured geometry the FX are drawn from.
   Offset? _iconOrigin;
   Rect? _lockupRect;
@@ -141,7 +140,8 @@ class BrandIntroOverlayState extends State<BrandIntroOverlay>
 
     _score = IntroScoreController(
       score: widget.score,
-      elapsedAt: () => Duration(milliseconds: (_ctrl.value * kIntroDuration * 1000).round()),
+      elapsedAt: () =>
+          Duration(milliseconds: (_ctrl.value * kIntroDuration * 1000).round()),
       duration: const Duration(milliseconds: 3000),
     );
     // The score starts with the sequence, and NOTHING waits for it: the
@@ -213,7 +213,9 @@ class BrandIntroOverlayState extends State<BrandIntroOverlay>
     // driven from it rather than from a timer.
     _positionSubscription = player.stream.position.listen((position) {
       if (!mounted || _handover) return;
-      final handoverAt = Duration(milliseconds: (kIntroHandoverAt * 1000).round());
+      final handoverAt = Duration(
+        milliseconds: (kIntroHandoverAt * 1000).round(),
+      );
       if (position >= handoverAt) {
         setState(() => _handover = true);
       }
@@ -280,9 +282,7 @@ class BrandIntroOverlayState extends State<BrandIntroOverlay>
     widget.onFinished();
   }
 
-
   bool _reduced = false;
-
 
   /// Measure the mark and the lockup.
   ///
@@ -294,7 +294,8 @@ class BrandIntroOverlayState extends State<BrandIntroOverlay>
   void _measure() {
     final stageBox = _stageKey.currentContext?.findRenderObject() as RenderBox?;
     final iconBox = iconKey.currentContext?.findRenderObject() as RenderBox?;
-    final lockupBox = _lockupKey.currentContext?.findRenderObject() as RenderBox?;
+    final lockupBox =
+        _lockupKey.currentContext?.findRenderObject() as RenderBox?;
 
     Rect? toLocal(RenderBox? box) {
       if (box == null || !box.hasSize || stageBox == null) return null;
@@ -474,11 +475,7 @@ class _IntroStage extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         // z2 - the curtain: two halves of ONE backdrop.
-        _IntroCurtain(
-          frame: frame,
-          portrait: portrait,
-          u: u,
-        ),
+        _IntroCurtain(frame: frame, portrait: portrait, u: u),
 
         // z3 - the seam: warm light spilling through the opening.
         if (frame.seamOpacity > 0)
@@ -523,9 +520,7 @@ class _IntroStage extends StatelessWidget {
           ),
         ),
         Positioned.fill(
-          child: IgnorePointer(
-            child: _IntroGrain(opacity: frame.grainOpacity),
-          ),
+          child: IgnorePointer(child: _IntroGrain(opacity: frame.grainOpacity)),
         ),
 
         // z7 - the lockup, dismissed gently as the curtain opens.
@@ -583,10 +578,7 @@ class _IntroStage extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onDismiss,
-          child: KeyedSubtree(
-            key: stageKey,
-            child: stage,
-          ),
+          child: KeyedSubtree(key: stageKey, child: stage),
         ),
       ),
     );
@@ -618,9 +610,7 @@ class _IntroCurtain extends StatelessWidget {
       // 1 px overlap, and the right half's own origin is a stage-width minus
       // a half-width from the left, so the two offsets are not symmetric.
       // Getting this wrong by a pixel puts a visible seam down the middle.
-      final imageLeft = isLeft
-          ? stageWidth / 2 - half
-          : half - stageWidth / 2;
+      final imageLeft = isLeft ? stageWidth / 2 - half : half - stageWidth / 2;
       return Positioned(
         top: 0,
         bottom: 0,
@@ -650,23 +640,29 @@ class _IntroCurtain extends StatelessWidget {
                   size: Size(half, size.height),
                 )
               : ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) => LinearGradient(
-              begin: isLeft ? Alignment.centerLeft : Alignment.centerRight,
-              end: isLeft ? Alignment.centerRight : Alignment.centerLeft,
-              colors: const [Colors.black, Colors.black, Colors.transparent],
-              stops: [0.0, (100 - feather) / 100, 1.0],
-            ).createShader(bounds),
-            child: CustomPaint(
-              painter: IntroVeilPainter(
-                isLeft: isLeft,
-                stageWidth: stageWidth,
-                stageHeight: size.height,
-                imageLeft: imageLeft,
-              ),
-              size: Size(half, size.height),
-            ),
-          ),
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (bounds) => LinearGradient(
+                    begin: isLeft
+                        ? Alignment.centerLeft
+                        : Alignment.centerRight,
+                    end: isLeft ? Alignment.centerRight : Alignment.centerLeft,
+                    colors: const [
+                      Colors.black,
+                      Colors.black,
+                      Colors.transparent,
+                    ],
+                    stops: [0.0, (100 - feather) / 100, 1.0],
+                  ).createShader(bounds),
+                  child: CustomPaint(
+                    painter: IntroVeilPainter(
+                      isLeft: isLeft,
+                      stageWidth: stageWidth,
+                      stageHeight: size.height,
+                      imageLeft: imageLeft,
+                    ),
+                    size: Size(half, size.height),
+                  ),
+                ),
         ),
       );
     }
@@ -715,11 +711,7 @@ class _SeamPainter extends CustomPainter {
         ..shader = ui.Gradient.radial(
           centre,
           radius,
-          const [
-            Color(0x9EFFF0F2),
-            Color(0x3DFF788C),
-            Color(0x00FF788C),
-          ],
+          const [Color(0x9EFFF0F2), Color(0x3DFF788C), Color(0x00FF788C)],
           const [0.0, 0.4, 0.74],
         ),
     );
@@ -891,17 +883,14 @@ class _IntroLockup extends StatelessWidget {
     final iconSize = (u * 10.5).clamp(64.0, 118.0);
     final fontSize = (u * 5.7).clamp(30.0, 66.0);
 
-    final mark = _IntroMark(
-      frame: frame,
-      size: iconSize,
-      key: iconKey,
-    );
+    final mark = _IntroMark(frame: frame, size: iconSize, key: iconKey);
 
     final words = Column(
       key: wordColumnKey,
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment:
-          portrait ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      crossAxisAlignment: portrait
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
         _IntroWordmark(
           frame: frame,
@@ -1108,9 +1097,7 @@ class _IntroLetter extends StatelessWidget {
     final alpha = state.opacity.clamp(0.0, 1.0);
     final faded = [
       for (final c in colors)
-        c.withValues(
-          alpha: (c.a * alpha).clamp(0.0, 1.0),
-        ),
+        c.withValues(alpha: (c.a * alpha).clamp(0.0, 1.0)),
     ];
     return Transform.translate(
       offset: Offset(0, state.translateYEm * fontSize),

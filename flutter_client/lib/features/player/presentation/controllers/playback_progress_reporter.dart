@@ -74,7 +74,8 @@ class PlaybackProgressReporter {
       if (_disposed || _ended) return;
       if (position < minimumPosition) return;
       final last = _lastSaved;
-      if (last != null && (last - position).abs() < const Duration(seconds: 1)) {
+      if (last != null &&
+          (last - position).abs() < const Duration(seconds: 1)) {
         return; // the position stream already persisted this target
       }
       _lastSaved = position;
@@ -95,7 +96,8 @@ class PlaybackProgressReporter {
   void onEnded() {
     if (_disposed) return;
     final duration = _duration;
-    final atEnd = duration > Duration.zero &&
+    final atEnd =
+        duration > Duration.zero &&
         _position >= duration - const Duration(seconds: 10);
     if (!atEnd) {
       flush(); // persist the real position instead of marking it watched

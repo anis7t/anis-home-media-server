@@ -13,7 +13,8 @@ class DevicePresenceScope extends ConsumerStatefulWidget {
   const DevicePresenceScope({super.key, required this.child});
 
   @override
-  ConsumerState<DevicePresenceScope> createState() => _DevicePresenceScopeState();
+  ConsumerState<DevicePresenceScope> createState() =>
+      _DevicePresenceScopeState();
 }
 
 class _DevicePresenceScopeState extends ConsumerState<DevicePresenceScope>

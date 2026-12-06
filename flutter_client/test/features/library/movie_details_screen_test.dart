@@ -339,10 +339,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        createSubject(
-          repo: repo,
-          initialMovie: inProgressMovie,
-        ),
+        createSubject(repo: repo, initialMovie: inProgressMovie),
       );
       await tester.pumpAndSettle();
 

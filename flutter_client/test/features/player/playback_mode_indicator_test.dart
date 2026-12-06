@@ -83,10 +83,10 @@ Widget _buildPlayer({
 /// Offstage is allowed because the table sits below the fold of the details
 /// panel, which is a `SingleChildScrollView` (all rows are built).
 Finder _richText(String value) => find.byWidgetPredicate(
-      (widget) => widget is RichText && widget.text.toPlainText() == value,
-      description: 'RichText "$value"',
-      skipOffstage: false,
-    );
+  (widget) => widget is RichText && widget.text.toPlainText() == value,
+  description: 'RichText "$value"',
+  skipOffstage: false,
+);
 
 /// Drives the async bootstrap (authoritative-mode probe -> open) to completion.
 ///
@@ -122,119 +122,130 @@ void main() {
     });
   });
 
-  group('Player playback-mode indicator follows the server, not the subtitle', () {
-    testWidgets('direct-play MP4: DIRECT PLAY badge and byte-range URL',
+  group(
+    'Player playback-mode indicator follows the server, not the subtitle',
+    () {
+      testWidgets('direct-play MP4: DIRECT PLAY badge and byte-range URL', (
+        tester,
+      ) async {
+        final controller = RecordingPlayerController();
+        await tester.pumpWidget(
+          _buildPlayer(
+            mediaUrl: '$_origin/media/Batman%20Knightfall.mp4',
+            subtitle: '2026 • 1h 19m',
+            dio: _mediaInfoDio(directPlay: true),
+            controller: controller,
+          ),
+        );
+        await _bootAndPlay(tester, controller);
+
+        expect(controller.openedUrl, '$_origin/media/Batman%20Knightfall.mp4');
+        expect(find.text('DIRECT PLAY'), findsOneWidget);
+        // The spec table sits below the fold of the details panel.
+        expect(_richText('Direct Stream (RFC 7233)'), findsOneWidget);
+        expect(find.text('HLS STREAM'), findsNothing);
+      });
+
+      testWidgets('HLS-advertised MKV: HLS STREAM badge and HLS playlist URL', (
+        tester,
+      ) async {
+        final controller = RecordingPlayerController();
+        await tester.pumpWidget(
+          _buildPlayer(
+            mediaUrl: '$_origin/media/The%20Odyssey%202026.mkv',
+            subtitle: '2026 • 1h 43m',
+            dio: _mediaInfoDio(directPlay: false),
+            controller: controller,
+          ),
+        );
+        await _bootAndPlay(tester, controller);
+
+        expect(
+          controller.openedUrl,
+          '$_origin/hls/The%20Odyssey%202026.mkv/master.m3u8',
+        );
+        expect(find.text('ADAPTIVE STREAM'), findsOneWidget);
+        expect(_richText('Adaptive Segmented'), findsOneWidget);
+        expect(find.text('DIRECT PLAY'), findsNothing);
+      });
+
+      testWidgets(
+        'a cold-start client is pointed at the player origin before probing',
         (tester) async {
-      final controller = RecordingPlayerController();
-      await tester.pumpWidget(
-        _buildPlayer(
-          mediaUrl: '$_origin/media/Batman%20Knightfall.mp4',
-          subtitle: '2026 • 1h 19m',
-          dio: _mediaInfoDio(directPlay: true),
-          controller: controller,
-        ),
+          // A cold start (direct-intent launch) leaves the shared client on the
+          // default 127.0.0.1 origin; the probe would then miss the real server and
+          // the mode would stay unknown forever.
+          final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8000'));
+          final requested = <String>[];
+          _mediaInfoDio(directPlay: true, record: requested, base: dio);
+          final controller = RecordingPlayerController();
+
+          await tester.pumpWidget(
+            _buildPlayer(
+              mediaUrl: '$_origin/media/Batman%20Knightfall.mp4',
+              subtitle: '2026 • 1h 43m',
+              dio: dio,
+              controller: controller,
+            ),
+          );
+          await _bootAndPlay(tester, controller);
+
+          expect(dio.options.baseUrl, _origin);
+          final probes = requested
+              .where((u) => u.contains('/api/media-info/'))
+              .toList();
+          expect(probes, hasLength(1));
+          expect(probes.single, contains('$_origin/api/media-info/'));
+          expect(probes.single, contains('client=android'));
+          expect(find.text('DIRECT PLAY'), findsOneWidget);
+        },
       );
-      await _bootAndPlay(tester, controller);
 
-      expect(controller.openedUrl, '$_origin/media/Batman%20Knightfall.mp4');
-      expect(find.text('DIRECT PLAY'), findsOneWidget);
-      // The spec table sits below the fold of the details panel.
-      expect(_richText('Direct Stream (RFC 7233)'), findsOneWidget);
-      expect(find.text('HLS STREAM'), findsNothing);
-    });
-
-    testWidgets('HLS-advertised MKV: HLS STREAM badge and HLS playlist URL',
+      testWidgets(
+        'a display subtitle containing "direct" cannot override the server',
         (tester) async {
-      final controller = RecordingPlayerController();
-      await tester.pumpWidget(
-        _buildPlayer(
-          mediaUrl: '$_origin/media/The%20Odyssey%202026.mkv',
-          subtitle: '2026 • 1h 43m',
-          dio: _mediaInfoDio(directPlay: false),
-          controller: controller,
-        ),
+          final controller = RecordingPlayerController();
+          await tester.pumpWidget(
+            _buildPlayer(
+              // The old heuristic read this string and claimed DIRECT PLAY.
+              mediaUrl: '$_origin/media/The%20Odyssey%202026.mkv',
+              subtitle: 'Direct MP4 • 1080p • AAC 5.1',
+              dio: _mediaInfoDio(directPlay: false),
+              controller: controller,
+            ),
+          );
+          await _bootAndPlay(tester, controller);
+
+          expect(find.text('ADAPTIVE STREAM'), findsOneWidget);
+          expect(find.text('DIRECT PLAY'), findsNothing);
+          expect(
+            controller.openedUrl,
+            '$_origin/hls/The%20Odyssey%202026.mkv/master.m3u8',
+          );
+        },
       );
-      await _bootAndPlay(tester, controller);
 
-      expect(
-        controller.openedUrl,
-        '$_origin/hls/The%20Odyssey%202026.mkv/master.m3u8',
-      );
-      expect(find.text('ADAPTIVE STREAM'), findsOneWidget);
-      expect(_richText('Adaptive Segmented'), findsOneWidget);
-      expect(find.text('DIRECT PLAY'), findsNothing);
-    });
+      testWidgets('no authoritative value: neutral badge, URL left untouched', (
+        tester,
+      ) async {
+        final controller = RecordingPlayerController();
+        await tester.pumpWidget(
+          _buildPlayer(
+            mediaUrl: '$_origin/media/Batman%20Knightfall.mp4',
+            subtitle: 'Direct MP4 • 1080p • AAC 5.1',
+            // 500 is not accepted by the player's media-info probe.
+            dio: _mediaInfoDio(status: 500),
+            controller: controller,
+          ),
+        );
+        await _bootAndPlay(tester, controller);
 
-    testWidgets('a cold-start client is pointed at the player origin before probing',
-        (tester) async {
-      // A cold start (direct-intent launch) leaves the shared client on the
-      // default 127.0.0.1 origin; the probe would then miss the real server and
-      // the mode would stay unknown forever.
-      final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8000'));
-      final requested = <String>[];
-      _mediaInfoDio(directPlay: true, record: requested, base: dio);
-      final controller = RecordingPlayerController();
-
-      await tester.pumpWidget(
-        _buildPlayer(
-          mediaUrl: '$_origin/media/Batman%20Knightfall.mp4',
-          subtitle: '2026 • 1h 43m',
-          dio: dio,
-          controller: controller,
-        ),
-      );
-      await _bootAndPlay(tester, controller);
-
-      expect(dio.options.baseUrl, _origin);
-      final probes =
-          requested.where((u) => u.contains('/api/media-info/')).toList();
-      expect(probes, hasLength(1));
-      expect(probes.single, contains('$_origin/api/media-info/'));
-      expect(probes.single, contains('client=android'));
-      expect(find.text('DIRECT PLAY'), findsOneWidget);
-    });
-
-    testWidgets('a display subtitle containing "direct" cannot override the server',
-        (tester) async {
-      final controller = RecordingPlayerController();
-      await tester.pumpWidget(
-        _buildPlayer(
-          // The old heuristic read this string and claimed DIRECT PLAY.
-          mediaUrl: '$_origin/media/The%20Odyssey%202026.mkv',
-          subtitle: 'Direct MP4 • 1080p • AAC 5.1',
-          dio: _mediaInfoDio(directPlay: false),
-          controller: controller,
-        ),
-      );
-      await _bootAndPlay(tester, controller);
-
-      expect(find.text('ADAPTIVE STREAM'), findsOneWidget);
-      expect(find.text('DIRECT PLAY'), findsNothing);
-      expect(
-        controller.openedUrl,
-        '$_origin/hls/The%20Odyssey%202026.mkv/master.m3u8',
-      );
-    });
-
-    testWidgets('no authoritative value: neutral badge, URL left untouched',
-        (tester) async {
-      final controller = RecordingPlayerController();
-      await tester.pumpWidget(
-        _buildPlayer(
-          mediaUrl: '$_origin/media/Batman%20Knightfall.mp4',
-          subtitle: 'Direct MP4 • 1080p • AAC 5.1',
-          // 500 is not accepted by the player's media-info probe.
-          dio: _mediaInfoDio(status: 500),
-          controller: controller,
-        ),
-      );
-      await _bootAndPlay(tester, controller);
-
-      expect(controller.openedUrl, '$_origin/media/Batman%20Knightfall.mp4');
-      expect(find.text('STREAM'), findsOneWidget);
-      expect(_richText('Unknown (server mode unavailable)'), findsOneWidget);
-      expect(find.text('DIRECT PLAY'), findsNothing);
-      expect(find.text('ADAPTIVE STREAM'), findsNothing);
-    });
-  });
+        expect(controller.openedUrl, '$_origin/media/Batman%20Knightfall.mp4');
+        expect(find.text('STREAM'), findsOneWidget);
+        expect(_richText('Unknown (server mode unavailable)'), findsOneWidget);
+        expect(find.text('DIRECT PLAY'), findsNothing);
+        expect(find.text('ADAPTIVE STREAM'), findsNothing);
+      });
+    },
+  );
 }

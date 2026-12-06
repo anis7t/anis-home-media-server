@@ -1,24 +1,33 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../domain/player_controller_interface.dart';
 
 /// Concrete adapter wrapping [Player] and [VideoController] behind [PlayerControllerInterface].
 class MediaKitPlayerAdapter implements PlayerControllerInterface {
+  static const String prefDecoderModeKey = 'player_decoder_mode';
+
   final Player player;
   VideoController? _videoController;
 
-  VideoController get videoController =>
-      _videoController ??= VideoController(
-        player,
-        configuration: VideoControllerConfiguration(
-          enableHardwareAcceleration: true,
-          hwdec: defaultTargetPlatform == TargetPlatform.android
-              ? 'mediacodec-copy'
-              : 'auto',
-        ),
-      );
+  DecoderMode _decoderMode = DecoderMode.hardwareDirect;
+
+  @override
+  DecoderMode get decoderMode => _decoderMode;
+
+  VideoController get videoController => _videoController ??= VideoController(
+    player,
+    configuration: VideoControllerConfiguration(
+      enableHardwareAcceleration: _decoderMode != DecoderMode.software,
+      hwdec: defaultTargetPlatform == TargetPlatform.android
+          ? _decoderMode.toMpvHwdec()
+          : 'auto',
+    ),
+  );
 
   final _positionController = StreamController<Duration>.broadcast();
   final _durationController = StreamController<Duration>.broadcast();
@@ -44,17 +53,84 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   Map<String, String>? _currentHeaders;
   String? _currentExternalSubtitleUrl;
 
-  MediaKitPlayerAdapter({Player? player, VideoController? videoController})
-      : player = player ?? Player() {
+  MediaKitPlayerAdapter({
+    Player? player,
+    VideoController? videoController,
+    DecoderMode? initialDecoderMode,
+  }) : player = player ?? Player() {
     _videoController = videoController;
+    if (initialDecoderMode != null) {
+      _decoderMode = initialDecoderMode;
+    }
+    _loadSavedDecoderMode();
     _initStreams();
+  }
+
+  Future<void> _loadSavedDecoderMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(prefDecoderModeKey);
+      if (saved != null) {
+        final mode = DecoderMode.values.firstWhere(
+          (m) => m.name == saved,
+          orElse: () => DecoderMode.hardwareDirect,
+        );
+        _decoderMode = mode;
+        final nativePlatform = player.platform;
+        if (nativePlatform != null) {
+          await (nativePlatform as dynamic).setProperty(
+            'hwdec',
+            mode.toMpvHwdec(),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint(
+        '[MediaKitPlayerAdapter] Failed to load saved decoder mode: $e',
+      );
+    }
+  }
+
+  @override
+  Future<void> setDecoderMode(DecoderMode mode) async {
+    if (_decoderMode == mode) return;
+    _decoderMode = mode;
+    final hwdec = mode.toMpvHwdec();
+    debugPrint(
+      '[MediaKitPlayerAdapter] Switching decoder mode to $mode (hwdec: $hwdec)',
+    );
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(prefDecoderModeKey, mode.name);
+    } catch (e) {
+      debugPrint('[MediaKitPlayerAdapter] Failed to persist decoder mode: $e');
+    }
+
+    try {
+      final nativePlatform = player.platform;
+      if (nativePlatform != null) {
+        await (nativePlatform as dynamic).setProperty('hwdec', hwdec);
+        // If actively playing or loaded, seek to current position to reinitialize decoder buffers cleanly
+        if (player.state.playing || player.state.position > Duration.zero) {
+          await player.seek(player.state.position);
+        }
+      }
+    } catch (e) {
+      debugPrint(
+        '[MediaKitPlayerAdapter] Failed to set native hwdec property: $e',
+      );
+    }
   }
 
   /// Automatically fall back to software decoding (libavcodec) if hardware decoding locks or fails.
   Future<void> fallbackToSoftwareDecoder() async {
-    if (_hwdecFailed) return;
+    if (_hwdecFailed || _decoderMode == DecoderMode.software) return;
     _hwdecFailed = true;
-    debugPrint('[MediaKitPlayerAdapter] Falling back to software decoding (hwdec: no)');
+    _decoderMode = DecoderMode.software;
+    debugPrint(
+      '[MediaKitPlayerAdapter] Falling back to software decoding (hwdec: no)',
+    );
     try {
       final nativePlatform = player.platform;
       if (nativePlatform != null) {
@@ -70,70 +146,78 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   }
 
   void _initStreams() {
-    _subscriptions.add(player.stream.playing.listen((isPlaying) {
-      if (player.state.buffering) {
-        // preserve buffering state
-      } else if (isPlaying) {
-        _updateState(PlayerPlaybackState.playing);
-      } else {
-        _updateState(PlayerPlaybackState.paused);
-      }
-    }));
+    _subscriptions.add(
+      player.stream.playing.listen((isPlaying) {
+        if (player.state.buffering) {
+          // preserve buffering state
+        } else if (isPlaying) {
+          _updateState(PlayerPlaybackState.playing);
+        } else {
+          _updateState(PlayerPlaybackState.paused);
+        }
+      }),
+    );
 
-    _subscriptions.add(player.stream.buffering.listen((isBuffering) {
-      if (isBuffering) {
-        // buffering does not necessarily change playback state to idle
-      } else if (player.state.playing) {
-        _updateState(PlayerPlaybackState.playing);
-      } else {
-        _updateState(PlayerPlaybackState.paused);
-      }
-    }));
+    _subscriptions.add(
+      player.stream.buffering.listen((isBuffering) {
+        if (isBuffering) {
+          // buffering does not necessarily change playback state to idle
+        } else if (player.state.playing) {
+          _updateState(PlayerPlaybackState.playing);
+        } else {
+          _updateState(PlayerPlaybackState.paused);
+        }
+      }),
+    );
 
-    _subscriptions.add(player.stream.completed.listen((isCompleted) {
-      if (isCompleted) {
-        _updateState(PlayerPlaybackState.completed);
-      }
-    }));
+    _subscriptions.add(
+      player.stream.completed.listen((isCompleted) {
+        if (isCompleted) {
+          _updateState(PlayerPlaybackState.completed);
+        }
+      }),
+    );
 
-    _subscriptions.add(player.stream.error.listen((errorMsg) {
-      debugPrint('[MediaKitPlayerAdapter] Engine Error: $errorMsg');
-      if (!_hwdecFailed && defaultTargetPlatform == TargetPlatform.android) {
-        final lower = errorMsg.toLowerCase();
-        if (lower.contains('video') ||
-            lower.contains('codec') ||
-            lower.contains('mediacodec') ||
-            lower.contains('vd') ||
-            lower.contains('decoder') ||
-            lower.contains('hwdec') ||
-            lower.contains('surface') ||
-            lower.contains('hardware') ||
-            lower.contains('omx') ||
-            lower.contains('c2.')) {
-          fallbackToSoftwareDecoder();
+    _subscriptions.add(
+      player.stream.error.listen((errorMsg) {
+        debugPrint('[MediaKitPlayerAdapter] Engine Log/Warning: $errorMsg');
+        // If the player is actively playing or advancing position, mpv stream.error
+        // frequently emits non-fatal warnings (demuxer sync, PTS gaps, audio packet drops).
+        // Suppress state transition to error so active playback is not interrupted!
+        if (player.state.playing || player.state.position > Duration.zero) {
+          debugPrint(
+            '[MediaKitPlayerAdapter] Suppressing non-fatal engine message during active playback: $errorMsg',
+          );
           return;
         }
-      }
-      _updateState(PlayerPlaybackState.error);
-    }));
+        _updateState(PlayerPlaybackState.error);
+      }),
+    );
 
     _subscriptions.add(player.stream.width.listen((_) => _updateDimensions()));
     _subscriptions.add(player.stream.height.listen((_) => _updateDimensions()));
 
-    _subscriptions.add(player.stream.position.listen((p) {
-      _positionController.add(p + _baseTimelineOffset);
-    }));
+    _subscriptions.add(
+      player.stream.position.listen((p) {
+        _positionController.add(p + _baseTimelineOffset);
+      }),
+    );
 
-    _subscriptions.add(player.stream.duration.listen((d) {
-      if (d > Duration.zero) {
-        if (_totalKnownDuration == null || _baseTimelineOffset == Duration.zero) {
-          _totalKnownDuration = d + _baseTimelineOffset;
+    _subscriptions.add(
+      player.stream.duration.listen((d) {
+        if (d > Duration.zero) {
+          if (_totalKnownDuration == null ||
+              _baseTimelineOffset == Duration.zero) {
+            _totalKnownDuration = d + _baseTimelineOffset;
+          }
+          _durationController.add(
+            _totalKnownDuration ?? (d + _baseTimelineOffset),
+          );
+        } else {
+          _durationController.add(d);
         }
-        _durationController.add(_totalKnownDuration ?? (d + _baseTimelineOffset));
-      } else {
-        _durationController.add(d);
-      }
-    }));
+      }),
+    );
 
     _subscriptions.add(player.stream.tracks.listen((_) => _updateTracks()));
     _subscriptions.add(player.stream.track.listen((_) => _updateTracks()));
@@ -164,12 +248,14 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
 
     for (final s in nativeSubs) {
       if (s.id == 'no' || s.id == 'auto') continue;
-      subTracks.add(PlayerSubtitleTrack(
-        id: s.id,
-        title: s.title ?? s.language ?? 'Track ${s.id}',
-        language: s.language,
-        isExternal: s.uri,
-      ));
+      subTracks.add(
+        PlayerSubtitleTrack(
+          id: s.id,
+          title: s.title ?? s.language ?? 'Track ${s.id}',
+          language: s.language,
+          isExternal: s.uri,
+        ),
+      );
     }
 
     final currentSub = PlayerSubtitleTrack(
@@ -189,12 +275,14 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
 
     for (final a in nativeAudios) {
       if (a.id == 'no' || a.id == 'auto') continue;
-      audioTracks.add(PlayerAudioTrack(
-        id: a.id,
-        title: a.title ?? a.language ?? 'Audio ${a.id}',
-        language: a.language,
-        channels: a.channels,
-      ));
+      audioTracks.add(
+        PlayerAudioTrack(
+          id: a.id,
+          title: a.title ?? a.language ?? 'Audio ${a.id}',
+          language: a.language,
+          channels: a.channels,
+        ),
+      );
     }
 
     final currentAudio = PlayerAudioTrack(
@@ -235,7 +323,8 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   Duration get position => player.state.position + _baseTimelineOffset;
 
   @override
-  Duration get duration => _totalKnownDuration ??
+  Duration get duration =>
+      _totalKnownDuration ??
       (player.state.duration > Duration.zero
           ? player.state.duration + _baseTimelineOffset
           : player.state.duration);
@@ -274,27 +363,30 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     _firstFrameRendered = false;
 
     try {
-      if (player.state.playing || player.state.position > Duration.zero || player.state.playlist.medias.isNotEmpty) {
+      if (player.state.playing ||
+          player.state.position > Duration.zero ||
+          player.state.playlist.medias.isNotEmpty) {
         await player.stop();
       }
     } catch (e) {
       debugPrint('[MediaKitPlayerAdapter] Clean stop before open error: $e');
     }
 
-
     _currentUrl = url;
     _currentHeaders = headers;
     _currentExternalSubtitleUrl = externalSubtitleUrl;
 
     final isHls = url.contains('.m3u8');
-    final hasStartPosition = startPosition != null && startPosition > Duration.zero;
+    final hasStartPosition =
+        startPosition != null && startPosition > Duration.zero;
 
     String effectiveUrl = url;
     if (isHls && hasStartPosition) {
       _baseTimelineOffset = startPosition;
       final uri = Uri.parse(url);
       final queryParams = Map<String, String>.from(uri.queryParameters);
-      queryParams['start'] = (startPosition.inMilliseconds / 1000.0).toStringAsFixed(3);
+      queryParams['start'] = (startPosition.inMilliseconds / 1000.0)
+          .toStringAsFixed(3);
       effectiveUrl = uri.replace(queryParameters: queryParams).toString();
       _positionController.add(startPosition);
       if (_totalKnownDuration != null) {
@@ -313,14 +405,18 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       final nativePlatform = player.platform;
       if (nativePlatform != null) {
         if (!isHls && hasStartPosition) {
-          final sec = (startPosition.inMilliseconds / 1000.0).toStringAsFixed(3);
+          final sec = (startPosition.inMilliseconds / 1000.0).toStringAsFixed(
+            3,
+          );
           await (nativePlatform as dynamic).setProperty('start', sec);
         } else {
           await (nativePlatform as dynamic).setProperty('start', 'none');
         }
       }
     } catch (e) {
-      debugPrint('[MediaKitPlayerAdapter] Failed to set native start property: $e');
+      debugPrint(
+        '[MediaKitPlayerAdapter] Failed to set native start property: $e',
+      );
     }
 
     final media = Media(
@@ -335,16 +431,22 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     // Once duration is resolved and stream is parsed, verify position is aligned for non-HLS streams
     if (!isHls && hasStartPosition) {
       unawaited(
-        player.stream.duration.firstWhere((d) => d > Duration.zero).then((_) async {
-          // If after load the position is far from startPosition (e.g. at 0), issue corrective seek
-          if ((player.state.position - startPosition).abs() > const Duration(seconds: 3)) {
-            try {
-              await player.seek(startPosition);
-            } catch (e) {
-              debugPrint('[MediaKitPlayerAdapter] Corrective post-load seek error: $e');
-            }
-          }
-        }).catchError((_) {}),
+        player.stream.duration
+            .firstWhere((d) => d > Duration.zero)
+            .then((_) async {
+              // If after load the position is far from startPosition (e.g. at 0), issue corrective seek
+              if ((player.state.position - startPosition).abs() >
+                  const Duration(seconds: 3)) {
+                try {
+                  await player.seek(startPosition);
+                } catch (e) {
+                  debugPrint(
+                    '[MediaKitPlayerAdapter] Corrective post-load seek error: $e',
+                  );
+                }
+              }
+            })
+            .catchError((_) {}),
       );
     }
 
@@ -354,7 +456,9 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
           SubtitleTrack.uri(externalSubtitleUrl, title: 'External Subtitle'),
         );
       } catch (e) {
-        debugPrint('[MediaKitPlayerAdapter] Failed to set external subtitle: $e');
+        debugPrint(
+          '[MediaKitPlayerAdapter] Failed to set external subtitle: $e',
+        );
       }
     }
 
@@ -362,7 +466,9 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       // If hardware decoder drops frames or fails to paint within 8s (and not actively buffering), fallback to CPU
       _firstFrameTimeout = Timer(const Duration(seconds: 8), () {
         if (!_firstFrameRendered && !player.state.buffering) {
-          debugPrint('[MediaKitPlayerAdapter] First frame not rendered after 8s; falling back to software decoding');
+          debugPrint(
+            '[MediaKitPlayerAdapter] First frame not rendered after 8s; falling back to software decoding',
+          );
           fallbackToSoftwareDecoder();
         }
       });
@@ -370,21 +476,26 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       // 1. Initial cold-start listener on controller texture
       if (!_hasCompletedFirstFrameEver) {
         try {
-          videoController.waitUntilFirstFrameRendered.then((_) {
-            _hasCompletedFirstFrameEver = true;
-            _firstFrameRendered = true;
-            _firstFrameTimeout?.cancel();
-            _frameWatchdogSub?.cancel();
-          }).catchError((_) {});
+          videoController.waitUntilFirstFrameRendered
+              .then((_) {
+                _hasCompletedFirstFrameEver = true;
+                _firstFrameRendered = true;
+                _firstFrameTimeout?.cancel();
+                _frameWatchdogSub?.cancel();
+              })
+              .catchError((_) {});
         } catch (_) {}
       }
 
       // 2. Watch position progression to confirm active rendering across quality changes.
       // Must not disarm immediately on stale pos > Duration.zero from the previous stream.
       // For sliced HLS streams, player.stream.position counts from 0s relative to the slice.
-      final baselinePos = (!isHls && hasStartPosition) ? startPosition : Duration.zero;
+      final baselinePos = (!isHls && hasStartPosition)
+          ? startPosition
+          : Duration.zero;
       _frameWatchdogSub = player.stream.position.listen((pos) {
-        if ((pos - baselinePos).abs() > const Duration(milliseconds: 200) && pos > Duration.zero) {
+        if ((pos - baselinePos).abs() > const Duration(milliseconds: 200) &&
+            pos > Duration.zero) {
           _firstFrameRendered = true;
           _firstFrameTimeout?.cancel();
           _frameWatchdogSub?.cancel();
@@ -396,6 +507,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       await player.play();
     }
   }
+
   @override
   Future<void> play() => player.play();
 
@@ -434,7 +546,9 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     } else if (track.id == 'auto') {
       await player.setSubtitleTrack(SubtitleTrack.auto());
     } else if (track.isExternal) {
-      await player.setSubtitleTrack(SubtitleTrack.uri(track.id, title: track.title));
+      await player.setSubtitleTrack(
+        SubtitleTrack.uri(track.id, title: track.title),
+      );
     } else {
       final nativeSub = player.state.tracks.subtitle.firstWhere(
         (s) => s.id == track.id,
@@ -448,8 +562,6 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       _tracksController.add(_trackInfo);
     }
   }
-
-
 
   @override
   Future<void> setAudioTrack(PlayerAudioTrack track) async {

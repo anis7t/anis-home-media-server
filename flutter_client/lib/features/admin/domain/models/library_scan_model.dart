@@ -30,8 +30,7 @@ class LibraryScanStatus {
       status: (json['status'] as String?) ?? 'idle',
       busy: (json['busy'] as bool?) ?? false,
       filesDiscovered: (json['files_discovered'] as num?)?.toInt() ?? 0,
-      unindexedDiscovered:
-          (json['unindexed_discovered'] as num?)?.toInt() ?? 0,
+      unindexedDiscovered: (json['unindexed_discovered'] as num?)?.toInt() ?? 0,
       moviesIndexed: (json['movies_indexed'] as num?)?.toInt() ?? 0,
       orphansPruned: (json['orphans_pruned'] as num?)?.toInt() ?? 0,
       subtitlesAcquired: (json['subtitles_acquired'] as num?)?.toInt() ?? 0,

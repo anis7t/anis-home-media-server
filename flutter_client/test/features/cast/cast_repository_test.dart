@@ -10,9 +10,26 @@ import 'package:media_server_client/features/cast/data/repositories/cast_reposit
 class MockSecureStorage extends FlutterSecureStorage {
   final Map<String, String> data = {};
   @override
-  Future<String?> read({required String key, AppleOptions? iOptions, AndroidOptions? aOptions, LinuxOptions? lOptions, WebOptions? webOptions, WindowsOptions? wOptions, AppleOptions? mOptions}) async => data[key];
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    AppleOptions? mOptions,
+  }) async => data[key];
   @override
-  Future<void> write({required String key, required String? value, AppleOptions? iOptions, AndroidOptions? aOptions, LinuxOptions? lOptions, WebOptions? webOptions, WindowsOptions? wOptions, AppleOptions? mOptions}) async {
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    AppleOptions? mOptions,
+  }) async {
     if (value != null) data[key] = value;
   }
 }
@@ -43,41 +60,63 @@ void main() {
         },
       ),
     );
-    return ApiClient(baseUrl: 'http://127.0.0.1:8000', authInterceptor: authInterceptor, customDio: customDio);
+    return ApiClient(
+      baseUrl: 'http://127.0.0.1:8000',
+      authInterceptor: authInterceptor,
+      customDio: customDio,
+    );
   }
 
   group('CastRepository', () {
-    test('discover parses devices, the scanning flag and per-protocol errors', () async {
-      final apiClient = createMockApiClient((options) async {
-        expect(options.path, '/api/cast/devices');
-        expect(options.queryParameters, {'refresh': '1'});
-        return Response(requestOptions: options, statusCode: 200, data: {
-          'ok': true,
-          'scanning': true,
-          'devices': [
-            {'id': 'dlna:uuid:tv', 'name': 'TV', 'kind': 'dlna', 'model': 'UA43DU7000', 'host': '192.168.1.8'},
-            {'id': 'cast:abc', 'name': 'Living room', 'kind': 'cast'},
-            {'name': 'no id, dropped'},
-          ],
-          'errors': {'cast': 'no mDNS responder'},
+    test(
+      'discover parses devices, the scanning flag and per-protocol errors',
+      () async {
+        final apiClient = createMockApiClient((options) async {
+          expect(options.path, '/api/cast/devices');
+          expect(options.queryParameters, {'refresh': '1'});
+          return Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {
+              'ok': true,
+              'scanning': true,
+              'devices': [
+                {
+                  'id': 'dlna:uuid:tv',
+                  'name': 'TV',
+                  'kind': 'dlna',
+                  'model': 'UA43DU7000',
+                  'host': '192.168.1.8',
+                },
+                {'id': 'cast:abc', 'name': 'Living room', 'kind': 'cast'},
+                {'name': 'no id, dropped'},
+              ],
+              'errors': {'cast': 'no mDNS responder'},
+            },
+          );
         });
-      });
 
-      final discovery = await CastRepository(apiClient).discover(refresh: true);
+        final discovery = await CastRepository(apiClient)
+            .discover(refresh: true);
 
-      expect(discovery.devices.length, 2);
-      expect(discovery.devices.first.name, 'TV');
-      expect(discovery.devices.first.protocolLabel, 'DLNA');
-      expect(discovery.devices.last.isChromecast, isTrue);
-      expect(discovery.scanning, isTrue);
-      expect(discovery.errors['cast'], 'no mDNS responder');
-    });
+        expect(discovery.devices.length, 2);
+        expect(discovery.devices.first.name, 'TV');
+        expect(discovery.devices.first.protocolLabel, 'DLNA');
+        expect(discovery.devices.last.isChromecast, isTrue);
+        expect(discovery.scanning, isTrue);
+        expect(discovery.errors['cast'], 'no mDNS responder');
+      },
+    );
 
     test('play posts the device, file and resume point in seconds', () async {
       RequestOptions? seen;
       final apiClient = createMockApiClient((options) async {
         seen = options;
-        return Response(requestOptions: options, statusCode: 200, data: {'ok': true});
+        return Response(
+          requestOptions: options,
+          statusCode: 200,
+          data: {'ok': true},
+        );
       });
 
       await CastRepository(apiClient).play(
@@ -87,23 +126,39 @@ void main() {
       );
 
       expect(seen!.path, '/api/cast/play');
-      expect(seen!.data, {'device_id': 'dlna:uuid:tv', 'filename': 'Batman Knightfall.mp4', 'position': 90.5});
+      expect(seen!.data, {
+        'device_id': 'dlna:uuid:tv',
+        'filename': 'Batman Knightfall.mp4',
+        'position': 90.5,
+      });
     });
 
     test("play surfaces the server's own error text", () async {
       final apiClient = createMockApiClient((options) async {
         throw DioException(
           requestOptions: options,
-          response: Response(requestOptions: options, statusCode: 400, data: {
-            'ok': false,
-            'error': 'Chromecast cannot play .mkv directly - no HLS version is cached yet.',
-          }),
+          response: Response(
+            requestOptions: options,
+            statusCode: 400,
+            data: {
+              'ok': false,
+              'error': 'Chromecast cannot play .mkv directly - no HLS version is cached yet.',
+            },
+          ),
         );
       });
 
       expect(
-        () => CastRepository(apiClient).play(deviceId: 'cast:abc', filename: 'movie.mkv'),
-        throwsA(isA<ServerException>().having((e) => e.message, 'message', contains('no HLS version'))),
+        () =>
+            CastRepository(apiClient)
+                .play(deviceId: 'cast:abc', filename: 'movie.mkv'),
+        throwsA(
+          isA<ServerException>().having(
+            (e) => e.message,
+            'message',
+            contains('no HLS version'),
+          ),
+        ),
       );
     });
 
@@ -111,38 +166,58 @@ void main() {
       RequestOptions? seen;
       final apiClient = createMockApiClient((options) async {
         seen = options;
-        return Response(requestOptions: options, statusCode: 200, data: {'ok': true});
+        return Response(
+          requestOptions: options,
+          statusCode: 200,
+          data: {'ok': true},
+        );
       });
 
-      await CastRepository(apiClient).control(deviceId: 'dlna:uuid:tv', action: 'seek', value: 42);
+      await CastRepository(apiClient)
+          .control(deviceId: 'dlna:uuid:tv', action: 'seek', value: 42);
       expect(seen!.path, '/api/cast/control');
-      expect(seen!.data, {'device_id': 'dlna:uuid:tv', 'action': 'seek', 'value': 42});
-    });
-
-    test('status returns the parsed transport state, and null when unavailable', () async {
-      var call = 0;
-      final apiClient = createMockApiClient((options) async {
-        call++;
-        if (call == 1) {
-          return Response(requestOptions: options, statusCode: 200, data: {
-            'ok': true,
-            'state': 'playing',
-            'position': 12.5,
-            'duration': 4717.0,
-            'filename': 'Batman.mp4',
-          });
-        }
-        return Response(requestOptions: options, statusCode: 200, data: {'ok': false, 'error': 'unreachable'});
+      expect(seen!.data, {
+        'device_id': 'dlna:uuid:tv',
+        'action': 'seek',
+        'value': 42,
       });
-
-      final repo = CastRepository(apiClient);
-      final status = await repo.status('dlna:uuid:tv');
-      expect(status!.state, 'playing');
-      expect(status.isPlaying, isTrue);
-      expect(status.position, const Duration(milliseconds: 12500));
-      expect(status.filename, 'Batman.mp4');
-
-      expect(await repo.status('dlna:uuid:tv'), isNull);
     });
+
+    test(
+      'status returns the parsed transport state, and null when unavailable',
+      () async {
+        var call = 0;
+        final apiClient = createMockApiClient((options) async {
+          call++;
+          if (call == 1) {
+            return Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'ok': true,
+                'state': 'playing',
+                'position': 12.5,
+                'duration': 4717.0,
+                'filename': 'Batman.mp4',
+              },
+            );
+          }
+          return Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {'ok': false, 'error': 'unreachable'},
+          );
+        });
+
+        final repo = CastRepository(apiClient);
+        final status = await repo.status('dlna:uuid:tv');
+        expect(status!.state, 'playing');
+        expect(status.isPlaying, isTrue);
+        expect(status.position, const Duration(milliseconds: 12500));
+        expect(status.filename, 'Batman.mp4');
+
+        expect(await repo.status('dlna:uuid:tv'), isNull);
+      },
+    );
   });
 }

@@ -20,7 +20,7 @@ import '../domain/intro_score.dart';
 /// mean the same thing: the sequence plays, silently.
 class AudioplayersIntroScore implements IntroScore {
   AudioplayersIntroScore({AudioPlayer? player})
-      : _player = player ?? AudioPlayer();
+    : _player = player ?? AudioPlayer();
 
   /// The asset's path, relative to the pubspec's `assets` root.
   static const String assetPath = 'audio/intro-theme.m4a';

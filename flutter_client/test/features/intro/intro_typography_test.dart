@@ -91,8 +91,7 @@ void main() {
             // ambient one.
             span.style?.decoration ?? TextDecoration.none,
             TextDecoration.none,
-            reason:
-                'this span kept the ambient decoration: "${span.text}"',
+            reason: 'this span kept the ambient decoration: "${span.text}"',
           );
         }
       });

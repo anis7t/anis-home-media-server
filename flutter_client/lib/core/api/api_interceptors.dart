@@ -1,35 +1,76 @@
 import 'dart:io' show Platform;
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+
 import '../../features/auth/data/auth_secure_storage.dart';
+import '../device/domain/device_capabilities.dart';
 import '../errors/app_exception.dart';
 import '../storage/device_identity_service.dart';
 
+String? _extractAndroidVersion({
+  required String androidVersion,
+  required String operatingSystemVersion,
+}) {
+  final cleanNative = androidVersion.trim();
+  if (cleanNative.isNotEmpty) {
+    final m = RegExp(r'^([0-9]+(?:\.[0-9]+)*)').firstMatch(cleanNative);
+    if (m != null) return m.group(1);
+  }
+  // Fall back to Dart's Platform.operatingSystemVersion while avoiding Android
+  // build tags such as "UKR1.240726.001" where digits follow a build prefix.
+  final androidPrefix = RegExp(r'Android\s+([0-9]+(?:\.[0-9]+)*)')
+      .firstMatch(operatingSystemVersion);
+  if (androidPrefix != null) return androidPrefix.group(1);
+
+  final barePrefix = RegExp(r'^([0-9]+(?:\.[0-9]+)*)\b')
+      .firstMatch(operatingSystemVersion.trim());
+  return barePrefix?.group(1);
+}
+
 /// Builds the client's User-Agent string.
 ///
-/// The server classifies devices from this string (`parse_user_agent`): it reads
-/// the version out of `Android <ver>` and only reports a phone when it also sees
-/// a `Mobile` token - without it the Android client shows up in the Connected
-/// Devices dashboard as "Android Tablet". Keep both tokens when adding
-/// platforms.
+/// The server classifies devices from this string (`parse_user_agent`):
+/// `Android <ver>` gives the OS, `AndroidTV` marks Smart TVs, and `Mobile` marks
+/// phones (without either token the Connected Devices dashboard falls back to
+/// "Android Tablet").
 @visibleForTesting
 String buildClientUserAgent({
   required bool isWeb,
   required String platformName,
   required String operatingSystemVersion,
+  bool isTv = false,
+  String androidVersion = '',
 }) {
   if (!isWeb && platformName == 'Android') {
-    // `Platform.operatingSystemVersion` on Android is not guaranteed to carry an
-    // "Android <ver>" prefix (API 36 reports "16, API level 36"), so take the
-    // first version-looking number anywhere in the string.
-    final match =
-        RegExp(r'([0-9]+(?:\.[0-9]+)*)').firstMatch(operatingSystemVersion);
-    final version = match?.group(1);
+    final version = _extractAndroidVersion(
+      androidVersion: androidVersion,
+      operatingSystemVersion: operatingSystemVersion,
+    );
+    final formFactor = isTv ? 'AndroidTV' : 'Mobile';
     return version == null
-        ? 'MediaServer-Flutter/1.0 (Android; Mobile; Dart)'
-        : 'MediaServer-Flutter/1.0 (Android $version; Mobile; Dart)';
+        ? 'MediaServer-Flutter/1.0 (Android; $formFactor; Dart)'
+        : 'MediaServer-Flutter/1.0 (Android $version; $formFactor; Dart)';
   }
   return 'MediaServer-Flutter/1.0 ($platformName; Dart)';
+}
+
+/// Builds Chromium-compatible Client Hint headers for Android requests so the
+/// server resolves real hardware make/model and Android version on first contact.
+@visibleForTesting
+Map<String, String> buildAndroidClientHintHeaders(
+  DeviceCapabilities? capabilities,
+) {
+  final isTv = capabilities?.isTv ?? false;
+  final model = capabilities?.model.trim() ?? '';
+  final androidVersion = capabilities?.androidVersion.trim() ?? '';
+  return <String, String>{
+    'Sec-CH-UA-Platform': '"Android"',
+    'Sec-CH-UA-Mobile': isTv ? '?0' : '?1',
+    if (model.isNotEmpty) 'Sec-CH-UA-Model': '"$model"',
+    if (androidVersion.isNotEmpty)
+      'Sec-CH-UA-Platform-Version': '"$androidVersion"',
+  };
 }
 
 /// Interceptor that attaches the persistent device ID, client metadata,
@@ -38,11 +79,13 @@ class DeviceAuthInterceptor extends Interceptor {
   final DeviceIdentityService _deviceIdentityService;
   final AuthSecureStorage? secureStorage;
   final VoidCallback? onUnauthorized;
+  final DeviceCapabilities Function()? capabilitiesReader;
 
   DeviceAuthInterceptor(
     this._deviceIdentityService, {
     this.secureStorage,
     this.onUnauthorized,
+    this.capabilitiesReader,
   });
 
   @override
@@ -57,22 +100,31 @@ class DeviceAuthInterceptor extends Interceptor {
       final platformStr = kIsWeb
           ? 'Web'
           : Platform.isWindows
-              ? 'Windows'
-              : Platform.isAndroid
-                  ? 'Android'
-                  : Platform.isIOS
-                      ? 'iOS'
-                      : Platform.isMacOS
-                          ? 'macOS'
-                          : Platform.isLinux
-                              ? 'Linux'
-                              : 'Unknown';
+          ? 'Windows'
+          : Platform.isAndroid
+          ? 'Android'
+          : Platform.isIOS
+          ? 'iOS'
+          : Platform.isMacOS
+          ? 'macOS'
+          : Platform.isLinux
+          ? 'Linux'
+          : 'Unknown';
+
+      final capabilities = capabilitiesReader?.call();
+      final isTv = capabilities?.isTv ?? false;
+      final androidVersion = capabilities?.androidVersion ?? '';
 
       options.headers['User-Agent'] = buildClientUserAgent(
         isWeb: kIsWeb,
         platformName: platformStr,
         operatingSystemVersion: kIsWeb ? '' : Platform.operatingSystemVersion,
+        isTv: isTv,
+        androidVersion: androidVersion,
       );
+      if (!kIsWeb && platformStr == 'Android') {
+        options.headers.addAll(buildAndroidClientHintHeaders(capabilities));
+      }
       options.headers['Accept'] = 'application/json';
 
       // Attach active session token cookie and admin PIN if present
@@ -83,12 +135,14 @@ class DeviceAuthInterceptor extends Interceptor {
           final sessionCookie = 'session_token=$token';
           options.headers['Cookie'] =
               existingCookie != null && existingCookie.isNotEmpty
-                  ? '$existingCookie; $sessionCookie'
-                  : sessionCookie;
+              ? '$existingCookie; $sessionCookie'
+              : sessionCookie;
         }
       }
     } catch (e) {
-      debugPrint('[DeviceAuthInterceptor] Failed to attach device identity or auth: $e');
+      debugPrint(
+        '[DeviceAuthInterceptor] Failed to attach device identity or auth: $e',
+      );
     }
 
     handler.next(options);

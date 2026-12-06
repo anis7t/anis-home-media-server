@@ -19,8 +19,7 @@ class MockSecureStorage extends FlutterSecureStorage {
     WebOptions? webOptions,
     WindowsOptions? wOptions,
     AppleOptions? mOptions,
-  }) async =>
-      memory[key];
+  }) async => memory[key];
 
   @override
   Future<void> write({

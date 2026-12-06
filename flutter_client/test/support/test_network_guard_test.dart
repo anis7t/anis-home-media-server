@@ -17,9 +17,12 @@ void main() {
   });
 
   group('production origin policy', () {
-    test('the app default really is the production host (guards the premise)', () {
-      expect(SettingsService.defaultServerUrl, 'https://media.anisparvez.in');
-    });
+    test(
+      'the app default really is the production host (guards the premise)',
+      () {
+        expect(SettingsService.defaultServerUrl, 'https://media.anisparvez.in');
+      },
+    );
 
     test('the sentinel is non-loopback so it short-circuits the fallback', () {
       // PlayerMediaResolver.resolveServerOrigin skips loopback media hosts and then
@@ -34,20 +37,25 @@ void main() {
       const uri = 'https://media.anisparvez.in/api/media-info/Batman.mp4';
       expect(
         () => guard.proxyFor(Uri.parse(uri)),
-        throwsA(isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          contains('TEST NETWORK GUARD'),
-        )),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('TEST NETWORK GUARD'),
+          ),
+        ),
       );
     });
 
-    test('records what it blocked, so a test can assert on its own traffic', () {
-      const uri = 'https://media.anisparvez.in/api/movies';
-      expect(() => guard.proxyFor(Uri.parse(uri)), throwsStateError);
-      expect(blockedRequests, hasLength(1));
-      expect(blockedRequests.single.host, 'media.anisparvez.in');
-    });
+    test(
+      'records what it blocked, so a test can assert on its own traffic',
+      () {
+        const uri = 'https://media.anisparvez.in/api/movies';
+        expect(() => guard.proxyFor(Uri.parse(uri)), throwsStateError);
+        expect(blockedRequests, hasLength(1));
+        expect(blockedRequests.single.host, 'media.anisparvez.in');
+      },
+    );
 
     test('blocks the live loopback service too', () {
       // 127.0.0.1:8000 IS the running Waitress service on this host.
@@ -105,13 +113,16 @@ void main() {
       expect(guardAllowedHosts(liveTestsEnabled: false), testAllowedHosts);
     });
 
-    test('an extra allowed host is unioned in, never replacing the sentinel', () {
-      final hosts = guardAllowedHosts(
-        liveTestsEnabled: false,
-        allowedHosts: const {'example.test'},
-      );
-      expect(hosts, containsAll(testAllowedHosts));
-      expect(hosts, contains('example.test'));
-    });
+    test(
+      'an extra allowed host is unioned in, never replacing the sentinel',
+      () {
+        final hosts = guardAllowedHosts(
+          liveTestsEnabled: false,
+          allowedHosts: const {'example.test'},
+        );
+        expect(hosts, containsAll(testAllowedHosts));
+        expect(hosts, contains('example.test'));
+      },
+    );
   });
 }

@@ -78,20 +78,26 @@ void main() {
         tmdbId: 456,
         poster: 'tmdb:456',
       );
-      expect(tmdbMovie.posterUrl(baseUrl), 'http://192.168.1.16:8000/tmdb-poster/456');
-      expect(tmdbMovie.backdropUrl(baseUrl), 'http://192.168.1.16:8000/tmdb-backdrop/456');
+      expect(
+        tmdbMovie.posterUrl(baseUrl),
+        'http://192.168.1.16:8000/tmdb-poster/456',
+      );
+      expect(
+        tmdbMovie.backdropUrl(baseUrl),
+        'http://192.168.1.16:8000/tmdb-backdrop/456',
+      );
 
       const localMovie = MovieItem(
         filename: 'm2.mp4',
         title: 'M2',
         poster: 'local:Subfolder/Poster.jpg',
       );
-      expect(localMovie.posterUrl(baseUrl), 'http://192.168.1.16:8000/poster/Subfolder%2FPoster.jpg');
-
-      const noPosterMovie = MovieItem(
-        filename: 'm3.mp4',
-        title: 'M3',
+      expect(
+        localMovie.posterUrl(baseUrl),
+        'http://192.168.1.16:8000/poster/Subfolder%2FPoster.jpg',
       );
+
+      const noPosterMovie = MovieItem(filename: 'm3.mp4', title: 'M3');
       expect(noPosterMovie.posterUrl(baseUrl), isNull);
       expect(noPosterMovie.backdropUrl(baseUrl), isNull);
     });
@@ -142,8 +148,16 @@ void main() {
         'imdb_id': 'tt0120338',
         'certification': 'PG-13',
         'cast': [
-          {'name': 'Leonardo DiCaprio', 'character': 'Jack Dawson', 'profile_path': '/leo.jpg'},
-          {'name': 'Kate Winslet', 'character': 'Rose DeWitt', 'profile_path': null},
+          {
+            'name': 'Leonardo DiCaprio',
+            'character': 'Jack Dawson',
+            'profile_path': '/leo.jpg',
+          },
+          {
+            'name': 'Kate Winslet',
+            'character': 'Rose DeWitt',
+            'profile_path': null,
+          },
         ],
         'directors': ['James Cameron'],
         'writers': ['James Cameron'],
@@ -158,7 +172,10 @@ void main() {
       expect(ext.certification, 'PG-13');
       expect(ext.cast.length, 2);
       expect(ext.cast.first.name, 'Leonardo DiCaprio');
-      expect(ext.cast.first.profileUrl, 'https://image.tmdb.org/t/p/w185/leo.jpg');
+      expect(
+        ext.cast.first.profileUrl,
+        'https://image.tmdb.org/t/p/w185/leo.jpg',
+      );
       expect(ext.cast[1].profileUrl, isNull);
       expect(ext.directors, ['James Cameron']);
       expect(ext.trailerKey, 'kFz9Z7q3');
@@ -174,14 +191,8 @@ void main() {
           'year': 2026,
           'tmdb_id': 555,
         },
-        'specs': {
-          'resolution': '4K 2160p',
-          'resolution_badge': '4K',
-        },
-        'extended': {
-          'tagline': 'An epic journey.',
-          'cast': [],
-        },
+        'specs': {'resolution': '4K 2160p', 'resolution_badge': '4K'},
+        'extended': {'tagline': 'An epic journey.', 'cast': []},
         'formatted_runtime': '2h 15m',
         'backdrop_tmdb_id': 555,
         'transcode_info': null,
@@ -195,7 +206,10 @@ void main() {
       expect(details.extended.tagline, 'An epic journey.');
       expect(details.formattedRuntime, '2h 15m');
       expect(details.backdropTmdbId, 555);
-      expect(details.backdropUrl('http://127.0.0.1:8000'), 'http://127.0.0.1:8000/tmdb-backdrop/555');
+      expect(
+        details.backdropUrl('http://127.0.0.1:8000'),
+        'http://127.0.0.1:8000/tmdb-backdrop/555',
+      );
     });
   });
 

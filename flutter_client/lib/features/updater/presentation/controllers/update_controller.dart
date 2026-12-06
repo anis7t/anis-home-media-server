@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+
 import '../../../../core/api/api_client.dart';
 import '../../../../core/models/app_channel.dart';
 import '../../../../core/storage/settings_service.dart';
@@ -73,11 +75,14 @@ class UpdateState {
       activeChannel: activeChannel ?? this.activeChannel,
       installedVersionName: installedVersionName ?? this.installedVersionName,
       installedVersionCode: installedVersionCode ?? this.installedVersionCode,
-      availableManifest: clearManifest ? null : (availableManifest ?? this.availableManifest),
+      availableManifest: clearManifest
+          ? null
+          : (availableManifest ?? this.availableManifest),
       downloadProgress: downloadProgress ?? this.downloadProgress,
       downloadedBytes: downloadedBytes ?? this.downloadedBytes,
       totalBytes: totalBytes ?? this.totalBytes,
-      downloadSpeedBytesPerSec: downloadSpeedBytesPerSec ?? this.downloadSpeedBytesPerSec,
+      downloadSpeedBytesPerSec:
+          downloadSpeedBytesPerSec ?? this.downloadSpeedBytesPerSec,
       etaSeconds: etaSeconds ?? this.etaSeconds,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       downloadedApkPath: downloadedApkPath ?? this.downloadedApkPath,
@@ -92,7 +97,9 @@ class UpdateState {
   }
 
   String get formattedSpeed {
-    if (downloadSpeedBytesPerSec < 1024) return '${downloadSpeedBytesPerSec.toInt()} B/s';
+    if (downloadSpeedBytesPerSec < 1024) {
+      return '${downloadSpeedBytesPerSec.toInt()} B/s';
+    }
     if (downloadSpeedBytesPerSec < 1024 * 1024) {
       return '${(downloadSpeedBytesPerSec / 1024).toStringAsFixed(1)} KB/s';
     }
@@ -145,7 +152,9 @@ class UpdateController extends Notifier<UpdateState> {
       );
 
       // Perform throttled check on initialization
-      final shouldCheck = lastCheck == null || DateTime.now().difference(lastCheck) > automaticCheckThrottle;
+      final shouldCheck =
+          lastCheck == null ||
+          DateTime.now().difference(lastCheck) > automaticCheckThrottle;
       if (shouldCheck) {
         await checkForUpdates(isManual: false);
       }
@@ -156,14 +165,12 @@ class UpdateController extends Notifier<UpdateState> {
 
   /// Checks the active channel feed for newer releases.
   Future<void> checkForUpdates({bool isManual = true}) async {
-    if (state.status == UpdateStatus.checking || state.status == UpdateStatus.downloading) {
+    if (state.status == UpdateStatus.checking ||
+        state.status == UpdateStatus.downloading) {
       return;
     }
 
-    state = state.copyWith(
-      status: UpdateStatus.checking,
-      clearError: true,
-    );
+    state = state.copyWith(status: UpdateStatus.checking, clearError: true);
 
     try {
       final result = await _repository.fetchAndValidateManifest(
@@ -182,7 +189,9 @@ class UpdateController extends Notifier<UpdateState> {
         );
       } else {
         final msg = result.errorMessage;
-        final isUpToDate = msg != null && (msg.contains('not newer') || msg.contains('No update'));
+        final isUpToDate =
+            msg != null &&
+            (msg.contains('not newer') || msg.contains('No update'));
         state = state.copyWith(
           status: isUpToDate ? UpdateStatus.upToDate : UpdateStatus.error,
           errorMessage: msg,
@@ -236,7 +245,8 @@ class UpdateController extends Notifier<UpdateState> {
     String destPath;
     try {
       final cacheDir = await getTemporaryDirectory();
-      destPath = '${cacheDir.path}/updates/media-server-update-${manifest.versionCode}.apk';
+      destPath =
+          '${cacheDir.path}/updates/media-server-update-${manifest.versionCode}.apk';
     } catch (e) {
       state = state.copyWith(
         status: UpdateStatus.error,
@@ -253,17 +263,24 @@ class UpdateController extends Notifier<UpdateState> {
         onProgress: (received, total) {
           final now = DateTime.now();
           final effectiveTotal = total > 0 ? total : manifest.fileSizeBytes;
-          final dt = _lastDownloadSpeedUpdate != null ? now.difference(_lastDownloadSpeedUpdate!).inMilliseconds / 1000.0 : 0.0;
+          final dt = _lastDownloadSpeedUpdate != null
+              ? now.difference(_lastDownloadSpeedUpdate!).inMilliseconds /
+                    1000.0
+              : 0.0;
 
           if (dt >= 0.3) {
             final bytesDelta = received - _lastBytesReceived;
             final instSpeed = bytesDelta / dt;
-            _smoothSpeed = _smoothSpeed > 0 ? (_smoothSpeed * 0.7 + instSpeed * 0.3) : instSpeed;
+            _smoothSpeed = _smoothSpeed > 0
+                ? (_smoothSpeed * 0.7 + instSpeed * 0.3)
+                : instSpeed;
             _lastBytesReceived = received;
             _lastDownloadSpeedUpdate = now;
 
             final remBytes = effectiveTotal - received;
-            final remSec = _smoothSpeed > 0 ? (remBytes / _smoothSpeed).round() : null;
+            final remSec = _smoothSpeed > 0
+                ? (remBytes / _smoothSpeed).round()
+                : null;
 
             state = state.copyWith(
               downloadProgress: (received / effectiveTotal).clamp(0.0, 1.0),
@@ -291,7 +308,10 @@ class UpdateController extends Notifier<UpdateState> {
       }
 
       // Cryptographic SHA-256 Checksum Verification
-      final hashMatches = await _repository.verifyChecksum(destPath, manifest.sha256);
+      final hashMatches = await _repository.verifyChecksum(
+        destPath,
+        manifest.sha256,
+      );
       if (!hashMatches) {
         await _repository.cleanupFile(destPath);
         state = state.copyWith(
@@ -374,4 +394,5 @@ final updateRepositoryProvider = Provider<UpdateRepository>((ref) {
   return UpdateRepository(apiClient.dio);
 });
 
-final updateControllerProvider = NotifierProvider<UpdateController, UpdateState>(UpdateController.new);
+final updateControllerProvider =
+    NotifierProvider<UpdateController, UpdateState>(UpdateController.new);

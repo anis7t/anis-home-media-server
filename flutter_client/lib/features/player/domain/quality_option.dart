@@ -105,5 +105,6 @@ class QualityOption {
   int get hashCode => quality.hashCode;
 
   @override
-  String toString() => 'QualityOption($label, quality: $quality, ready: $isReady)';
+  String toString() =>
+      'QualityOption($label, quality: $quality, ready: $isReady)';
 }

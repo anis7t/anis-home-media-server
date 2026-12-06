@@ -51,7 +51,9 @@ double eInOutCubic(double t) =>
 double eOutBack(double t) {
   const c1 = 1.9;
   const c3 = c1 + 1;
-  return 1 + c3 * math.pow(t - 1, 3).toDouble() + c1 * math.pow(t - 1, 2).toDouble();
+  return 1 +
+      c3 * math.pow(t - 1, 3).toDouble() +
+      c1 * math.pow(t - 1, 2).toDouble();
 }
 
 /// Progress of `t` through the window `[a, b]` (source 257).
@@ -94,8 +96,8 @@ int imul32(int a, int b) {
   final x = a & 0xffffffff;
   final y = b & 0xffffffff;
   final lo = (x & 0xffff) * (y & 0xffff);
-  final mid = ((x >> 16) & 0xffff) * (y & 0xffff) +
-      (x & 0xffff) * ((y >> 16) & 0xffff);
+  final mid =
+      ((x >> 16) & 0xffff) * (y & 0xffff) + (x & 0xffff) * ((y >> 16) & 0xffff);
   return (lo + ((mid & 0xffff) << 16)) & 0xffffffff;
 }
 

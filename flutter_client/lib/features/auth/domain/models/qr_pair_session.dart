@@ -86,10 +86,7 @@ class QrLookupResult {
   final String qrId;
   final String code;
 
-  const QrLookupResult({
-    required this.qrId,
-    required this.code,
-  });
+  const QrLookupResult({required this.qrId, required this.code});
 
   factory QrLookupResult.fromJson(Map<String, dynamic> json) {
     return QrLookupResult(

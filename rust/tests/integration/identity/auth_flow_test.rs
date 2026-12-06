@@ -793,3 +793,126 @@ async fn qr_create_rate_limit_test() {
         "the test must leave no phantom pair sessions behind"
     );
 }
+
+#[tokio::test]
+async fn test_android_assetlinks_takes_precedence_over_spa_fallback() {
+    let ctx = TestContext::new().await;
+    let spa_dir = ctx.temp_dir.join("spa_dist");
+    fs::create_dir_all(&spa_dir).unwrap();
+    fs::write(spa_dir.join("index.html"), "<html><body>SPA</body></html>").unwrap();
+
+    let app = create_app_full(
+        ctx.pool.clone(),
+        SystemService::new(),
+        vec![ctx.temp_dir.join("media")],
+        ctx.temp_dir.join("cache"),
+        Some(spa_dir),
+        None,
+    );
+
+    let req = Request::builder()
+        .method("GET")
+        .uri("/.well-known/assetlinks.json")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let content_type = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        content_type.contains("application/json"),
+        "expected JSON content-type, got {content_type}"
+    );
+
+    let body: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let entries = body.as_array().expect("assetlinks root must be an array");
+    assert_eq!(
+        entries[0]["target"]["package_name"],
+        "in.anisparvez.media_server_client"
+    );
+    let fps = entries[0]["target"]["sha256_cert_fingerprints"]
+        .as_array()
+        .expect("sha256_cert_fingerprints array");
+    assert!(!fps.is_empty(), "expected at least one SHA-256 fingerprint");
+
+    ctx.teardown().await;
+}
+
+#[tokio::test]
+async fn test_mobile_oauth_callback_and_app_link_fallback_routes() {
+    let ctx = TestContext::new().await;
+
+    // 1. Public origin routes to verified HTTPS App Link with custom-scheme fallback button
+    let public_req = Request::builder()
+        .method("GET")
+        .uri("/auth/callback/mobile")
+        .header(header::HOST, "media.anisparvez.in")
+        .header(header::COOKIE, "session_token=sess_router_test_123")
+        .body(Body::empty())
+        .unwrap();
+    let public_resp = ctx.app.clone().oneshot(public_req).await.unwrap();
+    assert_eq!(public_resp.status(), StatusCode::OK);
+    let public_html = String::from_utf8(
+        public_resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(public_html.contains("https://media.anisparvez.in/auth/app-callback?session_token="));
+    assert!(public_html.contains("ahms://auth/callback?session_token="));
+    assert!(public_html.contains("sess_router_test_123"));
+
+    // 2. LAN host falls back directly to custom scheme
+    let lan_req = Request::builder()
+        .method("GET")
+        .uri("/auth/callback/mobile")
+        .header(header::HOST, "10.0.0.2:8000")
+        .header(header::COOKIE, "session_token=sess_router_lan_456")
+        .body(Body::empty())
+        .unwrap();
+    let lan_resp = ctx.app.clone().oneshot(lan_req).await.unwrap();
+    assert_eq!(lan_resp.status(), StatusCode::OK);
+    let lan_html = String::from_utf8(
+        lan_resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(!lan_html.contains("https://media.anisparvez.in/auth/app-callback"));
+    assert!(lan_html.contains("ahms://auth/callback?session_token="));
+
+    // 3. /auth/app-callback sanitizes unsafe token chars and bridges to ahms://
+    let fallback_req = Request::builder()
+        .method("GET")
+        .uri("/auth/app-callback?session_token=sess_clean-789%20%3Cscript%3E")
+        .body(Body::empty())
+        .unwrap();
+    let fallback_resp = ctx.app.clone().oneshot(fallback_req).await.unwrap();
+    assert_eq!(fallback_resp.status(), StatusCode::OK);
+    let fallback_html = String::from_utf8(
+        fallback_resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(fallback_html.contains("ahms://auth/callback?session_token="));
+    assert!(fallback_html.contains("var token = \"sess_clean-789script\";"));
+
+    ctx.teardown().await;
+}

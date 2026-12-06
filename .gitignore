@@ -111,7 +111,17 @@ scripts/*router*
 scripts/*wan*
 docs/*router*
 docs/*wan*
+docs/PLAN_SWITCH_WIFI_5GHZ_CHANNEL_52.md
+docs/WALKTHROUGH_SWITCH_WIFI_5GHZ_CHANNEL_52.md
+.codex-attachments/
 *router*
 *wan*
 *.cfg
 *.romfile
+
+# SSH documentation and sensitive keys/configs
+docs/*ssh*
+docs/*SSH*
+*ssh*key*
+*.key
+

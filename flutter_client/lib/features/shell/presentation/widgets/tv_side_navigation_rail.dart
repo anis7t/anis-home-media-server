@@ -18,8 +18,9 @@ class TvRailExpandedNotifier extends Notifier<bool> {
 }
 
 /// Riverpod provider tracking whether the TV side navigation rail is currently expanded.
-final tvRailExpandedProvider =
-    NotifierProvider<TvRailExpandedNotifier, bool>(TvRailExpandedNotifier.new);
+final tvRailExpandedProvider = NotifierProvider<TvRailExpandedNotifier, bool>(
+  TvRailExpandedNotifier.new,
+);
 
 /// Riverpod provider managing focus nodes for the TV rail items:
 /// [0] Home, [1] Library, [2] Settings.
@@ -55,13 +56,11 @@ final tvContentFocusScopeProvider = Provider<FocusScopeNode>((ref) {
 class TvSideNavigationRail extends ConsumerStatefulWidget {
   final StatefulNavigationShell navigationShell;
 
-  const TvSideNavigationRail({
-    super.key,
-    required this.navigationShell,
-  });
+  const TvSideNavigationRail({super.key, required this.navigationShell});
 
   @override
-  ConsumerState<TvSideNavigationRail> createState() => _TvSideNavigationRailState();
+  ConsumerState<TvSideNavigationRail> createState() =>
+      _TvSideNavigationRailState();
 }
 
 class _TvSideNavigationRailState extends ConsumerState<TvSideNavigationRail> {
@@ -106,121 +105,118 @@ class _TvSideNavigationRailState extends ConsumerState<TvSideNavigationRail> {
           _collapseRail();
         }
       },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          width: isExpanded ? 220 : 68,
-          decoration: BoxDecoration(
-            color: AppColors.surface.withValues(alpha: 0.95),
-            border: const Border(
-              right: BorderSide(
-                color: AppColors.borderSubtle,
-                width: 1.0,
-              ),
-            ),
-            boxShadow: isExpanded
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      blurRadius: 24,
-                      spreadRadius: 4,
-                    ),
-                  ]
-                : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        width: isExpanded ? 220 : 68,
+        decoration: BoxDecoration(
+          color: AppColors.surface.withValues(alpha: 0.95),
+          border: const Border(
+            right: BorderSide(color: AppColors.borderSubtle, width: 1.0),
           ),
-          child: SafeArea(
-            right: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 16),
-                // Brand Header
-                _buildBrandHeader(isExpanded),
-                const SizedBox(height: 24),
+          boxShadow: isExpanded
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    blurRadius: 24,
+                    spreadRadius: 4,
+                  ),
+                ]
+              : null,
+        ),
+        child: SafeArea(
+          right: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 16),
+              // Brand Header
+              _buildBrandHeader(isExpanded),
+              const SizedBox(height: 24),
 
-                // Navigation Destinations
-                _TvRailItem(
-                  index: 0,
-                  focusNode: railFocusNodes[0],
-                  isSelected: currentIndex == 0,
-                  isExpanded: isExpanded,
-                  icon: Icons.home_outlined,
-                  selectedIcon: Icons.home_rounded,
-                  label: 'Home',
-                  onTap: () => _onDestinationSelected(0),
-                  onGainFocus: () {
-                    ref.read(tvRailExpandedProvider.notifier).setExpanded(true);
-                  },
-                  onRight: _moveToContent,
-                  onLeft: _collapseAndReturn,
-                ),
-                const SizedBox(height: 8),
-                _TvRailItem(
-                  index: 1,
-                  focusNode: railFocusNodes[1],
-                  isSelected: currentIndex == 1,
-                  isExpanded: isExpanded,
-                  icon: Icons.video_library_outlined,
-                  selectedIcon: Icons.video_library_rounded,
-                  label: 'Library',
-                  onTap: () => _onDestinationSelected(1),
-                  onGainFocus: () {
-                    ref.read(tvRailExpandedProvider.notifier).setExpanded(true);
-                  },
-                  onRight: _moveToContent,
-                  onLeft: _collapseAndReturn,
-                ),
-                const SizedBox(height: 8),
-                _TvRailItem(
-                  index: 2,
-                  focusNode: railFocusNodes[2],
-                  isSelected: currentIndex == 2,
-                  isExpanded: isExpanded,
-                  icon: Icons.settings_outlined,
-                  selectedIcon: Icons.settings_rounded,
-                  label: 'Settings',
-                  onTap: () => _onDestinationSelected(2),
-                  onGainFocus: () {
-                    ref.read(tvRailExpandedProvider.notifier).setExpanded(true);
-                  },
-                  onRight: _moveToContent,
-                  onLeft: _collapseAndReturn,
-                ),
+              // Navigation Destinations
+              _TvRailItem(
+                index: 0,
+                focusNode: railFocusNodes[0],
+                isSelected: currentIndex == 0,
+                isExpanded: isExpanded,
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
+                label: 'Home',
+                onTap: () => _onDestinationSelected(0),
+                onGainFocus: () {
+                  ref.read(tvRailExpandedProvider.notifier).setExpanded(true);
+                },
+                onRight: _moveToContent,
+                onLeft: _collapseAndReturn,
+              ),
+              const SizedBox(height: 8),
+              _TvRailItem(
+                index: 1,
+                focusNode: railFocusNodes[1],
+                isSelected: currentIndex == 1,
+                isExpanded: isExpanded,
+                icon: Icons.video_library_outlined,
+                selectedIcon: Icons.video_library_rounded,
+                label: 'Library',
+                onTap: () => _onDestinationSelected(1),
+                onGainFocus: () {
+                  ref.read(tvRailExpandedProvider.notifier).setExpanded(true);
+                },
+                onRight: _moveToContent,
+                onLeft: _collapseAndReturn,
+              ),
+              const SizedBox(height: 8),
+              _TvRailItem(
+                index: 2,
+                focusNode: railFocusNodes[2],
+                isSelected: currentIndex == 2,
+                isExpanded: isExpanded,
+                icon: Icons.settings_outlined,
+                selectedIcon: Icons.settings_rounded,
+                label: 'Settings',
+                onTap: () => _onDestinationSelected(2),
+                onGainFocus: () {
+                  ref.read(tvRailExpandedProvider.notifier).setExpanded(true);
+                },
+                onRight: _moveToContent,
+                onLeft: _collapseAndReturn,
+              ),
 
-                const Spacer(),
+              const Spacer(),
 
-                // TV D-Pad hint at bottom when expanded
-                if (isExpanded)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 14,
+              // TV D-Pad hint at bottom when expanded
+              if (isExpanded)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const NeverScrollableScrollPhysics(),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 14,
+                          color: AppColors.textMuted,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Right to content',
+                          style: AppTypography.labelSmall.copyWith(
                             color: AppColors.textMuted,
+                            fontSize: 10,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Right to content',
-                            style: AppTypography.labelSmall.copyWith(
-                              color: AppColors.textMuted,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
-      );
+      ),
+    );
   }
 
   Widget _buildBrandHeader(bool isExpanded) {
@@ -354,15 +350,15 @@ class _TvRailItem extends StatelessWidget {
               color: isFoc
                   ? AppColors.brandRed.withValues(alpha: 0.22)
                   : isSelected
-                      ? AppColors.surfaceElevated
-                      : Colors.transparent,
+                  ? AppColors.surfaceElevated
+                  : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isFoc
                     ? AppColors.brandRed
                     : isSelected
-                        ? AppColors.borderSubtle
-                        : Colors.transparent,
+                    ? AppColors.borderSubtle
+                    : Colors.transparent,
                 width: isFoc ? 2.5 : 1.0,
               ),
               boxShadow: isFoc
@@ -398,8 +394,9 @@ class _TvRailItem extends StatelessWidget {
                         color: isFoc || isSelected
                             ? AppColors.textPrimary
                             : AppColors.textSecondary,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         fontSize: 14,
                         letterSpacing: 0.2,
                       ),

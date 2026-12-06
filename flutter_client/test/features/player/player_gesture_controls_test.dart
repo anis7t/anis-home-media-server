@@ -46,7 +46,9 @@ void main() {
   Offset pointIn(WidgetTester tester, double x, double y) =>
       tester.getTopLeft(find.byType(DoubleTapSeekDetector)) + Offset(x, y);
 
-  testWidgets('swiping up on the left half reports a positive fraction', (tester) async {
+  testWidgets('swiping up on the left half reports a positive fraction', (
+    tester,
+  ) async {
     var last = 0.0;
     bool? fromLeft;
     await pumpDetector(
@@ -67,7 +69,9 @@ void main() {
     expect(last, lessThan(0.45));
   });
 
-  testWidgets('swiping up on the right half reports a positive fraction', (tester) async {
+  testWidgets('swiping up on the right half reports a positive fraction', (
+    tester,
+  ) async {
     var last = 0.0;
     bool? fromLeft;
     await pumpDetector(
@@ -83,9 +87,14 @@ void main() {
     expect(last, greaterThan(0.25));
   });
 
-  testWidgets('a drag accumulates rather than reporting one frame', (tester) async {
+  testWidgets('a drag accumulates rather than reporting one frame', (
+    tester,
+  ) async {
     final values = <double>[];
-    await pumpDetector(tester, onDelta: (fraction, left) => values.add(fraction));
+    await pumpDetector(
+      tester,
+      onDelta: (fraction, left) => values.add(fraction),
+    );
 
     // A real finger drag arrives as many move events; tester.dragFrom sends one,
     // so drive the gesture step by step. The reported fraction must be the running
@@ -98,14 +107,22 @@ void main() {
     await gesture.up();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(values.length, greaterThanOrEqualTo(2),
-        reason: 'the drag is reported as it moves');
+    expect(
+      values.length,
+      greaterThanOrEqualTo(2),
+      reason: 'the drag is reported as it moves',
+    );
     expect(
       values.last,
       greaterThan(values.first),
-      reason: 'later reports must include the earlier travel, not just one frame',
+      reason:
+          'later reports must include the earlier travel, not just one frame',
     );
-    expect(values.last, greaterThan(0.3), reason: 'a meaningful fraction of the surface');
+    expect(
+      values.last,
+      greaterThan(0.3),
+      reason: 'a meaningful fraction of the surface',
+    );
   });
 
   testWidgets('swiping down reports a negative fraction', (tester) async {
@@ -118,7 +135,9 @@ void main() {
     expect(last, lessThan(-0.25));
   });
 
-  testWidgets('a vertical drag never fires tap or double-tap seeking', (tester) async {
+  testWidgets('a vertical drag never fires tap or double-tap seeking', (
+    tester,
+  ) async {
     var taps = 0;
     var rewinds = 0;
     var forwards = 0;
@@ -140,7 +159,9 @@ void main() {
     expect(forwards, 0);
   });
 
-  testWidgets('tap and double-tap still work with the drag gesture enabled', (tester) async {
+  testWidgets('tap and double-tap still work with the drag gesture enabled', (
+    tester,
+  ) async {
     var taps = 0;
     var rewinds = 0;
     await pumpDetector(
@@ -162,7 +183,9 @@ void main() {
     expect(rewinds, 1, reason: 'a double-tap on the left still seeks back');
   });
 
-  testWidgets('without a drag callback the gesture stays inert', (tester) async {
+  testWidgets('without a drag callback the gesture stays inert', (
+    tester,
+  ) async {
     var taps = 0;
     await pumpDetector(tester, onTap: () => taps++);
 

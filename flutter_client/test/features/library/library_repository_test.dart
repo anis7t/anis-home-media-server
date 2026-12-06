@@ -10,9 +10,26 @@ import 'package:media_server_client/features/library/data/repositories/library_r
 class MockSecureStorage extends FlutterSecureStorage {
   final Map<String, String> data = {};
   @override
-  Future<String?> read({required String key, AppleOptions? iOptions, AndroidOptions? aOptions, LinuxOptions? lOptions, WebOptions? webOptions, WindowsOptions? wOptions, AppleOptions? mOptions}) async => data[key];
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    AppleOptions? mOptions,
+  }) async => data[key];
   @override
-  Future<void> write({required String key, required String? value, AppleOptions? iOptions, AndroidOptions? aOptions, LinuxOptions? lOptions, WebOptions? webOptions, WindowsOptions? wOptions, AppleOptions? mOptions}) async {
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    AppleOptions? mOptions,
+  }) async {
     if (value != null) data[key] = value;
   }
 }
@@ -95,13 +112,8 @@ void main() {
               'title': 'Mayday',
               'year': 2026,
             },
-            'specs': {
-              'resolution': '1080p',
-              'container': 'MKV',
-            },
-            'extended': {
-              'tagline': 'Emergency landing.',
-            },
+            'specs': {'resolution': '1080p', 'container': 'MKV'},
+            'extended': {'tagline': 'Emergency landing.'},
             'formatted_runtime': '1h 50m',
           },
         );
@@ -142,10 +154,7 @@ void main() {
       });
 
       final repo = LibraryRepository(apiClient);
-      expect(
-        () => repo.getMovies(),
-        throwsA(isA<NetworkException>()),
-      );
+      expect(() => repo.getMovies(), throwsA(isA<NetworkException>()));
     });
 
     test('getMovieDetails throws NetworkException on 404', () async {

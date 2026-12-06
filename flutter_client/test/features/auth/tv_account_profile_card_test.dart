@@ -8,6 +8,7 @@ import 'package:media_server_client/features/auth/data/auth_secure_storage.dart'
 import 'package:media_server_client/features/auth/presentation/controllers/auth_notifier.dart';
 import 'package:media_server_client/features/auth/presentation/providers/auth_providers.dart';
 import 'package:media_server_client/features/auth/presentation/widgets/tv_account_profile_card.dart';
+
 import 'auth_secure_storage_test.dart';
 
 class _FakeAuthRepository extends Fake implements AuthRepository {
@@ -51,52 +52,54 @@ void main() {
             () => _PreloadedAuthNotifier(initialAuthState),
           ),
       ],
-      child: const MaterialApp(
-        home: Scaffold(
-          body: TvAccountProfileCard(),
-        ),
-      ),
+      child: const MaterialApp(home: Scaffold(body: TvAccountProfileCard())),
     );
   }
 
   group('TvAccountProfileCard Widget', () {
-    testWidgets('renders TV Guest mode with QR Pair and Admin PIN Pad buttons when unauthenticated',
-        (tester) async {
-      await tester.pumpWidget(buildTestableWidget());
-      await tester.pumpAndSettle();
+    testWidgets(
+      'renders TV Guest mode with QR Pair and Admin PIN Pad buttons when unauthenticated',
+      (tester) async {
+        await tester.pumpWidget(buildTestableWidget());
+        await tester.pumpAndSettle();
 
-      expect(find.text('Guest Mode'), findsOneWidget);
-      expect(find.text('TV VIEWER'), findsOneWidget);
-      expect(find.text('Pair with Phone (QR Code)'), findsOneWidget);
-      expect(find.text('Admin PIN Pad'), findsOneWidget);
-    });
+        expect(find.text('Guest Mode'), findsOneWidget);
+        expect(find.text('TV VIEWER'), findsOneWidget);
+        expect(find.text('Pair with Phone (QR Code)'), findsOneWidget);
+        expect(find.text('Admin PIN Pad'), findsOneWidget);
+      },
+    );
 
-    testWidgets('renders TV Authenticated profile with ADMIN badge and Sign Out button',
-        (tester) async {
-      const adminIdentity = UserIdentity(
-        id: 1,
-        email: 'admin@mediaserver.local',
-        name: 'Admin Parvez',
-        role: 'admin',
-        isAdmin: true,
-      );
+    testWidgets(
+      'renders TV Authenticated profile with ADMIN badge and Sign Out button',
+      (tester) async {
+        const adminIdentity = UserIdentity(
+          id: 1,
+          email: 'admin@mediaserver.local',
+          name: 'Admin Parvez',
+          role: 'admin',
+          isAdmin: true,
+        );
 
-      const authState = AuthState(
-        status: AuthStatus.authenticated,
-        identity: adminIdentity,
-      );
+        const authState = AuthState(
+          status: AuthStatus.authenticated,
+          identity: adminIdentity,
+        );
 
-      await tester.pumpWidget(buildTestableWidget(initialAuthState: authState));
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          buildTestableWidget(initialAuthState: authState),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Admin Parvez'), findsOneWidget);
-      expect(find.text('admin@mediaserver.local'), findsOneWidget);
-      expect(find.text('ADMIN'), findsOneWidget);
-      expect(find.text('Sign Out'), findsOneWidget);
+        expect(find.text('Admin Parvez'), findsOneWidget);
+        expect(find.text('admin@mediaserver.local'), findsOneWidget);
+        expect(find.text('ADMIN'), findsOneWidget);
+        expect(find.text('Sign Out'), findsOneWidget);
 
-      await tester.tap(find.text('Sign Out'));
-      await tester.pump();
-      expect(fakeRepository.logoutCalled, isTrue);
-    });
+        await tester.tap(find.text('Sign Out'));
+        await tester.pump();
+        expect(fakeRepository.logoutCalled, isTrue);
+      },
+    );
   });
 }

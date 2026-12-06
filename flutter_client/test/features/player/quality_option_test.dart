@@ -15,7 +15,11 @@ void main() {
     });
 
     test('QualityOption.source helper', () {
-      final source = QualityOption.source(height: 1080, width: 1920, bitrate: 8000000);
+      final source = QualityOption.source(
+        height: 1080,
+        width: 1920,
+        bitrate: 8000000,
+      );
       expect(source.quality, 'source');
       expect(source.label, 'Original (1080p Direct)');
       expect(source.isDirect, isTrue);
@@ -58,10 +62,10 @@ void main() {
 
     test('QualityOption bitrate formatting handles kbps and large mbps', () {
       const kbpsOpt = QualityOption(
-        label: '360p',
-        quality: '360p',
-        height: 360,
-        width: 640,
+        label: '720p',
+        quality: '720p',
+        height: 720,
+        width: 1280,
         bitrate: 450000,
         isDirect: false,
         isReady: false,

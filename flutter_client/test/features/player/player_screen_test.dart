@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,6 +50,15 @@ class FakePlayerController implements PlayerControllerInterface {
   VideoDimensions get dimensions => const VideoDimensions(1920, 1080);
   @override
   PlayerTrackInfo get trackInfo => _trackInfo;
+
+  DecoderMode _decoderMode = DecoderMode.hardwareDirect;
+  @override
+  DecoderMode get decoderMode => _decoderMode;
+
+  @override
+  Future<void> setDecoderMode(DecoderMode mode) async {
+    _decoderMode = mode;
+  }
 
   @override
   Stream<Duration> get positionStream => _positionController.stream;
@@ -178,7 +188,9 @@ void main() {
       controller = FakePlayerController();
     });
 
-    testWidgets('renders loading state initially during opening', (tester) async {
+    testWidgets('renders loading state initially during opening', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
@@ -199,7 +211,9 @@ void main() {
       expect(find.text('Batman Knightfall Part 1 (2026)'), findsOneWidget);
     });
 
-    testWidgets('transitions to playing state and renders controls overlay', (tester) async {
+    testWidgets('transitions to playing state and renders controls overlay', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
@@ -247,7 +261,9 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('renders PlayerErrorCard on error state with retry action', (tester) async {
+    testWidgets('renders PlayerErrorCard on error state with retry action', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
@@ -279,7 +295,71 @@ void main() {
       expect(controller.state, PlayerPlaybackState.opening);
     });
 
-    testWidgets('toggles fullscreen via button and keyboard shortcut F', (tester) async {
+    testWidgets(
+      'suppresses spurious error card when playback has advanced or is playing',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: PlayerScreen(
+                mediaUrl: 'http://127.0.0.1:8000/media/test.mp4',
+                title: 'The Odyssey (2026)',
+                deviceId: 'dev_test',
+                customController: controller,
+              ),
+            ),
+          ),
+        );
+
+        // Playback begins and advances to 5 seconds
+        controller.emitState(PlayerPlaybackState.playing);
+        controller.emitPosition(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PlayerErrorCard), findsNothing);
+
+        // Spurious error emitted while playing
+        controller.emitState(PlayerPlaybackState.error);
+        await tester.pumpAndSettle();
+
+        // Error card must NOT be displayed over active video
+        expect(find.byType(PlayerErrorCard), findsNothing);
+        expect(find.byType(PlayerControlsOverlay), findsOneWidget);
+      },
+    );
+
+    testWidgets('auto-dismisses error card when position advances past zero', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: PlayerScreen(
+              mediaUrl: 'http://127.0.0.1:8000/media/test.mp4',
+              title: 'The Odyssey (2026)',
+              deviceId: 'dev_test',
+              customController: controller,
+            ),
+          ),
+        ),
+      );
+
+      // Error occurs at initial load
+      controller.emitState(PlayerPlaybackState.error);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerErrorCard), findsOneWidget);
+
+      // Position advances (e.g. stream loads and starts painting)
+      controller.emitPosition(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      // Error card self-heals and vanishes!
+      expect(find.byType(PlayerErrorCard), findsNothing);
+    });
+
+    testWidgets('toggles fullscreen via button and keyboard shortcut F', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
@@ -325,62 +405,73 @@ void main() {
       expect(find.byTooltip('Fullscreen (f)'), findsWidgets);
     });
 
-    testWidgets('PlayerControlsOverlay pads top header and bottom controls against system insets', (tester) async {
-      const insets = EdgeInsets.only(top: 48, bottom: 34, left: 16, right: 16);
+    testWidgets(
+      'PlayerControlsOverlay pads top header and bottom controls against system insets',
+      (tester) async {
+        const insets = EdgeInsets.only(
+          top: 48,
+          bottom: 34,
+          left: 16,
+          right: 16,
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(
-              size: Size(400, 800),
-              padding: insets,
-              viewPadding: insets,
-            ),
-            child: Scaffold(
-              body: PlayerControlsOverlay(
-                title: 'Test Safe Area Movie',
-                isVisible: true,
-                isPlaying: true,
-                isBuffering: false,
-                position: const Duration(minutes: 5),
-                duration: const Duration(minutes: 90),
-                volume: 80,
-                isFullscreen: false,
-                onTogglePlay: () {},
-                onVolumeChanged: (_) {},
-                onToggleMute: () {},
-                onToggleFullscreen: () {},
-                onBack: () {},
-                onUserInteraction: () {},
-                onSeek: (_) {},
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(400, 800),
+                padding: insets,
+                viewPadding: insets,
+              ),
+              child: Scaffold(
+                body: PlayerControlsOverlay(
+                  title: 'Test Safe Area Movie',
+                  isVisible: true,
+                  isPlaying: true,
+                  isBuffering: false,
+                  position: const Duration(minutes: 5),
+                  duration: const Duration(minutes: 90),
+                  volume: 80,
+                  isFullscreen: false,
+                  onTogglePlay: () {},
+                  onVolumeChanged: (_) {},
+                  onToggleMute: () {},
+                  onToggleFullscreen: () {},
+                  onBack: () {},
+                  onUserInteraction: () {},
+                  onSeek: (_) {},
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      // Verify top back button is positioned below top notch (top >= 48)
-      final backButton = find.byTooltip('Back');
-      expect(backButton, findsOneWidget);
-      final backTopY = tester.getTopLeft(backButton).dy;
-      expect(backTopY, greaterThanOrEqualTo(48.0));
+        // Verify top back button is positioned below top notch (top >= 48)
+        final backButton = find.byTooltip('Back');
+        expect(backButton, findsOneWidget);
+        final backTopY = tester.getTopLeft(backButton).dy;
+        expect(backTopY, greaterThanOrEqualTo(48.0));
 
-      // Verify bottom play button is positioned above bottom gesture bar (bottom <= 800 - 34 = 766)
-      final playButton = find.byTooltip('Pause (Space / k)');
-      expect(playButton, findsOneWidget);
-      final playBottomY = tester.getBottomLeft(playButton).dy;
-      expect(playBottomY, lessThanOrEqualTo(800.0 - 34.0));
-    });
+        // Verify bottom play button is positioned above bottom gesture bar (bottom <= 800 - 34 = 766)
+        final playButton = find.byTooltip('Pause (Space / k)');
+        expect(playButton, findsOneWidget);
+        final playBottomY = tester.getBottomLeft(playButton).dy;
+        expect(playBottomY, lessThanOrEqualTo(800.0 - 34.0));
+      },
+    );
 
-    testWidgets('swiping up on the right half raises the system volume', (tester) async {
+    testWidgets('swiping up on the right half raises the system volume', (
+      tester,
+    ) async {
       final volumeCalls = <MethodCall>[];
-      const channel =
-          MethodChannel('in.anisparvez.media_server_client/media_volume');
+      const channel = MethodChannel(
+        'in.anisparvez.media_server_client/media_volume',
+      );
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-        volumeCalls.add(call);
-        return call.method == 'getVolume' ? 40 : true;
-      });
+            volumeCalls.add(call);
+            return call.method == 'getVolume' ? 40 : true;
+          });
       addTearDown(
         () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null),
@@ -415,23 +506,32 @@ void main() {
       await tester.pump();
 
       final sets = volumeCalls.where((c) => c.method == 'setVolume').toList();
-      expect(sets, isNotEmpty,
-          reason: 'the right half must drive the system media volume');
+      expect(
+        sets,
+        isNotEmpty,
+        reason: 'the right half must drive the system media volume',
+      );
       final percent = (sets.last.arguments as Map)['percent'] as int;
-      expect(percent, greaterThan(40),
-          reason: 'swiping up from the current level raises it');
+      expect(
+        percent,
+        greaterThan(40),
+        reason: 'swiping up from the current level raises it',
+      );
       expect(find.textContaining('% Volume'), findsOneWidget);
     });
 
-    testWidgets('swiping up on the left half drives the window brightness', (tester) async {
+    testWidgets('swiping up on the left half drives the window brightness', (
+      tester,
+    ) async {
       final brightnessCalls = <MethodCall>[];
-      const channel =
-          MethodChannel('in.anisparvez.media_server_client/screen_brightness');
+      const channel = MethodChannel(
+        'in.anisparvez.media_server_client/screen_brightness',
+      );
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-        brightnessCalls.add(call);
-        return true;
-      });
+            brightnessCalls.add(call);
+            return true;
+          });
       addTearDown(
         () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null),
@@ -460,18 +560,25 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      final sets =
-          brightnessCalls.where((c) => c.method == 'setBrightness').toList();
+      final sets = brightnessCalls
+          .where((c) => c.method == 'setBrightness')
+          .toList();
       expect(sets, isNotEmpty, reason: 'the left half must drive brightness');
       final value = (sets.last.arguments as Map)['value'] as double;
-      expect(value, greaterThan(0.5),
-          reason: 'swiping up from the 0.5 default brightens');
+      expect(
+        value,
+        greaterThan(0.5),
+        reason: 'swiping up from the 0.5 default brightens',
+      );
       expect(find.textContaining('% Brightness'), findsOneWidget);
     });
 
-    testWidgets('the gesture HUD still shows after the controls auto-hide', (tester) async {
-      const channel =
-          MethodChannel('in.anisparvez.media_server_client/screen_brightness');
+    testWidgets('the gesture HUD still shows after the controls auto-hide', (
+      tester,
+    ) async {
+      const channel = MethodChannel(
+        'in.anisparvez.media_server_client/screen_brightness',
+      );
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async => true);
       addTearDown(

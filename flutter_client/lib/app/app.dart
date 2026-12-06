@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../core/navigation/tv_spatial_focus_traversal_policy.dart';
 import '../features/auth/presentation/providers/auth_providers.dart';
 import 'routes.dart';
@@ -9,11 +10,7 @@ class MediaServerApp extends ConsumerWidget {
   final String? initialRoute;
   final RouterConfig<Object>? routerConfig;
 
-  const MediaServerApp({
-    super.key,
-    this.initialRoute,
-    this.routerConfig,
-  });
+  const MediaServerApp({super.key, this.initialRoute, this.routerConfig});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -21,12 +18,15 @@ class MediaServerApp extends ConsumerWidget {
       title: "Anis' Home Media Server",
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
-      routerConfig: routerConfig ??
+      routerConfig:
+          routerConfig ??
           (initialRoute != null
               ? AppRoutes.createRouter(
                   initialLocation: initialRoute!,
                   onTokenReceived: (token) {
-                    ref.read(authNotifierProvider.notifier).setSessionToken(token);
+                    ref
+                        .read(authNotifierProvider.notifier)
+                        .setSessionToken(token);
                   },
                 )
               : ref.watch(routerProvider)),

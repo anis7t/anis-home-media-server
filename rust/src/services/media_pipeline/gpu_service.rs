@@ -7,7 +7,7 @@ use crate::services::probe_service::ProbeStream;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tracing::{debug, info};
+use tracing::{debug, error, info, warn};
 
 /// Subprocess priority level for GPU and CPU media processing tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -172,7 +172,7 @@ impl GPUWorkerConfig {
         match self.backend {
             GpuBackend::Amf => {
                 let vf = if use_vpp_amf {
-                    format!("vpp_amf=h='min({},ih)':w=-2:format=nv12", height)
+                    format!("vpp_amf=h='min({},ih)':w=-2:format=nv12,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709", height)
                 } else {
                     "null".to_string()
                 };
@@ -317,22 +317,47 @@ impl GpuService {
                 Ok(None) => {
                     if start.elapsed() > timeout {
                         let _ = child.kill();
+                        let stderr = child
+                            .wait_with_output()
+                            .map(|output| String::from_utf8_lossy(&output.stderr).into_owned())
+                            .unwrap_or_else(|error| {
+                                format!("could not collect FFmpeg stderr: {error}")
+                            });
+                        warn!(
+                            adapter_id = adapter_idx,
+                            timeout_seconds = timeout.as_secs(),
+                            stderr = %stderr,
+                            "D3D11 AMF adapter probe timed out"
+                        );
                         return None;
                     }
                     std::thread::sleep(Duration::from_millis(50));
                 }
-                Err(_) => return None,
+                Err(error) => {
+                    warn!(adapter_id = adapter_idx, %error, "D3D11 AMF adapter probe wait failed");
+                    return None;
+                }
             }
         };
 
-        if status.success() {
-            let mut stderr_bytes = Vec::new();
-            if let Some(mut err_pipe) = child.stderr.take() {
-                use std::io::Read;
-                let _ = err_pipe.read_to_end(&mut stderr_bytes);
-            }
-            let stderr_text = String::from_utf8_lossy(&stderr_bytes);
+        let mut stderr_bytes = Vec::new();
+        if let Some(mut err_pipe) = child.stderr.take() {
+            use std::io::Read;
+            let _ = err_pipe.read_to_end(&mut stderr_bytes);
+        }
+        let stderr_text = String::from_utf8_lossy(&stderr_bytes);
 
+        if !status.success() {
+            error!(
+                adapter_id = adapter_idx,
+                exit_code = ?status.code(),
+                stderr = %stderr_text,
+                "D3D11 AMF adapter probe failed"
+            );
+            return None;
+        }
+
+        if status.success() {
             // Extract device name e.g. "Using device 1002:67df (Radeon RX 560X Series)"
             let name = if let Some(cap) = stderr_text.lines().find_map(|line| {
                 if let Some(idx) = line.find("Using device ") {
@@ -364,7 +389,7 @@ impl GpuService {
                 is_discrete,
             })
         } else {
-            None
+            unreachable!("failed adapter probe returned above")
         }
     }
 
@@ -413,7 +438,7 @@ impl GpuService {
                 backend: GpuBackend::Cpu,
                 is_discrete: false,
             }]
-        } else if !Self::is_dual_gpu_enabled() {
+        } else if !Self::is_dual_gpu_configured() {
             if let Some(d) = gpus.iter().find(|g| g.is_discrete).cloned() {
                 vec![d]
             } else {
@@ -433,6 +458,25 @@ impl GpuService {
             return false;
         }
         Self::detect_available_gpus(false).len() >= 2
+            && crate::services::gpu_thermal::dual_gpu_thermal_safe()
+    }
+
+    /// Check if dual-GPU chunked transcoding is configured and hardware is present.
+    pub fn is_dual_gpu_configured() -> bool {
+        let enabled = std::env::var("MEDIA_SERVER_ENABLE_DUAL_GPU")
+            .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        enabled && Self::detect_available_gpus(false).len() >= 2
+    }
+
+    /// Check if dual-GPU 4K transcoding is specifically allowed (defaults to true when dual-GPU is enabled).
+    pub fn is_4k_dual_gpu_allowed() -> bool {
+        if !Self::is_dual_gpu_configured() {
+            return false;
+        }
+        std::env::var("MEDIA_SERVER_4K_DUAL_GPU")
+            .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(true)
     }
 
     /// True when per-source pipeline/worker selection is switched on.
@@ -608,6 +652,9 @@ mod tests {
         };
 
         let args = worker.get_ffmpeg_video_args(true, Some(2160));
+        assert!(args.contains(&"-vf".to_string()));
+        let vf_idx = args.iter().position(|a| a == "-vf").unwrap();
+        assert!(args[vf_idx + 1].contains("setparams=color_primaries=bt709"));
         assert!(args.contains(&"-c:v".to_string()));
         let cv_idx = args.iter().position(|a| a == "-c:v").unwrap();
         assert_eq!(args[cv_idx + 1], "hevc_amf");
@@ -678,6 +725,14 @@ mod tests {
             "1440p must declare avc1 codec: {}",
             q_1440.4
         );
+    }
+
+    #[test]
+    fn standard_quality_ladder_has_720p_floor() {
+        assert!(HlsService::STANDARD_QUALITIES
+            .iter()
+            .all(|(_, _, height, _, _)| *height >= 720));
+        assert_eq!(HlsService::STANDARD_QUALITIES.len(), 4);
     }
 
     #[test]

@@ -71,9 +71,7 @@ class IntroFxPainter extends CustomPainter {
       canvas.save();
       canvas.translate(w / 2 + px, h / 2);
       canvas.rotate(-0.22);
-      final mid = i == 1
-          ? const Color(0xFFFF5A6E)
-          : const Color(0xFFFFFFFF);
+      final mid = i == 1 ? const Color(0xFFFF5A6E) : const Color(0xFFFFFFFF);
       final paint = Paint()
         ..blendMode = BlendMode.plus
         ..shader = ui.Gradient.linear(
@@ -152,7 +150,11 @@ class IntroFxPainter extends CustomPainter {
   /* shockwave rings (source 422-433) */
   void _paintRings(Canvas canvas, double diag, double cx, double cy) {
     for (var i = 0; i < 2; i++) {
-      final q = seg(t, IntroT.impact + i * 0.07, IntroT.impact + 0.8 + i * 0.07);
+      final q = seg(
+        t,
+        IntroT.impact + i * 0.07,
+        IntroT.impact + 0.8 + i * 0.07,
+      );
       if (q <= 0 || q >= 1) continue;
       final rr = eOutQuint(q) * diag * 0.44;
       final alpha = i == 0
@@ -182,7 +184,8 @@ class IntroFxPainter extends CustomPainter {
   ) {
     final q = seg(t, IntroT.impact - 0.05, IntroT.impact + 0.34);
     if (q <= 0 || q >= 1) return;
-    final a = (q < 0.09 ? q / 0.09 : math.pow(1 - (q - 0.09) / 0.91, 2.2)) * 0.72;
+    final a =
+        (q < 0.09 ? q / 0.09 : math.pow(1 - (q - 0.09) / 0.91, 2.2)) * 0.72;
     final radius = diag * 0.55;
     final centre = Offset(cx, cy);
     // The gradient is a circle of `radius`, so the fill is clipped to that
@@ -253,7 +256,8 @@ class IntroFxPainter extends CustomPainter {
       final yn = (((em.y - (tt * em.sp) / h) % 1.4) + 1.4) % 1.4 - 0.2;
       final x = (em.x + math.sin(tt * em.f + em.ph) * 0.02 * em.dx) * w;
       final y = yn * h;
-      final a = q2 *
+      final a =
+          q2 *
           fadeOut *
           (0.35 + 0.4 * math.sin(t * em.f * 2 + em.ph).abs()) *
           0.8;

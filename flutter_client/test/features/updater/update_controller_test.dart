@@ -14,11 +14,13 @@ class MockInstallerBridge implements AppInstallerBridge {
   bool canInstall = true;
   String? lastInstalledPath;
 
-  MockInstallerBridge({this.currentInfo = const AppPlatformInfo(
-    packageName: 'in.anisparvez.media_server_client',
-    versionName: '1.0.0',
-    versionCode: 100,
-  )});
+  MockInstallerBridge({
+    this.currentInfo = const AppPlatformInfo(
+      packageName: 'in.anisparvez.media_server_client',
+      versionName: '1.0.0',
+      versionCode: 100,
+    ),
+  });
 
   @override
   Future<AppPlatformInfo> getAppInfo() async => currentInfo;
@@ -51,7 +53,9 @@ class FakeUpdateRepository extends UpdateRepository {
     int currentSdk = 36,
   }) async {
     if (manifestToReturn != null) return manifestToReturn!;
-    return const ManifestValidationResult.invalid('No update manifest configured');
+    return const ManifestValidationResult.invalid(
+      'No update manifest configured',
+    );
   }
 
   @override
@@ -107,25 +111,36 @@ void main() {
       expect(state.activeChannel, AppChannel.production);
     });
 
-    test('channel switching persists across restarts and triggers check', () async {
-      final container = createContainer();
-      final controller = container.read(updateControllerProvider.notifier);
-      await controller.init();
+    test(
+      'channel switching persists across restarts and triggers check',
+      () async {
+        final container = createContainer();
+        final controller = container.read(updateControllerProvider.notifier);
+        await controller.init();
 
-      // Switch to Developer
-      await controller.switchChannel(AppChannel.developer);
-      expect(container.read(updateControllerProvider).activeChannel, AppChannel.developer);
+        // Switch to Developer
+        await controller.switchChannel(AppChannel.developer);
+        expect(
+          container.read(updateControllerProvider).activeChannel,
+          AppChannel.developer,
+        );
 
-      // Verify persisted value in SettingsService
-      final persisted = await settingsService.getUpdateChannel();
-      expect(persisted, AppChannel.developer);
+        // Verify persisted value in SettingsService
+        final persisted = await settingsService.getUpdateChannel();
+        expect(persisted, AppChannel.developer);
 
-      // Re-create container simulating app restart
-      final restartedContainer = createContainer();
-      final restartedController = restartedContainer.read(updateControllerProvider.notifier);
-      await restartedController.init();
-      expect(restartedContainer.read(updateControllerProvider).activeChannel, AppChannel.developer);
-    });
+        // Re-create container simulating app restart
+        final restartedContainer = createContainer();
+        final restartedController = restartedContainer.read(
+          updateControllerProvider.notifier,
+        );
+        await restartedController.init();
+        expect(
+          restartedContainer.read(updateControllerProvider).activeChannel,
+          AppChannel.developer,
+        );
+      },
+    );
 
     test('detects available update and updates status', () async {
       const manifest = UpdateManifest(
@@ -137,11 +152,14 @@ void main() {
         targetAndroidSdk: 36,
         packageId: 'in.anisparvez.media_server_client',
         apkUrl: '/api/app/download?channel=developer',
-        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        sha256:
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         fileSizeBytes: 52428800,
         releaseNotes: '• New feature',
       );
-      fakeRepo.manifestToReturn = const ManifestValidationResult.valid(manifest);
+      fakeRepo.manifestToReturn = const ManifestValidationResult.valid(
+        manifest,
+      );
 
       final container = createContainer();
       final controller = container.read(updateControllerProvider.notifier);
@@ -170,11 +188,17 @@ void main() {
       final container = createContainer();
       final controller = container.read(updateControllerProvider.notifier);
       await controller.init();
-      expect(container.read(updateControllerProvider).installedVersionCode, 103);
+      expect(
+        container.read(updateControllerProvider).installedVersionCode,
+        103,
+      );
 
       // User switches to Production channel
       await controller.switchChannel(AppChannel.production);
-      expect(container.read(updateControllerProvider).activeChannel, AppChannel.production);
+      expect(
+        container.read(updateControllerProvider).activeChannel,
+        AppChannel.production,
+      );
 
       // Case 1: Server offers older Production 100
       // Manifest validation must reject this (versionCode 100 <= 103)
@@ -187,7 +211,8 @@ void main() {
         'targetAndroidSdk': 36,
         'packageId': 'in.anisparvez.media_server_client',
         'apkUrl': '/api/app/download?channel=production',
-        'sha256': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        'sha256':
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         'fileSizeBytes': 50000000,
         'releaseNotes': 'Old release',
       };
@@ -197,7 +222,10 @@ void main() {
         installedVersionCode: 103,
       );
       expect(rejection.isValid, isFalse);
-      expect(rejection.errorMessage, contains('not newer than installed code 103'));
+      expect(
+        rejection.errorMessage,
+        contains('not newer than installed code 103'),
+      );
 
       // Case 2: Server publishes new Production 104
       // Manifest validation MUST accept this (versionCode 104 > 103)
@@ -210,7 +238,8 @@ void main() {
         'targetAndroidSdk': 36,
         'packageId': 'in.anisparvez.media_server_client',
         'apkUrl': '/api/app/download?channel=production',
-        'sha256': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        'sha256':
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         'fileSizeBytes': 52000000,
         'releaseNotes': 'New Production 104 release',
       };
@@ -226,8 +255,14 @@ void main() {
       // Execute update check with acceptance manifest
       fakeRepo.manifestToReturn = acceptance;
       await controller.checkForUpdates(isManual: true);
-      expect(container.read(updateControllerProvider).status, UpdateStatus.updateAvailable);
-      expect(container.read(updateControllerProvider).availableManifest?.versionCode, 104);
+      expect(
+        container.read(updateControllerProvider).status,
+        UpdateStatus.updateAvailable,
+      );
+      expect(
+        container.read(updateControllerProvider).availableManifest?.versionCode,
+        104,
+      );
     });
   });
 }

@@ -9,6 +9,7 @@ import 'package:media_server_client/features/auth/domain/models/user_identity.da
 import 'package:media_server_client/features/auth/data/auth_repository.dart';
 import 'package:media_server_client/features/auth/data/auth_secure_storage.dart';
 import 'package:media_server_client/features/auth/presentation/providers/auth_providers.dart';
+
 import 'auth_secure_storage_test.dart';
 
 class FakeAuthRepository extends AuthRepository {
@@ -37,7 +38,9 @@ class FakeAuthRepository extends AuthRepository {
   }
 
   @override
-  Future<({UserIdentity identity, String sessionToken})> loginWithPin(String pin) async {
+  Future<({UserIdentity identity, String sessionToken})> loginWithPin(
+    String pin,
+  ) async {
     if (shouldThrowOnLogin) {
       throw const UnauthorizedException('Invalid PIN');
     }
@@ -67,7 +70,9 @@ void main() {
     mockSecureStorage = MockSecureStorage();
     authSecureStorage = AuthSecureStorage(secureStorage: mockSecureStorage);
 
-    final deviceService = DeviceIdentityService(secureStorage: mockSecureStorage);
+    final deviceService = DeviceIdentityService(
+      secureStorage: mockSecureStorage,
+    );
     final interceptor = DeviceAuthInterceptor(deviceService);
     final apiClient = ApiClient(
       baseUrl: 'http://127.0.0.1:8000',
@@ -100,17 +105,20 @@ void main() {
       expect(state.isAuthenticated, isFalse);
     });
 
-    test('hydrate transitions to unauthenticated when storage is empty', () async {
-      final container = createContainer();
-      final notifier = container.read(authNotifierProvider.notifier);
+    test(
+      'hydrate transitions to unauthenticated when storage is empty',
+      () async {
+        final container = createContainer();
+        final notifier = container.read(authNotifierProvider.notifier);
 
-      await notifier.hydrate();
+        await notifier.hydrate();
 
-      final state = container.read(authNotifierProvider);
-      expect(state.status, equals(AuthStatus.unauthenticated));
-      expect(state.isAuthenticated, isFalse);
-      expect(state.sessionToken, isNull);
-    });
+        final state = container.read(authNotifierProvider);
+        expect(state.status, equals(AuthStatus.unauthenticated));
+        expect(state.isAuthenticated, isFalse);
+        expect(state.sessionToken, isNull);
+      },
+    );
 
     test('hydrate restores authenticated state when valid token and identity exist', () async {
       await authSecureStorage.saveSessionToken('sess_stored_valid');
@@ -208,7 +216,10 @@ void main() {
       expect(state.status, equals(AuthStatus.authenticated));
       expect(state.identity?.email, equals('google_user@gmail.com'));
       expect(state.sessionToken, equals('sess_oauth_token_777'));
-      expect(await authSecureStorage.getSessionToken(), equals('sess_oauth_token_777'));
+      expect(
+        await authSecureStorage.getSessionToken(),
+        equals('sess_oauth_token_777'),
+      );
     });
 
     test('verifyAndUnlockAdminPin sets activeAdminPin on success', () async {
@@ -217,7 +228,10 @@ void main() {
       final container = createContainer();
       final notifier = container.read(authNotifierProvider.notifier);
 
-      final ok = await notifier.verifyAndUnlockAdminPin('999999', remember: true);
+      final ok = await notifier.verifyAndUnlockAdminPin(
+        '999999',
+        remember: true,
+      );
 
       expect(ok, isTrue);
       final state = container.read(authNotifierProvider);

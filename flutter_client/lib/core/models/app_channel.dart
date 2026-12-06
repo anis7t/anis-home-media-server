@@ -1,7 +1,15 @@
 /// Release and update channels for Anis' Home Media Server.
 enum AppChannel {
-  production('production', 'Production', 'Stable releases for normal daily use.'),
-  developer('developer', 'Developer', 'Latest development builds with active changes.');
+  production(
+    'production',
+    'Production',
+    'Stable releases for normal daily use.',
+  ),
+  developer(
+    'developer',
+    'Developer',
+    'Latest development builds with active changes.',
+  );
 
   final String id;
   final String displayName;
@@ -23,7 +31,10 @@ enum AppChannel {
   /// Initial default channel determined at compile time via `--dart-define=APP_CHANNEL=...`.
   /// Used solely as the initial default when no persisted user selection exists.
   static AppChannel get compileTimeDefault {
-    const defined = String.fromEnvironment('APP_CHANNEL', defaultValue: 'production');
+    const defined = String.fromEnvironment(
+      'APP_CHANNEL',
+      defaultValue: 'production',
+    );
     return fromString(defined);
   }
 }

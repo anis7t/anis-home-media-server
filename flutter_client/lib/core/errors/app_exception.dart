@@ -4,11 +4,7 @@ class AppException implements Exception {
   final int? statusCode;
   final dynamic details;
 
-  const AppException(
-    this.message, {
-    this.statusCode,
-    this.details,
-  });
+  const AppException(this.message, {this.statusCode, this.details});
 
   @override
   String toString() {
@@ -36,5 +32,9 @@ class ValidationException extends AppException {
 }
 
 class UnauthorizedException extends AppException {
-  const UnauthorizedException(super.message, {super.statusCode = 401, super.details});
+  const UnauthorizedException(
+    super.message, {
+    super.statusCode = 401,
+    super.details,
+  });
 }

@@ -7,6 +7,7 @@ import 'package:media_server_client/core/errors/app_exception.dart';
 import 'package:media_server_client/core/storage/device_identity_service.dart';
 import 'package:media_server_client/features/auth/data/auth_repository.dart';
 import 'package:media_server_client/features/auth/data/auth_secure_storage.dart';
+
 import 'auth_secure_storage_test.dart';
 
 void main() {
@@ -87,73 +88,79 @@ void main() {
       expect(identity.oauthConfigured, isTrue);
     });
 
-    test('getMe returns UserIdentity.guest on 401 or unauthenticated response', () async {
-      final apiClient = createMockApiClient((options) async {
-        return Response(
-          requestOptions: options,
-          statusCode: 200,
-          data: {
-            'authenticated': false,
-            'email': null,
-            'role': null,
-            'is_admin': false,
-          },
-        );
-      });
-
-      final repository = AuthRepository(
-        apiClient: apiClient,
-        secureStorage: authSecureStorage,
-      );
-
-      final identity = await repository.getMe();
-      expect(identity.role, equals('guest'));
-      expect(identity.isAdmin, isFalse);
-      expect(identity.email, isNull);
-    });
-
-    test('loginWithPin extracts session token and saves to secure storage', () async {
-      const pin = '432109';
-      const expectedToken = 'sess_pin_987654321';
-
-      final apiClient = createMockApiClient((options) async {
-        expect(options.path, equals(ApiEndpoints.adminOtpVerify));
-        expect(options.data, equals({'otp': pin}));
-
-        return Response(
-          requestOptions: options,
-          statusCode: 200,
-          data: {
-            'success': true,
-            'session_token': expectedToken,
-            'user': {
-              'id': 1,
-              'email': 'admin@localhost',
-              'role': 'admin',
-              'is_admin': true,
+    test(
+      'getMe returns UserIdentity.guest on 401 or unauthenticated response',
+      () async {
+        final apiClient = createMockApiClient((options) async {
+          return Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {
+              'authenticated': false,
+              'email': null,
+              'role': null,
+              'is_admin': false,
             },
-          },
-          headers: Headers.fromMap({
-            'set-cookie': ['session_token=$expectedToken; Path=/; HttpOnly'],
-          }),
+          );
+        });
+
+        final repository = AuthRepository(
+          apiClient: apiClient,
+          secureStorage: authSecureStorage,
         );
-      });
 
-      final repository = AuthRepository(
-        apiClient: apiClient,
-        secureStorage: authSecureStorage,
-      );
+        final identity = await repository.getMe();
+        expect(identity.role, equals('guest'));
+        expect(identity.isAdmin, isFalse);
+        expect(identity.email, isNull);
+      },
+    );
 
-      final result = await repository.loginWithPin(pin);
+    test(
+      'loginWithPin extracts session token and saves to secure storage',
+      () async {
+        const pin = '432109';
+        const expectedToken = 'sess_pin_987654321';
 
-      expect(result.sessionToken, equals(expectedToken));
-      expect(result.identity.isAdmin, isTrue);
-      expect(result.identity.role, equals('admin'));
+        final apiClient = createMockApiClient((options) async {
+          expect(options.path, equals(ApiEndpoints.adminOtpVerify));
+          expect(options.data, equals({'otp': pin}));
 
-      // Check secure storage was updated
-      final storedToken = await authSecureStorage.getSessionToken();
-      expect(storedToken, equals(expectedToken));
-    });
+          return Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {
+              'success': true,
+              'session_token': expectedToken,
+              'user': {
+                'id': 1,
+                'email': 'admin@localhost',
+                'role': 'admin',
+                'is_admin': true,
+              },
+            },
+            headers: Headers.fromMap({
+              'set-cookie': ['session_token=$expectedToken; Path=/; HttpOnly'],
+            }),
+          );
+        });
+
+        final repository = AuthRepository(
+          apiClient: apiClient,
+          secureStorage: authSecureStorage,
+        );
+
+        final result = await repository.loginWithPin(pin);
+
+        expect(result.sessionToken, equals(expectedToken));
+        expect(result.identity.isAdmin, isTrue);
+        expect(result.identity.role, equals('admin'));
+
+        // Check secure storage was updated
+        final storedToken = await authSecureStorage.getSessionToken();
+        expect(storedToken, equals(expectedToken));
+      },
+    );
 
     test('loginWithPin throws ValidationException on empty input', () async {
       final apiClient = createMockApiClient((options) async {
@@ -215,31 +222,34 @@ void main() {
       expect(isAuthorized, isTrue);
     });
 
-    test('logout calls remote endpoint and purges local secure storage', () async {
-      await authSecureStorage.saveSessionToken('sess_to_delete');
-      await authSecureStorage.saveAdminPin('pin_to_delete');
+    test(
+      'logout calls remote endpoint and purges local secure storage',
+      () async {
+        await authSecureStorage.saveSessionToken('sess_to_delete');
+        await authSecureStorage.saveAdminPin('pin_to_delete');
 
-      bool logoutEndpointCalled = false;
-      final apiClient = createMockApiClient((options) async {
-        expect(options.path, equals(ApiEndpoints.logout));
-        logoutEndpointCalled = true;
-        return Response(
-          requestOptions: options,
-          statusCode: 200,
-          data: {'success': true},
+        bool logoutEndpointCalled = false;
+        final apiClient = createMockApiClient((options) async {
+          expect(options.path, equals(ApiEndpoints.logout));
+          logoutEndpointCalled = true;
+          return Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {'success': true},
+          );
+        });
+
+        final repository = AuthRepository(
+          apiClient: apiClient,
+          secureStorage: authSecureStorage,
         );
-      });
 
-      final repository = AuthRepository(
-        apiClient: apiClient,
-        secureStorage: authSecureStorage,
-      );
+        await repository.logout();
 
-      await repository.logout();
-
-      expect(logoutEndpointCalled, isTrue);
-      expect(await authSecureStorage.getSessionToken(), isNull);
-      expect(await authSecureStorage.getAdminPin(), isNull);
-    });
+        expect(logoutEndpointCalled, isTrue);
+        expect(await authSecureStorage.getSessionToken(), isNull);
+        expect(await authSecureStorage.getAdminPin(), isNull);
+      },
+    );
   });
 }

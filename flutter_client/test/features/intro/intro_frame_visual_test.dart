@@ -87,7 +87,21 @@ const int kLastClosedFrame = 57;
 /// The full closed-curtain window is available with
 /// `MEDIA_SERVER_INTRO_VISUAL=all`.
 const List<int> kDefaultFrames = [
-  0, 4, 8, 12, 16, 19, 22, 26, 30, 34, 38, 42, 47, 52, 57,
+  0,
+  4,
+  8,
+  12,
+  16,
+  19,
+  22,
+  26,
+  30,
+  34,
+  38,
+  42,
+  47,
+  52,
+  57,
 ];
 
 /// The archived frames are at 30 fps.
@@ -157,7 +171,9 @@ class _ArchivedComparator extends GoldenFileComparator {
     final t = index / kFps;
 
     final rendered = await _decodePngBytes(imageBytes);
-    final archived = await _decodePng(File('$kArchivedDir/${aspect.dir}/$name'));
+    final archived = await _decodePng(
+      File('$kArchivedDir/${aspect.dir}/$name'),
+    );
     final result = await _compare(rendered, archived, exclude: exclude);
     rendered.dispose();
     archived.dispose();
@@ -278,10 +294,7 @@ void main() {
           debugShowCheckedModeBanner: false,
           home: RepaintBoundary(
             key: captureKey,
-            child: BrandIntroOverlay(
-              key: overlayKey,
-              onFinished: () {},
-            ),
+            child: BrandIntroOverlay(key: overlayKey, onFinished: () {}),
           ),
         ),
       );
@@ -320,24 +333,30 @@ void main() {
       final report = results
           .map(
             (r) =>
-              '  t=${r.t.toStringAsFixed(3)}  mean ${r.mean.toStringAsFixed(2)}  '
-              'within ${(r.within * 100).toStringAsFixed(1)}%',
+                '  t=${r.t.toStringAsFixed(3)}  mean ${r.mean.toStringAsFixed(2)}  '
+                'within ${(r.within * 100).toStringAsFixed(1)}%',
           )
           .join('\n');
       // ignore: avoid_print
-      print('\nThe ${aspect.name} sequence, against the archived original:\n'
-          '$report\n');
+      print(
+        '\nThe ${aspect.name} sequence, against the archived original:\n'
+        '$report\n',
+      );
 
       const limits = kLimits;
       for (final r in results) {
         if (r.mean > limits.mean) {
-          fail('at t=${r.t} the mean error is ${r.mean.toStringAsFixed(2)}, over '
-              'the ${limits.mean} limit');
+          fail(
+            'at t=${r.t} the mean error is ${r.mean.toStringAsFixed(2)}, over '
+            'the ${limits.mean} limit',
+          );
         }
         if (r.within < limits.within) {
-          fail('at t=${r.t} only ${(r.within * 100).toStringAsFixed(1)}% of the '
-              'pixels are within $kPixelTolerance, over the '
-              '${(limits.within * 100).toStringAsFixed(1)}% limit');
+          fail(
+            'at t=${r.t} only ${(r.within * 100).toStringAsFixed(1)}% of the '
+            'pixels are within $kPixelTolerance, over the '
+            '${(limits.within * 100).toStringAsFixed(1)}% limit',
+          );
         }
       }
     });

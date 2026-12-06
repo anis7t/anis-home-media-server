@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/api/api_client.dart';
 import '../../../../core/api/api_endpoints.dart';
 import '../../../../core/errors/app_exception.dart';
@@ -80,9 +81,7 @@ class LibraryRepository {
     try {
       final response = await _dio.post(
         ApiEndpoints.scan,
-        options: Options(
-          receiveTimeout: const Duration(seconds: 60),
-        ),
+        options: Options(receiveTimeout: const Duration(seconds: 60)),
       );
       return response.statusCode == 200 || response.statusCode == 202;
     } on DioException catch (e) {
@@ -102,7 +101,9 @@ class LibraryRepository {
     await _ensureBaseUrl();
     try {
       final encoded = Uri.encodeComponent(filename);
-      final response = await _dio.post('${ApiEndpoints.transcodeStart}/$encoded');
+      final response = await _dio.post(
+        '${ApiEndpoints.transcodeStart}/$encoded',
+      );
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -114,7 +115,9 @@ class LibraryRepository {
     await _ensureBaseUrl();
     try {
       final encoded = Uri.encodeComponent(filename);
-      final response = await _dio.get('${ApiEndpoints.transcodeStatus}/$encoded');
+      final response = await _dio.get(
+        '${ApiEndpoints.transcodeStatus}/$encoded',
+      );
       if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
         return response.data as Map<String, dynamic>;
       }

@@ -1,13 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Represents the mutually exclusive visual state of the player's central overlay.
-enum PlaybackOverlayType {
-  none,
-  opening,
-  buffering,
-  seeking,
-  toast,
-}
+enum PlaybackOverlayType { none, opening, buffering, seeking, toast }
 
 /// Immutable status value describing the active central playback overlay.
 class PlaybackOverlayStatus {

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../core/constants/storage_keys.dart';
 
 /// Hardware-backed secure storage service for authentication credentials.
@@ -8,13 +9,10 @@ class AuthSecureStorage {
   final FlutterSecureStorage _secureStorage;
   final SharedPreferences? prefs;
 
-  AuthSecureStorage({
-    FlutterSecureStorage? secureStorage,
-    this.prefs,
-  })  : _secureStorage = secureStorage ??
-            const FlutterSecureStorage(
-              aOptions: AndroidOptions(),
-            );
+  AuthSecureStorage({FlutterSecureStorage? secureStorage, this.prefs})
+    : _secureStorage =
+          secureStorage ??
+          const FlutterSecureStorage(aOptions: AndroidOptions());
 
   /// Retrieves the active persistent session token.
   Future<String?> getSessionToken() async {
@@ -24,7 +22,9 @@ class AuthSecureStorage {
         return token;
       }
     } catch (e) {
-      debugPrint('[AuthSecureStorage] Failed to read session token from secure storage: $e');
+      debugPrint(
+        '[AuthSecureStorage] Failed to read session token from secure storage: $e',
+      );
     }
 
     // Fallback check in SharedPreferences in case secure storage failed
@@ -41,7 +41,9 @@ class AuthSecureStorage {
     try {
       await _secureStorage.write(key: StorageKeys.sessionToken, value: token);
     } catch (e) {
-      debugPrint('[AuthSecureStorage] Failed to write session token to secure storage: $e');
+      debugPrint(
+        '[AuthSecureStorage] Failed to write session token to secure storage: $e',
+      );
       // Fallback to SharedPreferences
       try {
         final p = prefs ?? await SharedPreferences.getInstance();
@@ -55,7 +57,9 @@ class AuthSecureStorage {
     try {
       await _secureStorage.delete(key: StorageKeys.sessionToken);
     } catch (e) {
-      debugPrint('[AuthSecureStorage] Failed to delete session token from secure storage: $e');
+      debugPrint(
+        '[AuthSecureStorage] Failed to delete session token from secure storage: $e',
+      );
     }
     try {
       final p = prefs ?? await SharedPreferences.getInstance();

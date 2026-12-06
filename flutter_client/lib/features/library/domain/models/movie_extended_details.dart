@@ -7,11 +7,7 @@ class CastMember {
   final String? character;
   final String? profilePath;
 
-  const CastMember({
-    required this.name,
-    this.character,
-    this.profilePath,
-  });
+  const CastMember({required this.name, this.character, this.profilePath});
 
   /// Full TMDb profile image URL (w185 thumbnail size).
   String? get profileUrl => (profilePath != null && profilePath!.isNotEmpty)
@@ -27,11 +23,7 @@ class CastMember {
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'name': name,
-      'character': character,
-      'profile_path': profilePath,
-    };
+    return {'name': name, 'character': character, 'profile_path': profilePath};
   }
 }
 

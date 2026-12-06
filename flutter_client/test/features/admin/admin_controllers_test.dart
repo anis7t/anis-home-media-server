@@ -52,7 +52,10 @@ class _FakeAdminRepository extends Fake implements AdminRepository {
   }
 
   @override
-  Future<PurgeResult> purgeOrphanedCaches({bool dryRun = false, String? adminPin}) async {
+  Future<PurgeResult> purgeOrphanedCaches({
+    bool dryRun = false,
+    String? adminPin,
+  }) async {
     return const PurgeResult(freedBytes: 1024, purgedCount: 1, dryRun: false);
   }
 
@@ -70,8 +73,18 @@ class _FakeAdminRepository extends Fake implements AdminRepository {
         overallEtaSeconds: 60,
         overallEtaStr: '1m',
         hardwareEngine: DualGpuHardwareInfo(
-          primary: GpuEngineStatus(name: 'GPU 1', adapter: 1, backend: 'AMF', status: 'Active'),
-          secondary: GpuEngineStatus(name: 'GPU 2', adapter: 0, backend: 'AMF', status: 'Idle'),
+          primary: GpuEngineStatus(
+            name: 'GPU 1',
+            adapter: 1,
+            backend: 'AMF',
+            status: 'Active',
+          ),
+          secondary: GpuEngineStatus(
+            name: 'GPU 2',
+            adapter: 0,
+            backend: 'AMF',
+            status: 'Idle',
+          ),
         ),
       ),
       activeJobs: [],
@@ -139,7 +152,11 @@ class _FakeAdminRepository extends Fake implements AdminRepository {
   Future<bool> updateAdminPin(String currentPin, String newPin) async => true;
 
   @override
-  Future<AuditLogResponse> getAuditLogs({int limit = 50, int offset = 0, String? action}) async {
+  Future<AuditLogResponse> getAuditLogs({
+    int limit = 50,
+    int offset = 0,
+    String? action,
+  }) async {
     return const AuditLogResponse(logs: [], total: 0, limit: 50, offset: 0);
   }
 }
@@ -153,53 +170,72 @@ void main() {
     fakeRepo = _FakeAdminRepository();
   });
 
-  test('StorageNotifier loads report, updates retention, and purges orphans', () async {
-    final container = ProviderContainer(
-      overrides: [
-        storageControllerProvider.overrideWith(() => StorageNotifier(fakeRepo)),
-      ],
-    );
-    addTearDown(container.dispose);
+  test(
+    'StorageNotifier loads report, updates retention, and purges orphans',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          storageControllerProvider.overrideWith(
+            () => StorageNotifier(fakeRepo),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
 
-    // Initial load
-    await container.read(storageControllerProvider.notifier).refresh();
-    final state = container.read(storageControllerProvider);
-    expect(state.isLoading, isFalse);
-    expect(state.report?.storage.percent, 50.0);
-    expect(state.settings?.retentionPolicy, 'keep');
+      // Initial load
+      await container.read(storageControllerProvider.notifier).refresh();
+      final state = container.read(storageControllerProvider);
+      expect(state.isLoading, isFalse);
+      expect(state.report?.storage.percent, 50.0);
+      expect(state.settings?.retentionPolicy, 'keep');
 
-    // Update retention
-    final updated = await container.read(storageControllerProvider.notifier).setRetentionPolicy('purge_cache');
-    expect(updated, isTrue);
+      // Update retention
+      final updated = await container
+          .read(storageControllerProvider.notifier)
+          .setRetentionPolicy('purge_cache');
+      expect(updated, isTrue);
 
-    // Purge orphans
-    final purgeResult = await container.read(storageControllerProvider.notifier).purgeOrphans();
-    expect(purgeResult?.freedBytes, 1024);
-  });
+      // Purge orphans
+      final purgeResult = await container
+          .read(storageControllerProvider.notifier)
+          .purgeOrphans();
+      expect(purgeResult?.freedBytes, 1024);
+    },
+  );
 
   test('TranscodeDashboardNotifier loads dashboard and cancels job', () async {
     final container = ProviderContainer(
       overrides: [
-        transcodeDashboardControllerProvider.overrideWith(() => TranscodeDashboardNotifier(fakeRepo)),
+        transcodeDashboardControllerProvider.overrideWith(
+          () => TranscodeDashboardNotifier(fakeRepo),
+        ),
       ],
     );
     addTearDown(container.dispose);
 
-    await container.read(transcodeDashboardControllerProvider.notifier).refresh();
+    await container
+        .read(transcodeDashboardControllerProvider.notifier)
+        .refresh();
     final state = container.read(transcodeDashboardControllerProvider);
     expect(state.data?.summary.activeCount, 1);
 
-    final canceled = await container.read(transcodeDashboardControllerProvider.notifier).cancelJob('movie.mkv');
+    final canceled = await container
+        .read(transcodeDashboardControllerProvider.notifier)
+        .cancelJob('movie.mkv');
     expect(canceled, isTrue);
 
-    final swept = await container.read(transcodeDashboardControllerProvider.notifier).sweepStaleJobs();
+    final swept = await container
+        .read(transcodeDashboardControllerProvider.notifier)
+        .sweepStaleJobs();
     expect(swept, isTrue);
   });
 
   test('ConnectedDevicesNotifier renames and deletes device', () async {
     final container = ProviderContainer(
       overrides: [
-        connectedDevicesControllerProvider.overrideWith(() => ConnectedDevicesNotifier(fakeRepo)),
+        connectedDevicesControllerProvider.overrideWith(
+          () => ConnectedDevicesNotifier(fakeRepo),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -208,29 +244,41 @@ void main() {
     final state = container.read(connectedDevicesControllerProvider);
     expect(state.data?.devices.length, 1);
 
-    final renamed = await container.read(connectedDevicesControllerProvider.notifier).renameDevice('d1', 'Living Room');
+    final renamed = await container
+        .read(connectedDevicesControllerProvider.notifier)
+        .renameDevice('d1', 'Living Room');
     expect(renamed, isTrue);
 
-    final deleted = await container.read(connectedDevicesControllerProvider.notifier).deleteDevice('d1');
+    final deleted = await container
+        .read(connectedDevicesControllerProvider.notifier)
+        .deleteDevice('d1');
     expect(deleted, isTrue);
   });
 
   test('LibraryMaintenanceNotifier triggers scan and rotates PIN', () async {
     final container = ProviderContainer(
       overrides: [
-        libraryMaintenanceControllerProvider.overrideWith(() => LibraryMaintenanceNotifier(fakeRepo)),
+        libraryMaintenanceControllerProvider.overrideWith(
+          () => LibraryMaintenanceNotifier(fakeRepo),
+        ),
       ],
     );
     addTearDown(container.dispose);
 
-    await container.read(libraryMaintenanceControllerProvider.notifier).refresh();
+    await container
+        .read(libraryMaintenanceControllerProvider.notifier)
+        .refresh();
     final state = container.read(libraryMaintenanceControllerProvider);
     expect(state.scanStatus?.moviesIndexed, 10);
 
-    final triggered = await container.read(libraryMaintenanceControllerProvider.notifier).triggerScan();
+    final triggered = await container
+        .read(libraryMaintenanceControllerProvider.notifier)
+        .triggerScan();
     expect(triggered, isTrue);
 
-    final pinRotated = await container.read(libraryMaintenanceControllerProvider.notifier).changeAdminPin('0000', '1234');
+    final pinRotated = await container
+        .read(libraryMaintenanceControllerProvider.notifier)
+        .changeAdminPin('0000', '1234');
     expect(pinRotated, isTrue);
   });
 

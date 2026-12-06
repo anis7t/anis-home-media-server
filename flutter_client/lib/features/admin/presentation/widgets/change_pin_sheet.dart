@@ -43,10 +43,16 @@ class ChangePinSheet extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: AppColors.brandRed.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.brandRed.withValues(alpha: 0.3)),
+                  border: Border.all(
+                    color: AppColors.brandRed.withValues(alpha: 0.3),
+                  ),
                 ),
                 child: const Center(
-                  child: Icon(Icons.shield_rounded, color: AppColors.brandRed, size: 20),
+                  child: Icon(
+                    Icons.shield_rounded,
+                    color: AppColors.brandRed,
+                    size: 20,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -66,7 +72,11 @@ class ChangePinSheet extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.info_outline_rounded, size: 18, color: AppColors.brandRed),
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      size: 18,
+                      color: AppColors.brandRed,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       'Static PIN Decommissioned',
@@ -98,9 +108,14 @@ class ChangePinSheet extends StatelessWidget {
                 backgroundColor: AppColors.brandRed,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
-              child: const Text('Got it', style: TextStyle(fontWeight: FontWeight.w700)),
+              child: const Text(
+                'Got it',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
           ),
         ],

@@ -63,24 +63,30 @@ void main() {
   });
 
   group('DeviceCapabilityService Tests', () {
-    test('detect reads SharedPreferences debug override when set to true', () async {
-      SharedPreferences.setMockInitialValues({
-        StorageKeys.debugTvModeOverride: true,
-      });
-      final prefs = await SharedPreferences.getInstance();
-      final caps = await DeviceCapabilityService.detect(prefs: prefs);
-      expect(caps.isTv, isTrue);
-    });
+    test(
+      'detect reads SharedPreferences debug override when set to true',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          StorageKeys.debugTvModeOverride: true,
+        });
+        final prefs = await SharedPreferences.getInstance();
+        final caps = await DeviceCapabilityService.detect(prefs: prefs);
+        expect(caps.isTv, isTrue);
+      },
+    );
 
-    test('detect reads SharedPreferences debug override when set to false', () async {
-      SharedPreferences.setMockInitialValues({
-        StorageKeys.debugTvModeOverride: false,
-      });
-      final prefs = await SharedPreferences.getInstance();
-      final caps = await DeviceCapabilityService.detect(prefs: prefs);
-      expect(caps.isTv, isFalse);
-      expect(caps.hasTouchscreen, isTrue);
-    });
+    test(
+      'detect reads SharedPreferences debug override when set to false',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          StorageKeys.debugTvModeOverride: false,
+        });
+        final prefs = await SharedPreferences.getInstance();
+        final caps = await DeviceCapabilityService.detect(prefs: prefs);
+        expect(caps.isTv, isFalse);
+        expect(caps.hasTouchscreen, isTrue);
+      },
+    );
 
     test('Riverpod providers reflect active capabilities', () {
       final container = ProviderContainer(

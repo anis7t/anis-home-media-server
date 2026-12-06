@@ -1,9 +1,4 @@
-enum ConnectionStatus {
-  untested,
-  testing,
-  connected,
-  failed,
-}
+enum ConnectionStatus { untested, testing, connected, failed }
 
 class ServerConnectionState {
   final String serverUrl;

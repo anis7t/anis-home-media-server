@@ -10,10 +10,9 @@ import 'package:flutter/services.dart';
 /// a desktop host or widget test has no plugin.
 class MediaVolumeService {
   MediaVolumeService({MethodChannel? channel})
-      : _channel = channel ??
-            const MethodChannel(
-              'in.anisparvez.media_server_client/media_volume',
-            );
+    : _channel =
+          channel ??
+          const MethodChannel('in.anisparvez.media_server_client/media_volume');
 
   final MethodChannel _channel;
 

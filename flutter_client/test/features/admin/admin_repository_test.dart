@@ -6,6 +6,7 @@ import 'package:media_server_client/core/api/api_interceptors.dart';
 import 'package:media_server_client/core/storage/device_identity_service.dart';
 import 'package:media_server_client/features/admin/data/admin_repository.dart';
 import 'package:media_server_client/features/auth/data/auth_secure_storage.dart';
+
 import '../auth/auth_secure_storage_test.dart';
 
 void main() {
@@ -88,57 +89,67 @@ void main() {
       expect(report.audit.totalOrphanedBytes, 1024);
     });
 
-    test('getStorageSettings and updateStorageSettings work as expected', () async {
-      final apiClient = createMockApiClient((options) async {
-        if (options.method == 'GET') {
-          expect(options.path, equals(ApiEndpoints.storageSettings));
+    test(
+      'getStorageSettings and updateStorageSettings work as expected',
+      () async {
+        final apiClient = createMockApiClient((options) async {
+          if (options.method == 'GET') {
+            expect(options.path, equals(ApiEndpoints.storageSettings));
+            return Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'retention_policy': 'keep',
+                'allowed_policies': ['keep', 'archive', 'purge_cache'],
+                'archive_dir': '',
+              },
+            );
+          } else {
+            expect(options.path, equals(ApiEndpoints.storageSettings));
+            expect((options.data as Map)['retention_policy'], 'purge_cache');
+            return Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'success': true},
+            );
+          }
+        });
+
+        final repo = AdminRepository(apiClient);
+        final settings = await repo.getStorageSettings();
+        expect(settings.retentionPolicy, 'keep');
+
+        final updated = await repo.updateStorageSettings('purge_cache');
+        expect(updated, isTrue);
+      },
+    );
+
+    test(
+      'purgeOrphanedCaches calls purge endpoint with dry_run flag',
+      () async {
+        final apiClient = createMockApiClient((options) async {
+          expect(options.path, equals(ApiEndpoints.storagePurgeOrphans));
+          expect((options.data as Map)['dry_run'], isFalse);
           return Response(
             requestOptions: options,
             statusCode: 200,
             data: {
-              'retention_policy': 'keep',
-              'allowed_policies': ['keep', 'archive', 'purge_cache'],
-              'archive_dir': '',
+              'success': true,
+              'result': {
+                'freed_bytes': 4096,
+                'purged_count': 2,
+                'dry_run': false,
+              },
             },
           );
-        } else {
-          expect(options.path, equals(ApiEndpoints.storageSettings));
-          expect((options.data as Map)['retention_policy'], 'purge_cache');
-          return Response(requestOptions: options, statusCode: 200, data: {'success': true});
-        }
-      });
+        });
 
-      final repo = AdminRepository(apiClient);
-      final settings = await repo.getStorageSettings();
-      expect(settings.retentionPolicy, 'keep');
-
-      final updated = await repo.updateStorageSettings('purge_cache');
-      expect(updated, isTrue);
-    });
-
-    test('purgeOrphanedCaches calls purge endpoint with dry_run flag', () async {
-      final apiClient = createMockApiClient((options) async {
-        expect(options.path, equals(ApiEndpoints.storagePurgeOrphans));
-        expect((options.data as Map)['dry_run'], isFalse);
-        return Response(
-          requestOptions: options,
-          statusCode: 200,
-          data: {
-            'success': true,
-            'result': {
-              'freed_bytes': 4096,
-              'purged_count': 2,
-              'dry_run': false,
-            },
-          },
-        );
-      });
-
-      final repo = AdminRepository(apiClient);
-      final result = await repo.purgeOrphanedCaches(dryRun: false);
-      expect(result.freedBytes, 4096);
-      expect(result.purgedCount, 2);
-    });
+        final repo = AdminRepository(apiClient);
+        final result = await repo.purgeOrphanedCaches(dryRun: false);
+        expect(result.freedBytes, 4096);
+        expect(result.purgedCount, 2);
+      },
+    );
   });
 
   group('AdminRepository - Transcodes', () {
@@ -160,8 +171,18 @@ void main() {
               'overall_eta_seconds': 60.0,
               'overall_eta_str': '1m',
               'hardware_engine': {
-                'primary': {'name': 'GPU 1', 'adapter': 1, 'backend': 'AMF', 'status': 'Active'},
-                'secondary': {'name': 'GPU 2', 'adapter': 0, 'backend': 'AMF', 'status': 'Idle'},
+                'primary': {
+                  'name': 'GPU 1',
+                  'adapter': 1,
+                  'backend': 'AMF',
+                  'status': 'Active',
+                },
+                'secondary': {
+                  'name': 'GPU 2',
+                  'adapter': 0,
+                  'backend': 'AMF',
+                  'status': 'Idle',
+                },
               },
             },
             'active_jobs': [],
@@ -176,24 +197,35 @@ void main() {
       expect(data.summary.hardwareEngine.primary.name, 'GPU 1');
     });
 
-    test('cancelTranscodeJob and sweepStaleTranscodes post to backend', () async {
-      final apiClient = createMockApiClient((options) async {
-        if (options.path.contains('/cancel')) {
-          expect(options.path, contains('test.mkv'));
-          return Response(requestOptions: options, statusCode: 200, data: {'success': true});
-        } else {
-          expect(options.path, equals(ApiEndpoints.transcodeSweep));
-          return Response(requestOptions: options, statusCode: 200, data: {'success': true});
-        }
-      });
+    test(
+      'cancelTranscodeJob and sweepStaleTranscodes post to backend',
+      () async {
+        final apiClient = createMockApiClient((options) async {
+          if (options.path.contains('/cancel')) {
+            expect(options.path, contains('test.mkv'));
+            return Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'success': true},
+            );
+          } else {
+            expect(options.path, equals(ApiEndpoints.transcodeSweep));
+            return Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'success': true},
+            );
+          }
+        });
 
-      final repo = AdminRepository(apiClient);
-      final canceled = await repo.cancelTranscodeJob('test.mkv');
-      expect(canceled, isTrue);
+        final repo = AdminRepository(apiClient);
+        final canceled = await repo.cancelTranscodeJob('test.mkv');
+        expect(canceled, isTrue);
 
-      final swept = await repo.sweepStaleTranscodes();
-      expect(swept, isTrue);
-    });
+        final swept = await repo.sweepStaleTranscodes();
+        expect(swept, isTrue);
+      },
+    );
   });
 
   group('AdminRepository - Devices', () {
@@ -214,7 +246,7 @@ void main() {
                   'last_seen_ago': 'now',
                   'is_active': true,
                   'is_current': true,
-                }
+                },
               ],
               'stats': {
                 'total_devices': 1,
@@ -229,10 +261,18 @@ void main() {
           );
         } else if (options.path == ApiEndpoints.deviceRename) {
           expect((options.data as Map)['name'], 'Living Room TV');
-          return Response(requestOptions: options, statusCode: 200, data: {'success': true});
+          return Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {'success': true},
+          );
         } else {
           expect(options.path, equals(ApiEndpoints.deviceDelete));
-          return Response(requestOptions: options, statusCode: 200, data: {'success': true});
+          return Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {'success': true},
+          );
         }
       });
 
@@ -250,51 +290,57 @@ void main() {
   });
 
   group('AdminRepository - Library Maintenance & Security', () {
-    test('getScanStatus and triggerScan communicate with scan routes', () async {
-      final apiClient = createMockApiClient((options) async {
-        if (options.method == 'GET') {
-          return Response(
-            requestOptions: options,
-            statusCode: 200,
-            data: {
-              'status': 'idle',
-              'busy': false,
-              'files_discovered': 20,
-              'unindexed_discovered': 0,
-              'movies_indexed': 20,
-              'orphans_pruned': 0,
-              'subtitles_acquired': 15,
-              'errors': 0,
-            },
-          );
-        } else {
-          return Response(requestOptions: options, statusCode: 200, data: {'started': true});
-        }
-      });
+    test(
+      'getScanStatus and triggerScan communicate with scan routes',
+      () async {
+        final apiClient = createMockApiClient((options) async {
+          if (options.method == 'GET') {
+            return Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'status': 'idle',
+                'busy': false,
+                'files_discovered': 20,
+                'unindexed_discovered': 0,
+                'movies_indexed': 20,
+                'orphans_pruned': 0,
+                'subtitles_acquired': 15,
+                'errors': 0,
+              },
+            );
+          } else {
+            return Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'started': true},
+            );
+          }
+        });
 
-      final repo = AdminRepository(apiClient);
-      final status = await repo.getScanStatus();
-      expect(status.moviesIndexed, 20);
+        final repo = AdminRepository(apiClient);
+        final status = await repo.getScanStatus();
+        expect(status.moviesIndexed, 20);
 
-      final triggered = await repo.triggerScan();
-      expect(triggered, isTrue);
-    });
+        final triggered = await repo.triggerScan();
+        expect(triggered, isTrue);
+      },
+    );
 
     test('updateAdminPin and getAuditLogs succeed', () async {
       final apiClient = createMockApiClient((options) async {
         if (options.path == ApiEndpoints.adminPin) {
           expect((options.data as Map)['new_pin'], '9999');
-          return Response(requestOptions: options, statusCode: 200, data: {'success': true});
+          return Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {'success': true},
+          );
         } else {
           return Response(
             requestOptions: options,
             statusCode: 200,
-            data: {
-              'logs': [],
-              'total': 0,
-              'limit': 50,
-              'offset': 0,
-            },
+            data: {'logs': [], 'total': 0, 'limit': 50, 'offset': 0},
           );
         }
       });

@@ -556,6 +556,14 @@ pub fn create_app_full(
             get(routes::auth::mobile_oauth_callback_handler),
         )
         .route(
+            "/auth/app-callback",
+            get(routes::auth::mobile_app_link_fallback_handler),
+        )
+        .route(
+            "/.well-known/assetlinks.json",
+            get(routes::auth::assetlinks_handler),
+        )
+        .route(
             "/auth/logout",
             get(routes::auth::logout_handler).post(routes::auth::logout_handler),
         )

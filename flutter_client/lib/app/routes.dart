@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/admin/presentation/screens/admin_hub_screen.dart';
+import '../features/auth/data/oauth_launcher_service.dart';
 import '../features/auth/presentation/providers/auth_providers.dart';
 import '../features/connection/presentation/screens/connection_screen.dart';
 import '../features/home/presentation/screens/home_screen.dart';
@@ -32,15 +34,15 @@ class AppRoutes {
       initialLocation: initialLocation,
       redirect: (BuildContext context, GoRouterState state) {
         final uri = state.uri;
-        final isAuthCallback =
-            uri.scheme == 'ahms' ||
-            (uri.host == 'auth' && uri.path.contains('callback')) ||
-            uri.path.contains('/auth/callback') ||
-            uri.path == '/callback';
-
-        if (isAuthCallback) {
-          final token = uri.queryParameters['session_token'];
-          if (token != null && token.isNotEmpty) {
+        if (OAuthLauncherService.isAuthCallbackUri(
+          uri,
+          allowRelativeInternal: true,
+        )) {
+          final token = OAuthLauncherService.extractValidatedSessionToken(
+            uri,
+            allowRelativeInternal: true,
+          );
+          if (token != null) {
             onTokenReceived?.call(token);
           }
           return AppRoutes.settings;
@@ -52,9 +54,15 @@ class AppRoutes {
           '[AppRoutes] Unhandled navigation exception for ${state.uri}: ${state.error}',
         );
         final uri = state.uri;
-        if (uri.scheme == 'ahms' || uri.path.contains('callback')) {
-          final token = uri.queryParameters['session_token'];
-          if (token != null && token.isNotEmpty) {
+        if (OAuthLauncherService.isAuthCallbackUri(
+          uri,
+          allowRelativeInternal: true,
+        )) {
+          final token = OAuthLauncherService.extractValidatedSessionToken(
+            uri,
+            allowRelativeInternal: true,
+          );
+          if (token != null) {
             onTokenReceived?.call(token);
           }
           router.go(AppRoutes.settings);
@@ -63,12 +71,28 @@ class AppRoutes {
         router.go(AppRoutes.home);
       },
       routes: [
-        // Google OAuth & Custom Scheme Deep-Link Callback Redirection
+        // Google OAuth & Custom Scheme / App Link Callback Redirection
         GoRoute(
           path: '/auth/callback',
           redirect: (context, state) {
-            final token = state.uri.queryParameters['session_token'];
-            if (token != null && token.isNotEmpty) {
+            final token = OAuthLauncherService.extractValidatedSessionToken(
+              state.uri,
+              allowRelativeInternal: true,
+            );
+            if (token != null) {
+              onTokenReceived?.call(token);
+            }
+            return AppRoutes.settings;
+          },
+        ),
+        GoRoute(
+          path: OAuthLauncherService.appLinkPath,
+          redirect: (context, state) {
+            final token = OAuthLauncherService.extractValidatedSessionToken(
+              state.uri,
+              allowRelativeInternal: true,
+            );
+            if (token != null) {
               onTokenReceived?.call(token);
             }
             return AppRoutes.settings;
@@ -77,8 +101,11 @@ class AppRoutes {
         GoRoute(
           path: '/callback',
           redirect: (context, state) {
-            final token = state.uri.queryParameters['session_token'];
-            if (token != null && token.isNotEmpty) {
+            final token = OAuthLauncherService.extractValidatedSessionToken(
+              state.uri,
+              allowRelativeInternal: true,
+            );
+            if (token != null) {
               onTokenReceived?.call(token);
             }
             return AppRoutes.settings;
@@ -166,7 +193,11 @@ class AppRoutes {
           path: player,
           builder: (BuildContext context, GoRouterState state) {
             final extra = state.extra as Map<String, dynamic>?;
-            final query = state.uri.queryParameters;
+            // Only honor URL query parameter overrides in debug builds so
+            // external intents cannot inject arbitrary media/server URLs in release.
+            final query = kDebugMode
+                ? state.uri.queryParameters
+                : const <String, String>{};
             final providedUrl =
                 (extra?['mediaUrl'] as String?) ?? query['mediaUrl'];
             final serverParam =

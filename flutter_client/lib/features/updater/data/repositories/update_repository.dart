@@ -1,6 +1,8 @@
 import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+
 import '../../../../core/api/api_endpoints.dart';
 import '../../../../core/models/app_channel.dart';
 import '../../domain/models/update_manifest.dart';
@@ -38,17 +40,27 @@ class UpdateRepository {
           currentSdk: currentSdk,
         );
       } else if (response.statusCode == 404) {
-        return const ManifestValidationResult.invalid('No update manifest found on server for this channel');
+        return const ManifestValidationResult.invalid(
+          'No update manifest found on server for this channel',
+        );
       } else {
-        return ManifestValidationResult.invalid('Server returned HTTP ${response.statusCode}');
+        return ManifestValidationResult.invalid(
+          'Server returned HTTP ${response.statusCode}',
+        );
       }
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) {
-        return const ManifestValidationResult.invalid('No update available for this channel');
+        return const ManifestValidationResult.invalid(
+          'No update available for this channel',
+        );
       }
-      return ManifestValidationResult.invalid(e.message ?? 'Network connection failed during update check');
+      return ManifestValidationResult.invalid(
+        e.message ?? 'Network connection failed during update check',
+      );
     } catch (e) {
-      return ManifestValidationResult.invalid('Unexpected update check error: $e');
+      return ManifestValidationResult.invalid(
+        'Unexpected update check error: $e',
+      );
     }
   }
 

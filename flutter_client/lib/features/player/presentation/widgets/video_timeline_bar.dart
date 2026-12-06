@@ -33,7 +33,6 @@ class VideoTimelineBar extends StatefulWidget {
     this.dpadScrubPosition,
   });
 
-
   @override
   State<VideoTimelineBar> createState() => _VideoTimelineBarState();
 }
@@ -49,9 +48,11 @@ class _VideoTimelineBarState extends State<VideoTimelineBar> {
     final durationSec = widget.duration.inMilliseconds / 1000.0;
     if (durationSec <= 0) return null;
 
-    final interval = (meta != null ? (meta['interval'] as num?)?.toDouble() : null) ??
+    final interval =
+        (meta != null ? (meta['interval'] as num?)?.toDouble() : null) ??
         (durationSec < 1800 ? 5.0 : (durationSec < 7200 ? 10.0 : 15.0));
-    final count = (meta != null ? (meta['count'] as num?)?.toInt() : null) ??
+    final count =
+        (meta != null ? (meta['count'] as num?)?.toInt() : null) ??
         ((durationSec - 0.001) ~/ interval + 1);
 
     if (interval <= 0 || count <= 0) return null;
@@ -122,7 +123,9 @@ class _VideoTimelineBarState extends State<VideoTimelineBar> {
   }
 
   void _onHover(PointerHoverEvent event, double trackWidth) {
-    if (_isDragging || trackWidth <= 0 || widget.duration.inMilliseconds <= 0) return;
+    if (_isDragging || trackWidth <= 0 || widget.duration.inMilliseconds <= 0) {
+      return;
+    }
     final dx = event.localPosition.dx;
     final fraction = (dx / trackWidth).clamp(0.0, 1.0);
     final targetMs = (fraction * widget.duration.inMilliseconds).round();
@@ -160,8 +163,12 @@ class _VideoTimelineBarState extends State<VideoTimelineBar> {
     final playedMs = widget.position.inMilliseconds;
     final bufferedMs = widget.buffered.inMilliseconds;
 
-    final playedFraction = totalMs > 0 ? (playedMs / totalMs).clamp(0.0, 1.0) : 0.0;
-    final bufferedFraction = totalMs > 0 ? (bufferedMs / totalMs).clamp(0.0, 1.0) : 0.0;
+    final playedFraction = totalMs > 0
+        ? (playedMs / totalMs).clamp(0.0, 1.0)
+        : 0.0;
+    final bufferedFraction = totalMs > 0
+        ? (bufferedMs / totalMs).clamp(0.0, 1.0)
+        : 0.0;
 
     final isDpadScrubbing = widget.dpadScrubPosition != null;
     final dpadFraction = (isDpadScrubbing && totalMs > 0)
@@ -179,20 +186,22 @@ class _VideoTimelineBarState extends State<VideoTimelineBar> {
         final previewFraction = _isDragging
             ? _dragFraction
             : (isDpadScrubbing
-                ? dpadFraction
-                : (_isHovering ? _hoverFraction : playedFraction));
+                  ? dpadFraction
+                  : (_isHovering ? _hoverFraction : playedFraction));
         final previewDuration = Duration(
           milliseconds: (previewFraction * totalMs).round(),
         );
 
-        final previewState = widget.previewStateOverride ?? widget.seekPreviewController?.state;
-        final hasMetadata = (widget.previewMeta != null &&
-            (widget.previewMeta!['count'] as num? ?? 0) > 0) || totalMs > 0;
+        final previewState =
+            widget.previewStateOverride ?? widget.seekPreviewController?.state;
+        final hasMetadata =
+            (widget.previewMeta != null &&
+                (widget.previewMeta!['count'] as num? ?? 0) > 0) ||
+            totalMs > 0;
         final displayedImageUrl = previewState?.displayedImageUrl;
 
         final showPreview = isActive && totalMs > 0;
         final showImage = hasMetadata;
-
 
         final cardWidth = showImage ? 187.0 : 64.0;
         final targetX = previewFraction * trackWidth;
@@ -232,7 +241,8 @@ class _VideoTimelineBarState extends State<VideoTimelineBar> {
                 onTapDown: (d) => _onTapDown(d, trackWidth),
                 onHorizontalDragDown: (d) => _onDragDown(d, trackWidth),
                 onHorizontalDragStart: (d) => _onDragStart(d, trackWidth),
-                onHorizontalDragUpdate: (d) => _updateDrag(d.localPosition.dx, trackWidth),
+                onHorizontalDragUpdate: (d) =>
+                    _updateDrag(d.localPosition.dx, trackWidth),
                 onHorizontalDragEnd: (d) => _onDragEnd(d, trackWidth),
                 onHorizontalDragCancel: _onDragCancel,
                 child: Container(
@@ -275,15 +285,24 @@ class _VideoTimelineBarState extends State<VideoTimelineBar> {
 
                       // Scrubber Thumb
                       Positioned(
-                        left: (trackWidth * currentFraction) - (widget.isFocused ? 9.0 : (isActive ? 8.0 : 6.5)),
+                        left:
+                            (trackWidth * currentFraction) -
+                            (widget.isFocused ? 9.0 : (isActive ? 8.0 : 6.5)),
                         child: Container(
-                          width: widget.isFocused ? 18.0 : (isActive ? 16.0 : 13.0),
-                          height: widget.isFocused ? 18.0 : (isActive ? 16.0 : 13.0),
+                          width: widget.isFocused
+                              ? 18.0
+                              : (isActive ? 16.0 : 13.0),
+                          height: widget.isFocused
+                              ? 18.0
+                              : (isActive ? 16.0 : 13.0),
                           decoration: BoxDecoration(
                             color: Colors.white,
                             shape: BoxShape.circle,
                             border: widget.isFocused
-                                ? Border.all(color: const Color(0xFFFF334B), width: 2.5)
+                                ? Border.all(
+                                    color: const Color(0xFFFF334B),
+                                    width: 2.5,
+                                  )
                                 : null,
                             boxShadow: [
                               if (widget.isFocused)
@@ -365,7 +384,8 @@ class _VideoTimelineBarState extends State<VideoTimelineBar> {
                           );
                         },
                       ),
-                    if (isPending || (showImage && (imageUrl == null || imageUrl.isEmpty)))
+                    if (isPending ||
+                        (showImage && (imageUrl == null || imageUrl.isEmpty)))
                       Container(
                         color: Colors.black38,
                         child: const Center(
@@ -387,7 +407,10 @@ class _VideoTimelineBarState extends State<VideoTimelineBar> {
 
             // Timestamp pill
             Container(
-              padding: const EdgeInsets.symmetric(vertical: 3.5, horizontal: 8.0),
+              padding: const EdgeInsets.symmetric(
+                vertical: 3.5,
+                horizontal: 8.0,
+              ),
               color: Colors.black.withValues(alpha: 0.65),
               alignment: Alignment.center,
               child: Text(

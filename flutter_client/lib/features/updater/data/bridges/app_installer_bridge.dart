@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -25,16 +26,21 @@ abstract class AppInstallerBridge {
 
 /// Production Android implementation communicating over MethodChannel with MainActivity.
 class NativeAppInstallerBridge implements AppInstallerBridge {
-  static const MethodChannel _channel =
-      MethodChannel('in.anisparvez.media_server_client/app_updater');
+  static const MethodChannel _channel = MethodChannel(
+    'in.anisparvez.media_server_client/app_updater',
+  );
 
   @override
   Future<AppPlatformInfo> getAppInfo() async {
     if (!kIsWeb && Platform.isAndroid) {
       try {
-        final result = await _channel.invokeMapMethod<String, dynamic>('getAppInfo');
+        final result = await _channel.invokeMapMethod<String, dynamic>(
+          'getAppInfo',
+        );
         if (result != null) {
-          final pkg = result['packageName']?.toString() ?? 'in.anisparvez.media_server_client';
+          final pkg =
+              result['packageName']?.toString() ??
+              'in.anisparvez.media_server_client';
           final vName = result['versionName']?.toString() ?? '1.0.0';
           final vCode = (result['versionCode'] as num?)?.toInt() ?? 100;
           return AppPlatformInfo(
@@ -59,10 +65,14 @@ class NativeAppInstallerBridge implements AppInstallerBridge {
   Future<bool> canInstallUnknownPackages() async {
     if (!kIsWeb && Platform.isAndroid) {
       try {
-        final res = await _channel.invokeMethod<bool>('canInstallUnknownPackages');
+        final res = await _channel.invokeMethod<bool>(
+          'canInstallUnknownPackages',
+        );
         return res ?? true;
       } catch (e) {
-        debugPrint('[NativeAppInstallerBridge] canInstallUnknownPackages failed: $e');
+        debugPrint(
+          '[NativeAppInstallerBridge] canInstallUnknownPackages failed: $e',
+        );
       }
     }
     return true;
@@ -74,7 +84,9 @@ class NativeAppInstallerBridge implements AppInstallerBridge {
       try {
         await _channel.invokeMethod('openInstallPermissionSettings');
       } catch (e) {
-        debugPrint('[NativeAppInstallerBridge] openInstallPermissionSettings failed: $e');
+        debugPrint(
+          '[NativeAppInstallerBridge] openInstallPermissionSettings failed: $e',
+        );
       }
     }
   }
@@ -83,14 +95,18 @@ class NativeAppInstallerBridge implements AppInstallerBridge {
   Future<bool> installApk(String filePath) async {
     if (!kIsWeb && Platform.isAndroid) {
       try {
-        final res = await _channel.invokeMethod<bool>('installApk', {'filePath': filePath});
+        final res = await _channel.invokeMethod<bool>('installApk', {
+          'filePath': filePath,
+        });
         return res ?? false;
       } catch (e) {
         debugPrint('[NativeAppInstallerBridge] installApk failed: $e');
         return false;
       }
     }
-    debugPrint('[NativeAppInstallerBridge] installApk not supported on current platform.');
+    debugPrint(
+      '[NativeAppInstallerBridge] installApk not supported on current platform.',
+    );
     return false;
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -91,10 +92,7 @@ class LibraryMaintenanceNotifier extends Notifier<LibraryMaintenanceState> {
       );
       _startPollingIfNeeded(scanStatus);
     } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: e.toString(),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
 
@@ -147,5 +145,3 @@ class LibraryMaintenanceNotifier extends Notifier<LibraryMaintenanceState> {
     }
   }
 }
-
-

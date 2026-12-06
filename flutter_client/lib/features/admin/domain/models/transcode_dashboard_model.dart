@@ -7,12 +7,16 @@ class GpuEngineStatus {
   final int adapter;
   final String backend;
   final String status;
+  final double? temperatureC;
+  final double? utilizationPct;
 
   const GpuEngineStatus({
     required this.name,
     required this.adapter,
     required this.backend,
     required this.status,
+    this.temperatureC,
+    this.utilizationPct,
   });
 
   factory GpuEngineStatus.fromJson(Map<String, dynamic> json) {
@@ -21,6 +25,8 @@ class GpuEngineStatus {
       adapter: (json['adapter'] as num?)?.toInt() ?? 0,
       backend: (json['backend'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'Idle / Standby',
+      temperatureC: (json['temperature_c'] as num?)?.toDouble(),
+      utilizationPct: (json['utilization_pct'] as num?)?.toDouble(),
     );
   }
 }
@@ -31,10 +37,7 @@ class DualGpuHardwareInfo {
   final GpuEngineStatus primary;
   final GpuEngineStatus secondary;
 
-  const DualGpuHardwareInfo({
-    required this.primary,
-    required this.secondary,
-  });
+  const DualGpuHardwareInfo({required this.primary, required this.secondary});
 
   factory DualGpuHardwareInfo.fromJson(Map<String, dynamic> json) {
     return DualGpuHardwareInfo(
@@ -86,8 +89,8 @@ class TranscodeDashboardSummary {
           (json['total_estimated_bytes'] as num?)?.toInt() ?? 0,
       totalEstimatedSizeStr:
           (json['total_estimated_size_str'] as String?) ?? '0 B',
-      overallEtaSeconds:
-          ((json['overall_eta_seconds'] as num?) ?? 0).toDouble(),
+      overallEtaSeconds: ((json['overall_eta_seconds'] as num?) ?? 0)
+          .toDouble(),
       overallEtaStr: (json['overall_eta_str'] as String?) ?? '0s',
       hardwareEngine: DualGpuHardwareInfo.fromJson(
         (json['hardware_engine'] as Map<String, dynamic>?) ?? {},
@@ -162,6 +165,7 @@ class TranscodeRecentJob {
   final String filename;
   final String title;
   final String status;
+  final String? error;
   final String? elapsedStr;
   final String? updatedAt;
 
@@ -170,6 +174,7 @@ class TranscodeRecentJob {
     required this.filename,
     required this.title,
     required this.status,
+    this.error,
     this.elapsedStr,
     this.updatedAt,
   });
@@ -180,6 +185,7 @@ class TranscodeRecentJob {
       filename: (json['filename'] as String?) ?? '',
       title: (json['title'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'completed',
+      error: json['error'] as String?,
       elapsedStr: json['elapsed_str'] as String?,
       updatedAt: json['updated_at'] as String?,
     );
@@ -200,11 +206,13 @@ class TranscodeDashboardResponse {
   });
 
   factory TranscodeDashboardResponse.fromJson(Map<String, dynamic> json) {
-    final active = (json['active_jobs'] as List<dynamic>?)
+    final active =
+        (json['active_jobs'] as List<dynamic>?)
             ?.map((e) => TranscodeActiveJob.fromJson(e as Map<String, dynamic>))
             .toList() ??
         [];
-    final recent = (json['recent_jobs'] as List<dynamic>?)
+    final recent =
+        (json['recent_jobs'] as List<dynamic>?)
             ?.map((e) => TranscodeRecentJob.fromJson(e as Map<String, dynamic>))
             .toList() ??
         [];

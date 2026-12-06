@@ -53,7 +53,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install system dependencies (pkg-config, OpenSSL, FFmpeg)
         run: |
@@ -67,7 +67,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache Cargo registry and target
-        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index/
@@ -132,12 +132,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node.js 22 LTS
-        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+      - name: Setup Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -167,16 +167,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Java 17
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.4.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 17
 
       - name: Setup Flutter (stable)
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.18.0
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
           cache: true
@@ -191,11 +191,45 @@ jobs:
       - name: Install dependencies (flutter pub get)
         run: flutter pub get
 
+      - name: Verify Dart formatting (dart format)
+        run: dart format --output=none --set-exit-if-changed lib test
+
       - name: Verify static analysis (flutter analyze)
         run: flutter analyze
 
       - name: Run Flutter unit & widget tests
         run: flutter test
+
+      - name: Verify Android release APK build, manifest, and signing
+        env:
+          MEDIA_SERVER_ALLOW_DEBUG_SIGNING: "1"
+        run: |
+          flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$BUILD_TOOLS_DIR" ]; then
+            echo "Android build-tools not found under $SDK_ROOT"
+            exit 1
+          fi
+          MANIFEST_DUMP=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree build/app/outputs/flutter-apk/app-release.apk --file AndroidManifest.xml)
+          echo "$MANIFEST_DUMP" | grep -q 'networkSecurityConfig'
+          if echo "$MANIFEST_DUMP" | grep -q 'usesCleartextTraffic'; then
+            echo "Unexpected usesCleartextTraffic attribute in merged AndroidManifest.xml"
+            exit 1
+          fi
+          echo "$MANIFEST_DUMP" | grep -q 'autoVerify.*=true'
+          echo "$MANIFEST_DUMP" | grep -q 'media\.anisparvez\.in'
+          echo "$MANIFEST_DUMP" | grep -q '/auth/app-callback'
+          SIG_VERIFY=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose build/app/outputs/flutter-apk/app-release.apk)
+          echo "$SIG_VERIFY"
+          echo "$SIG_VERIFY" | grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true'
+          echo "$SIG_VERIFY" | grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true'
+
+      - name: Verify Python release scripts
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 -m py_compile scripts/release_android.py scripts/publish_update.py scripts/test_release_scripts.py
+          python3 -m unittest scripts/test_release_scripts.py
 
   security:
     name: Secrets & Security Scan
@@ -204,7 +238,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 

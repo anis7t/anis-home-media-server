@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -52,7 +53,9 @@ void main() {
       final dio = Dio(BaseOptions(baseUrl: localOrigin));
 
       // 1. Fetch live preview metadata
-      final metaRes = await dio.get<Map<String, dynamic>>('/api/seek-preview-meta/$encoded');
+      final metaRes = await dio.get<Map<String, dynamic>>(
+        '/api/seek-preview-meta/$encoded',
+      );
       expect(metaRes.statusCode, HttpStatus.ok);
 
       final meta = metaRes.data!;
@@ -102,7 +105,10 @@ void main() {
 
       expect(thumbRes.statusCode, HttpStatus.ok);
       expect(thumbRes.headers.value('content-type'), contains('image/jpeg'));
-      expect(thumbRes.data!.length, greaterThan(100)); // Valid non-empty JPEG bytes
+      expect(
+        thumbRes.data!.length,
+        greaterThan(100),
+      ); // Valid non-empty JPEG bytes
 
       controller.dispose();
     }, skip: liveServerSkip);
@@ -116,14 +122,12 @@ void main() {
       final positions = <Duration>[];
       final sub = adapter.positionStream.listen((p) => positions.add(p));
 
-      await adapter.open(
-        url,
-        headers: {'X-Device-Id': testDeviceId},
-      );
+      await adapter.open(url, headers: {'X-Device-Id': testDeviceId});
 
       // Wait for playback to start
       final sw = Stopwatch()..start();
-      while (positions.isEmpty || positions.last < const Duration(milliseconds: 1000)) {
+      while (positions.isEmpty ||
+          positions.last < const Duration(milliseconds: 1000)) {
         if (sw.elapsedMilliseconds > 15000) {
           fail('Playback failed to reach 1.0s within 15s');
         }
@@ -140,7 +144,9 @@ void main() {
       sw.reset();
       while (positions.last < const Duration(seconds: 29)) {
         if (sw.elapsedMilliseconds > 10000) {
-          fail('Seek to 30s did not advance within 10s. Current: ${positions.last}');
+          fail(
+            'Seek to 30s did not advance within 10s. Current: ${positions.last}',
+          );
         }
         await Future.delayed(const Duration(milliseconds: 200));
       }

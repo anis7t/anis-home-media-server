@@ -17,7 +17,11 @@ void main() {
       // Verify file is compressed and substantially smaller than the 541KB uncompressed WAV
       final len = shipped.lengthSync();
       expect(len, greaterThan(50 * 1024), reason: 'the score is too small');
-      expect(len, lessThan(200 * 1024), reason: 'the score is not properly compressed');
+      expect(
+        len,
+        lessThan(200 * 1024),
+        reason: 'the score is not properly compressed',
+      );
 
       // Verify MP4/M4A container header (starts with ftyp box)
       final bytes = shipped.readAsBytesSync().sublist(0, 16);
@@ -59,12 +63,13 @@ void main() {
     });
 
     test('carries nothing but the score and the television\'s sequence', () {
-      final files = (Directory('assets')
-          .listSync(recursive: true)
-          .whereType<File>()
-          .map((f) => f.path.replaceAll('\\', '/'))
-          .toList())
-        ..sort();
+      final files =
+          (Directory('assets')
+                .listSync(recursive: true)
+                .whereType<File>()
+                .map((f) => f.path.replaceAll('\\', '/'))
+                .toList())
+            ..sort();
       expect(files, [
         'assets/audio/intro-theme.m4a',
         'assets/intro/intro-tv-1080p.mp4',

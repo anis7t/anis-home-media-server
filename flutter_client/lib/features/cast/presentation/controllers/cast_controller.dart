@@ -48,7 +48,9 @@ class CastState {
     return CastState(
       devices: devices ?? this.devices,
       scanning: scanning ?? this.scanning,
-      activeDevice: clearActiveDevice ? null : (activeDevice ?? this.activeDevice),
+      activeDevice: clearActiveDevice
+          ? null
+          : (activeDevice ?? this.activeDevice),
       mediaFilename: mediaFilename ?? this.mediaFilename,
       playbackState: playbackState ?? this.playbackState,
       position: position ?? this.position,
@@ -95,10 +97,18 @@ class CastController extends Notifier<CastState> {
 
   /// Starts playback on [device]. Returns null on success, or the reason it failed
   /// (the server's message is the actionable part, e.g. an unsupported container).
-  Future<String?> castTo(CastDevice device, String filename, {Duration? position}) async {
+  Future<String?> castTo(
+    CastDevice device,
+    String filename, {
+    Duration? position,
+  }) async {
     state = state.copyWith(busy: true, clearError: true);
     try {
-      await _repository.play(deviceId: device.id, filename: filename, position: position);
+      await _repository.play(
+        deviceId: device.id,
+        filename: filename,
+        position: position,
+      );
       state = state.copyWith(
         busy: false,
         activeDevice: device,
@@ -118,15 +128,27 @@ class CastController extends Notifier<CastState> {
     final device = state.activeDevice;
     if (device == null) return;
     try {
-      await _repository.control(deviceId: device.id, action: action, value: value);
+      await _repository.control(
+        deviceId: device.id,
+        action: action,
+        value: value,
+      );
       if (action == 'stop') {
-        state = state.copyWith(clearActiveDevice: true, playbackState: 'stopped', position: Duration.zero);
+        state = state.copyWith(
+          clearActiveDevice: true,
+          playbackState: 'stopped',
+          position: Duration.zero,
+        );
       } else if (action == 'seek' && value != null) {
         // Reflect the scrub at once so the phone's bar moves with the finger; the status
         // poll then corrects any drift the receiver adds of its own accord.
-        state = state.copyWith(position: Duration(milliseconds: (value * 1000).round()));
+        state = state.copyWith(
+          position: Duration(milliseconds: (value * 1000).round()),
+        );
       } else if (action == 'play' || action == 'pause') {
-        state = state.copyWith(playbackState: action == 'play' ? 'playing' : 'paused');
+        state = state.copyWith(
+          playbackState: action == 'play' ? 'playing' : 'paused',
+        );
       }
     } catch (error) {
       state = state.copyWith(error: _message(error));
@@ -152,7 +174,9 @@ class CastController extends Notifier<CastState> {
 
   String? _scanError(CastDiscovery discovery) {
     if (discovery.errors.isEmpty) return null;
-    return discovery.errors.entries.map((e) => '${e.key}: ${e.value}').join(' · ');
+    return discovery.errors.entries
+        .map((e) => '${e.key}: ${e.value}')
+        .join(' · ');
   }
 
   String _message(Object error) {
@@ -161,4 +185,6 @@ class CastController extends Notifier<CastState> {
   }
 }
 
-final castControllerProvider = NotifierProvider<CastController, CastState>(CastController.new);
+final castControllerProvider = NotifierProvider<CastController, CastState>(
+  CastController.new,
+);
