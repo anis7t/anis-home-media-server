@@ -1631,7 +1631,9 @@ spec:
     Assert-Phase0 -Condition ($interruptedJobStatus.Trim() -eq 'failed') -Message 'Interrupted Kubernetes transcode job did not reconcile to failed after API pod restart.'
     $orphanFfmpeg = Invoke-KubectlText -Arguments @('exec', '--namespace', $namespace, $apiPod.metadata.name, '--', 'sh', '-c', "ps -eo args | grep '[f]fmpeg' | grep -F '$shutdownName' || true") -Operation 'Check Kubernetes FFmpeg child cleanup after API pod restart'
     Assert-Phase0 -Condition (-not $orphanFfmpeg) -Message 'Kubernetes API replacement pod found a lingering FFmpeg child for the interrupted transcode.'
-    $mediaPersisted = Invoke-KubectlText -Arguments @('exec', '--namespace', $namespace, $apiPod.metadata.name, '--', 'sh', '-c', "test `"`$(cat /media/.phase0-persistence-marker)`" = '$persistenceMarker' && test `"`$(cat /cache/.phase0-persistence-marker)`" = '$persistenceMarker'") -Operation 'Verify media and cache PVC persistence after API pod replacement'
+    $mediaMarker = Invoke-KubectlText -Arguments @('exec', '--namespace', $namespace, $apiPod.metadata.name, '--', 'cat', '/media/.phase0-persistence-marker') -Operation 'Read media PVC persistence marker after API pod replacement'
+    $cacheMarker = Invoke-KubectlText -Arguments @('exec', '--namespace', $namespace, $apiPod.metadata.name, '--', 'cat', '/cache/.phase0-persistence-marker') -Operation 'Read cache PVC persistence marker after API pod replacement'
+    Assert-Phase0 -Condition ($mediaMarker.Trim() -eq $persistenceMarker -and $cacheMarker.Trim() -eq $persistenceMarker) -Message 'Media or cache PVC did not preserve its persistence marker across API pod replacement.'
     $apiAfterRestart = Wait-HttpStatus -Uri "$origin/api/movies" -ExpectedStatus 200 -TimeoutSeconds 120
     $sessionAfterRestart = Invoke-Http -Uri "$origin/api/auth/me" -Method GET -Headers @{ Cookie = $adminCookie }
     Assert-Phase0 -Condition ([int]$sessionAfterRestart.StatusCode -eq 200 -and $sessionAfterRestart.Content -match 'phase0-admin@example\.test') -Message 'The Kubernetes API session did not survive pod replacement.'
