@@ -6,6 +6,12 @@ Working branch: `main`
 
 ---
 
+## 2026-12-06 — Container Branch Realignment (`codex/container-phase-0`) & Phase 0 Automated Verification
+
+- **Realigned `codex/container-phase-0` with `main` (`4f7f7a3`):** Merged 39 upstream commits (`3f0bebf`), restored full `docs/PROJECT_STATUS.md` history, updated `Dockerfile` SPA stage to `node:24-bookworm-slim`, and configured `MEDIA_SERVER_GPU_LOG_DIR=/tmp/gpu-logs` and `MEDIA_SERVER_REQUIRE_HWINFO_FOR_4K=false` in `Dockerfile`, `compose.yaml`, and Helm `configmap.yaml`.
+- **Linux `Cpu` Transcode Compatibility (`rust/src/services/media_pipeline/transcode_worker.rs`):** Unified FFmpeg child termination with `terminate_ffmpeg_process()` + `cmd.kill_on_drop(true)`, scoped HWiNFO thermal checks/watchdogs strictly to Windows `GpuBackend::Amf` (`should_guard_with_hwinfo`), and added single-adapter `Cpu` fallback in `select_workers_for_job` when `run_adapter_lane` runs in single-`rx` mode (`038d899`).
+- **Phase 0 Automated Regression (`scripts/phase0/phase0-regression.ps1`):** Aligned quality tier checks to the `720p` minimum quality floor (`83bfe76`), eliminated PowerShell 5.1 `kubectl exec` quote splitting on PVC marker reads (`c187e4d`), and fixed PowerShell 5.1 `Get-Content` `ConvertTo-Json` summary serialization. All 15/15 Phase 0 gates passed (`2026-12-06`, see [`docs/CONTAINER_DEPLOYMENT.md`](CONTAINER_DEPLOYMENT.md)).
+
 ## 2026-11-30 — End-to-End Client Telemetry, Proxy IP Attribution & Android Client Release v1.4.14
 
 - **Root-Cause Resolution for Missing Remote TV Telemetry (`2026-11-28`, `BRAVIA VU31`)**:

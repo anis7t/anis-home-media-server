@@ -58,14 +58,46 @@ access is through kubectl port-forward until a cluster-specific ingress is
 chosen. Keep the API at one replica because each process starts background
 scanner, transcode, and maintenance workers.
 
-## Phase 0 verification (2026-11-04)
+## Phase 0 verification (2026-12-06 — Realigned with `main`)
 
-**Status: in progress, not yet passed.** The evidence below records a successful
-local pilot run, not a complete release gate. The roadmap's clean-checkout build
-and repeatable automated regression checks remain required before Phase 0 can
-be marked complete.
+**Status: all 15 Phase 0 automated gates passed on commit `c187e4d` (with a post-run summary-serialization fix in `scripts/phase0/phase0-regression.ps1`).**
 
-The local pilot was run on Docker Desktop 4.98.0 / Engine 29.9.2. Docker's WSL
+Following the realignment of `codex/container-phase-0` with `main` (`4f7f7a3`), `.\scripts\phase0\phase0-regression.ps1` was executed on Docker Desktop (`linux 29.9.2`, Kubernetes `v1.36.1`, `docker-desktop` context) using an isolated clean source snapshot and `--no-cache` image builds (`node:24-bookworm-slim` + `rust:1.88-bookworm`, runtime `USER 10001:10001`, `MEDIA_SERVER_GPU_LOG_DIR=/tmp/gpu-logs`, and `MEDIA_SERVER_REQUIRE_HWINFO_FOR_4K=false`):
+
+1. `[PASS]` Rust formatting (`cargo fmt --all --check`) and Helm lint/template (`helm lint`, `helm template`).
+2. `[PASS]` Compose defaults, loopback publication (`127.0.0.1`), private PostgreSQL, isolated `.docker/local-data/media` bind, and secret overrides.
+3. `[PASS]` Cache-independent `--no-cache` builds (`runtime`, `phase0-oauth-api`, `phase0-oauth-mock`) and image layer/config secret inspection.
+4. `[PASS]` Default image OAuth disabled/enabled configuration and private PostgreSQL.
+5. `[PASS]` Flutter Android API contract probe (`scripts/probe_android_api.py`) against disposable Compose service.
+6. `[PASS]` Compose E2E: scan, byte-range direct play, `720p` CPU HLS transcode + outputs, subtitles, seek preview, authenticated upload/abort/archive, 5× active-FFmpeg graceful shutdown + orphan check, and PostgreSQL container recreation persistence.
+7. `[PASS]` Gitleaks scan of clean source snapshot (`zricethezav/gitleaks:latest`).
+8. `[PASS]` Linux Rust unit & integration tests (`rust:1.99-bookworm` + disposable `postgres:17-alpine`) and `cargo clippy --all-targets -- -D warnings`.
+9. `[PASS]` React `typecheck`, `oxlint`, `vitest`, and `vite build`.
+10. `[PASS]` Flutter `pub get`, `flutter analyze`, and unit/widget tests.
+11. `[PASS]` Disposable Rust test database cleanup.
+12. `[PASS]` Run-scoped images imported into isolated local Kubernetes `containerd` store.
+13. `[PASS]` Isolated Helm/Kubernetes readiness, `UID/GID 10001`, API-only Service selection, `readOnlyRootFilesystem: true` (`/media`, `/cache`, `/tmp` writable, `/app` read-only), OAuth allowlist enforcement, active-FFmpeg pod termination + job reconciliation, media/cache/PostgreSQL PVC persistence, and log secret scan.
+14. `[PASS]` Pre-existing local Compose (`mediaserver`) and Helm (`media-server`) baseline preserved unchanged.
+15. `[PASS]` Run-scoped Compose, Kubernetes, image, database, network, and `E:\tmp\media-server-phase0-*` temp resources removed.
+
+*Note:* During the `c187e4d` run, `powershell.exe` stalled on the final `ConvertTo-Json -Depth 12` call after all 15 `[PASS]` gates and cleanup completed because PowerShell 5.1 `Get-Content` attaches `PSDrive`/`PSProvider` NoteProperties to strings. Those 5 summary lines in `scripts/phase0/phase0-regression.ps1` were subsequently cast to plain `[string]`s and verified with `ConvertTo-Json -Depth 12`.
+
+### Phase 0 exit-criteria tracking
+
+| Criterion | Current evidence | State |
+|---|---|---|
+| Clean, cache-independent image build from a clean checkout | Automated `--no-cache` build of clean snapshot passed in `phase0-regression.ps1` (`c187e4d`) with zero secrets/host paths in layers. | Verified (`2026-12-06`) |
+| Isolated Compose startup, health, database recreation, and persistence | Verified by `phase0-regression.ps1` Compose E2E gate (`2026-12-06`) with private PostgreSQL recreation persistence. | Verified (`2026-12-06`) |
+| Scan, direct-play byte range, CPU HLS transcode and outputs, subtitle, and seek preview | Verified by `phase0-regression.ps1` Compose E2E gate (`720p` quality floor, `2026-12-06`) + Android API contract probe. | Verified (`2026-12-06`) |
+| Helm lint/render, local rollout, API-only Service selection, readiness, and PostgreSQL persistence after API restart | Verified by `phase0-regression.ps1` Kubernetes gate (`docker-desktop`, `readOnlyRootFilesystem: true`, PVC persistence across API and Postgres pod replacement, `2026-12-06`). | Verified (`2026-12-06`) |
+| Active FFmpeg shutdown and child cleanup | Verified across 5× Compose shutdown repetitions and Kubernetes API pod deletion during active FFmpeg transcode (`2026-12-06`). | Verified (`2026-12-06`) |
+| Authenticated upload/archive and positive authentication path | Verified via feature-gated `phase0-oauth-mock` in both Compose and Helm (`phase0-admin` allowed, `phase0-viewer` and anonymous denied `403`, `2026-12-06`). | Verified (`2026-12-06`) |
+| Repeatable automated container regression suite | Executed `scripts/phase0/phase0-regression.ps1`: 15/15 gates passed (`c187e4d`); post-run PowerShell 5.1 `[string]` cast fix applied for `ConvertTo-Json` summary output. | Verified (`2026-12-06`) |
+| Secret, production-path, and authorization negative regressions | Verified by Gitleaks container scan, image/Compose/Helm credential scans, anonymous/viewer `403` assertions, and baseline preservation checks (`2026-12-06`). | Verified (`2026-12-06`) |
+
+## Phase 0 verification (2026-11-04 — Initial Manual Pilot)
+
+The earlier manual pilot was run on Docker Desktop 4.98.0 / Engine 29.9.2. Docker's WSL
 disk image is at `E:\DockerData\DockerDesktopWSL`; the previous C: copy was
 removed by Docker Desktop after the move. The Compose API used loopback port
 18001 because host port 8000 was unavailable. The default media bind resolved
@@ -106,35 +138,9 @@ to `.docker/local-data/media` and did not include the production library.
   health returned healthy, and a marker row in the Helm PostgreSQL PVC remained
   after deleting and recreating the API pod.
 
-### Phase 0 exit-criteria tracking
-
-| Criterion | Current evidence | State |
-|---|---|---|
-| Clean, cache-independent image build from a clean checkout | The image built from the current working tree with cached layers. | Open |
-| Isolated Compose startup, health, database recreation, and persistence | Both services were healthy; database marker and catalog rows survived Postgres container recreation. | Verified manually |
-| Scan, direct-play byte range, CPU HLS transcode and outputs, subtitle, and seek preview | Disposable media fixtures covered these paths successfully. | Verified manually |
-| Helm lint/render, local rollout, API-only Service selection, readiness, and PostgreSQL persistence after API restart | The Kind rollout was Ready, PVCs bound, API Service selected only API, and a marker row survived pod replacement. | Verified manually |
-| Active FFmpeg shutdown and child cleanup | One Compose stop while FFmpeg was active completed within the grace period; no child remained after API restart. | Verified manually; repeated and Helm termination coverage open |
-| Authenticated upload/archive and positive authentication path | OAuth was unconfigured; anonymous upload-init was denied with 403. | Open |
-| Repeatable automated container regression suite | The recorded checks were run manually; the consolidated automated suite has not yet been implemented and run. | Open |
-| Secret, production-path, and authorization negative regressions | Defaults and one anonymous upload denial were inspected/tested manually. | Open for automated coverage |
-
-The next Phase 0 work is to add and run automated regressions for the open
-criteria, then rebuild from a clean checkout without relying on cached image
-layers. Use only disposable fixtures and fresh local volumes. Never point
-Compose or Helm at production media or PostgreSQL. Google OAuth credentials
-must not be copied into source, image layers, command output, or test logs; if
-real OAuth cannot be safely exercised, cover the enabled/disabled and
-allowed/denied paths through a documented test configuration or test seam.
-
-Keep Phase 0 open until every roadmap exit criterion has authoritative passing
-evidence. Record commands, fixture setup, expected results, actual results,
-cleanup, and any platform-specific limitation here.
-
 When running on a host where port 8000 is occupied, set
 `MEDIA_DOCKER_HTTP_PORT` and set `MEDIA_DOCKER_PUBLIC_BASE_URL` to the same
-loopback origin before enabling OAuth. For this run, the API was bound to
-`127.0.0.1:18001`.
+loopback origin before enabling OAuth.
 
 ## Current limitations
 

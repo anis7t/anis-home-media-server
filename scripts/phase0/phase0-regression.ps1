@@ -1035,7 +1035,7 @@ function Test-ComposeEndToEnd {
     $catalog = Wait-ForMovieName -Origin $origin -Names @('Phase0Direct.mp4', 'Phase0Hls.mkv')
     $probeLog = Join-Path $script:Logs 'android-api-contract-probe.log'
     Invoke-Logged -Executable 'python' -Arguments @((Join-Path $script:Snapshot 'scripts/probe_android_api.py'), '--base', $origin) -Operation 'Probe shipped Android API contract against isolated Compose service' -LogPath $probeLog
-    $probeSummary = Get-Content -LiteralPath $probeLog | Where-Object { $_ -match '^RESULT:' } | Select-Object -Last 1
+    $probeSummary = [string](Get-Content -LiteralPath $probeLog | Where-Object { $_ -match '^RESULT:' } | Select-Object -Last 1)
     Assert-Phase0 -Condition ($probeSummary -match 'all \d+ Android client endpoints respond per contract') -Message 'The Android API contract probe did not report a complete successful endpoint sweep.'
     Write-Phase0Result -Name 'Flutter Android API contract probe against disposable Compose service' -State 'PASS' -Evidence ([pscustomobject]@{ summary = $probeSummary })
 
@@ -1808,8 +1808,8 @@ function Test-CiRegressionGates {
     $fixtureMount = "type=bind,source=$fixtureRoot,target=/fixtures"
     $linuxCommand = 'set -e; export CARGO_NET_RETRY=10; export CARGO_TARGET_DIR=/tmp/phase0-cargo-target; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libssl-dev ffmpeg; rustup component add clippy; rustc --version; cargo clippy --version; cargo test --manifest-path /workspace/rust/Cargo.toml --locked --no-fail-fast -- --test-threads=1; cargo clippy --manifest-path /workspace/rust/Cargo.toml --all-targets -- -D warnings'
     Invoke-Logged -Executable $script:Docker -Arguments @('run', '--rm', '--network', $networkName, '--dns', '8.8.8.8', '--dns', '1.1.1.1', '--mount', $sourceMount, '--mount', $fixtureMount, '--mount', 'type=volume,source=phase0-cargo-registry,target=/usr/local/cargo/registry', '--env-file', $testEnvPath, '--workdir', '/workspace/rust', 'rust:1.99-bookworm', 'bash', '-c', $linuxCommand) -Operation 'Run full Rust unit and integration suite against disposable PostgreSQL' -LogPath (Join-Path $script:Logs 'cargo-ci-linux.log')
-    $rustTestLines = @(Get-Content -LiteralPath (Join-Path $script:Logs 'cargo-ci-linux.log') | Where-Object { $_ -match 'test result:|Finished `dev` profile' })
-    $rustToolchainLines = @(Get-Content -LiteralPath (Join-Path $script:Logs 'cargo-ci-linux.log') | Where-Object { $_ -match '^(rustc|clippy) ' })
+    $rustTestLines = @(Get-Content -LiteralPath (Join-Path $script:Logs 'cargo-ci-linux.log') | Where-Object { $_ -match 'test result:|Finished `dev` profile' } | ForEach-Object { [string]$_ })
+    $rustToolchainLines = @(Get-Content -LiteralPath (Join-Path $script:Logs 'cargo-ci-linux.log') | Where-Object { $_ -match '^(rustc|clippy) ' } | ForEach-Object { [string]$_ })
     Write-Phase0Result -Name 'Rust unit/integration tests, disposable PostgreSQL, and Clippy' -State 'PASS' -Evidence ([pscustomobject]@{ toolchain = $rustToolchainLines; testResultLines = $rustTestLines; clippy = 'pass'; fixtureDatabase = 'media_server_test on un-published unique Docker network' })
 
     $webDirectory = Join-Path $script:Snapshot 'web'
@@ -1822,7 +1822,7 @@ function Test-CiRegressionGates {
         Invoke-Logged -Executable 'npm' -Arguments @('run', 'build') -Operation 'Build React production bundle' -LogPath (Join-Path $script:Logs 'npm-build.log')
     }
     finally { Pop-Location }
-    $vitestSummary = @(Get-Content -LiteralPath (Join-Path $script:Logs 'npm-test.log') | Where-Object { $_ -match 'Test Files|Tests ' } | Select-Object -Last 4)
+    $vitestSummary = @(Get-Content -LiteralPath (Join-Path $script:Logs 'npm-test.log') | Where-Object { $_ -match 'Test Files|Tests ' } | Select-Object -Last 4 | ForEach-Object { [string]$_ })
     Write-Phase0Result -Name 'React typecheck, lint, Vitest suite, and production build' -State 'PASS' -Evidence ([pscustomobject]@{ vitest = $vitestSummary; typecheck = 'pass'; lint = 'pass'; build = 'pass' })
 
     $flutterDirectory = Join-Path $script:Snapshot 'flutter_client'
@@ -1839,7 +1839,7 @@ function Test-CiRegressionGates {
         }
     }
     finally { Pop-Location }
-    $flutterTestSummary = @(Get-Content -LiteralPath (Join-Path $script:Logs 'flutter-test.log') -Tail 20 | Where-Object { $_ -match 'All tests passed|Some tests failed' } | Select-Object -Last 1)
+    $flutterTestSummary = @(Get-Content -LiteralPath (Join-Path $script:Logs 'flutter-test.log') -Tail 20 | Where-Object { $_ -match 'All tests passed|Some tests failed' } | Select-Object -Last 1 | ForEach-Object { [string]$_ })
     Write-Phase0Result -Name 'Flutter dependency resolution, analyze, and unit/widget tests' -State 'PASS' -Evidence ([pscustomobject]@{ testSummary = $flutterTestSummary; analyze = 'pass' })
 
     $dbStop = Invoke-DockerText -Arguments @('rm', '--force', $databaseName) -Operation 'Remove disposable Rust test PostgreSQL container'

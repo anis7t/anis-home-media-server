@@ -1,6 +1,6 @@
 # Container, Kubernetes, Cloud, and Microservices Roadmap
 
-**Status:** Roadmap drafted 2026-11-04; Phase 0 local pilot is implemented and partially verified, with its clean-checkout build and automated regression coverage still open. No cloud infrastructure has been provisioned.
+**Status:** Roadmap drafted 2026-11-04; Phase 0 local pilot realigned with `main` and automated verification (`scripts/phase0/phase0-regression.ps1`) passed all 15/15 gates on 2026-12-06 (see [Container Deployment Pilot](CONTAINER_DEPLOYMENT.md)). No cloud infrastructure has been provisioned.
 **Scope:** Move from the current Windows-hosted Rust + React + PostgreSQL application toward a reproducible container platform, Kubernetes deployment, cloud media delivery, and gradual service decomposition.
 **Provider:** Provider-neutral. Select a cloud provider, region, and budget at the decision gate in Phase 2.
 
@@ -24,14 +24,12 @@ This document is a target-state roadmap, not authorization to provision cloud re
 - PostgreSQL 18.4 is the system of record.
 - The current workstation uses separate volumes for the media library, application state, cache, and database data.
 - The repository has four CI pillars for Rust, React, Flutter, and secret scanning.
-- A Linux multi-stage Dockerfile, local Compose stack, and a Helm pilot have been added. They use an isolated local database/media location and CPU transcoding by default. The local Compose and Docker Desktop Kind pilots have been started and exercised; see [Container Deployment Pilot](CONTAINER_DEPLOYMENT.md) for dated evidence and open gaps.
+- A Linux multi-stage Dockerfile, local Compose stack, Helm pilot, and repeatable Phase 0 regression suite (`scripts/phase0/phase0-regression.ps1`) have been added and verified locally against isolated volumes (`node:24-bookworm-slim`, `rust:1.88-bookworm`, CPU transcoding, read-only rootfs in Helm); see [Container Deployment Pilot](CONTAINER_DEPLOYMENT.md) for dated evidence.
 - The Helm pilot is internal-only, has no public Ingress or TLS, and deploys one API replica.
 
-### Not yet verified
+### Not yet provisioned
 
-- The image has been built from the current working tree, but a clean-checkout, cache-independent build has not been verified.
-- Core Compose and Helm pilot paths have been exercised, but repeatable automated Phase 0 regression coverage is not yet complete.
-- No cloud account, registry, cluster, domain, object store, or managed database has been selected for this migration.
+- No cloud account, registry, cluster, domain, object store, or managed database has been selected for this migration (Phase 1+ gates remain open).
 
 ### Architecture blockers to resolve before scaling
 
