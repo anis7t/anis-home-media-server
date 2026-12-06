@@ -773,7 +773,7 @@ function Start-TranscodeAndWait {
         [Parameter(Mandatory)][string]$Origin,
         [Parameter(Mandatory)][string]$Filename,
         [Parameter()][string]$ContainerId,
-        [Parameter()][string]$Quality = '360p',
+        [Parameter()][string]$Quality = '720p',
         [Parameter()][int]$TimeoutSeconds = 240
     )
     $encoded = Get-EncodedPathSegment $Filename
@@ -839,8 +839,8 @@ function Test-HlsOutputs {
     $masterUri = "$Origin/hls/$encoded/master.m3u8"
     $master = Invoke-Http -Uri $masterUri -Method GET
     Assert-Phase0 -Condition ([int]$master.StatusCode -eq 200 -and $master.Content.StartsWith('#EXTM3U')) -Message 'HLS master playlist was not served successfully.'
-    Assert-Phase0 -Condition ($master.Content.Contains('360p/playlist.m3u8')) -Message 'HLS master playlist does not advertise the 360p variant.'
-    $variantUri = "$Origin/hls/$encoded/360p/playlist.m3u8"
+    Assert-Phase0 -Condition ($master.Content.Contains('720p/playlist.m3u8')) -Message 'HLS master playlist does not advertise the 720p variant.'
+    $variantUri = "$Origin/hls/$encoded/720p/playlist.m3u8"
     $variant = Invoke-Http -Uri $variantUri -Method GET
     Assert-Phase0 -Condition ([int]$variant.StatusCode -eq 200 -and $variant.Content.StartsWith('#EXTM3U')) -Message 'HLS variant playlist was not served successfully.'
     Assert-Phase0 -Condition ($variant.Content.Contains('#EXT-X-ENDLIST')) -Message 'HLS variant playlist was not sealed with ENDLIST.'
@@ -848,7 +848,7 @@ function Test-HlsOutputs {
     $initMatch = [regex]::Match([string]$variant.Content, '#EXT-X-MAP:URI="([^"]+)"')
     Assert-Phase0 -Condition $initMatch.Success -Message 'HLS variant playlist is missing its fMP4 initialization map.'
     $initName = $initMatch.Groups[1].Value
-    $initUri = "$Origin/hls/$encoded/360p/$initName"
+    $initUri = "$Origin/hls/$encoded/720p/$initName"
     $initPath = Join-Path $WorkDirectory 'init-segment.bin'
     $initResponse = Get-HttpFile -Uri $initUri -OutputPath $initPath
     Assert-Phase0 -Condition ([int]$initResponse.StatusCode -eq 200 -and (Get-Item -LiteralPath $initPath).Length -gt 0) -Message 'HLS fMP4 initialization segment was not served.'
@@ -856,7 +856,7 @@ function Test-HlsOutputs {
     $segmentName = ([string]$variant.Content -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^segment_.*\.(m4s|ts)$' } | Select-Object -First 1)
     Assert-Phase0 -Condition ([bool]$segmentName) -Message 'HLS variant playlist did not name a media segment.'
     $segmentPath = Join-Path $WorkDirectory 'media-segment.bin'
-    $segmentResponse = Get-HttpFile -Uri "$Origin/hls/$encoded/360p/$segmentName" -OutputPath $segmentPath
+    $segmentResponse = Get-HttpFile -Uri "$Origin/hls/$encoded/720p/$segmentName" -OutputPath $segmentPath
     Assert-Phase0 -Condition ([int]$segmentResponse.StatusCode -eq 200 -and (Get-Item -LiteralPath $segmentPath).Length -gt 0) -Message 'HLS media segment was not served.'
 
     $durations = [regex]::Matches([string]$variant.Content, '#EXTINF:([0-9]+(?:\.[0-9]+)?)')
@@ -1048,7 +1048,7 @@ function Test-ComposeEndToEnd {
     $invalidRange = Get-RangeResponse -Uri $directUri -Range "bytes=$directLength-"
     Assert-Phase0 -Condition ($invalidRange.StatusCode -eq 416 -and $invalidRange.ContentRange -eq "bytes */$directLength") -Message 'Unsatisfiable direct-play range did not return HTTP 416.'
 
-    $hlsResult = Start-TranscodeAndWait -Origin $origin -Filename 'Phase0Hls.mkv' -ContainerId $apiId -Quality '360p'
+    $hlsResult = Start-TranscodeAndWait -Origin $origin -Filename 'Phase0Hls.mkv' -ContainerId $apiId -Quality '720p'
     $hlsOutputs = Test-HlsOutputs -Origin $origin -Filename 'Phase0Hls.mkv' -SourcePath $hlsPath -WorkDirectory $workDirectory
 
     $subtitleResponse = Invoke-Http -Uri "$origin/api/subtitles/$(Get-EncodedPathSegment 'Phase0Hls.mkv')" -Method GET
@@ -1103,7 +1103,7 @@ function Test-ComposeEndToEnd {
     Assert-Phase0 -Condition ([int]$unauthorizedArchive.StatusCode -eq 403) -Message 'Anonymous archive action was not denied.'
     $viewerArchive = Invoke-Http -Uri "$origin/api/storage/archive/$(Get-EncodedPathSegment $uploadedFilename)" -Method POST -Headers @{ Cookie = $viewerCookie }
     Assert-Phase0 -Condition ([int]$viewerArchive.StatusCode -eq 403) -Message 'Viewer archive action was not denied.'
-    $uploadTranscode = Start-TranscodeAndWait -Origin $origin -Filename $uploadedFilename -ContainerId $apiId -Quality '360p'
+    $uploadTranscode = Start-TranscodeAndWait -Origin $origin -Filename $uploadedFilename -ContainerId $apiId -Quality '720p'
     $archiveResponse = Invoke-Http -Uri "$origin/api/storage/archive/$(Get-EncodedPathSegment $uploadedFilename)" -Method POST -Headers @{ Cookie = $adminCookie }
     Assert-Phase0 -Condition ([int]$archiveResponse.StatusCode -eq 200) -Message 'Authenticated admin could not archive fully transcoded uploaded media.'
     $archivedPath = Join-Path (Join-Path $mediaRoot '.archive') $uploadedFilename
@@ -1134,7 +1134,7 @@ function Test-ComposeEndToEnd {
         $shutdownDuration = [string](180 + ($i * 11))
         New-SyntheticMedia -Path (Join-Path $mediaRoot $shutdownName) -Duration $shutdownDuration -Size '640x360'
         $shutdownEncoded = Get-EncodedPathSegment $shutdownName
-        $shutdownStart = Invoke-Http -Uri "$origin/api/transcode/start/$shutdownEncoded`?quality=360p" -Method POST -Body '{}' -ContentType 'application/json'
+        $shutdownStart = Invoke-Http -Uri "$origin/api/transcode/start/$shutdownEncoded`?quality=720p" -Method POST -Body '{}' -ContentType 'application/json'
         Assert-Phase0 -Condition ([int]$shutdownStart.StatusCode -eq 200) -Message "Could not start shutdown transcode repetition $i."
 
         $processDeadline = [DateTimeOffset]::UtcNow.AddSeconds(45)
@@ -1145,7 +1145,7 @@ function Test-ComposeEndToEnd {
             Start-Sleep -Milliseconds 200
         }
         if (-not $activeFfmpeg) {
-            $statusDiagnostic = Invoke-Http -Uri "$origin/api/transcode-status/$shutdownEncoded`?quality=360p" -Method GET
+            $statusDiagnostic = Invoke-Http -Uri "$origin/api/transcode-status/$shutdownEncoded`?quality=720p" -Method GET
             $processDiagnostic = Get-NativeText -Executable $script:Docker -Arguments @('exec', $apiId, 'sh', '-c', "ps -eo args | grep '[f]fmpeg' || true") -Operation "Collect active FFmpeg diagnostics for shutdown repetition $i"
             throw "Shutdown repetition $i never observed its active FFmpeg child process. Start response: $($shutdownStart.Content); status HTTP $($statusDiagnostic.StatusCode): $($statusDiagnostic.Content); FFmpeg process list: $processDiagnostic"
         }
@@ -1166,7 +1166,7 @@ function Test-ComposeEndToEnd {
 
         Invoke-Logged -Executable $script:Docker -Arguments ($prefix + @('up', '-d', '--no-deps', 'api')) -Operation "Restart Compose API after shutdown repetition $i" -LogPath (Join-Path $script:Logs "compose-restart-$i.log")
         $apiId = Wait-ForApiContainer -Prefix $prefix -Origin $origin
-        $jobStatusSql = "SELECT status FROM transcode_jobs WHERE filename = '$shutdownName' AND mode = 'hls:360p'"
+        $jobStatusSql = "SELECT status FROM transcode_jobs WHERE filename = '$shutdownName' AND mode = 'hls:720p'"
         $interruptedStatus = Get-NativeText -Executable $script:Docker -Arguments @('exec', $pgId, 'psql', '-U', 'media_server', '-d', 'media_server', '-tAc', $jobStatusSql) -Operation "Read interrupted job state after Compose API restart $i"
         Assert-Phase0 -Condition ($interruptedStatus.Trim() -eq 'failed') -Message "Interrupted Compose transcode job $shutdownName did not reconcile to failed after API restart."
         $orphanFfmpeg = Get-NativeText -Executable $script:Docker -Arguments @('exec', $apiId, 'sh', '-c', "ps -eo args | grep '[f]fmpeg' | grep -F '$shutdownName' || true") -Operation "Check Compose FFmpeg cleanup after shutdown repetition $i"
@@ -1605,7 +1605,7 @@ spec:
     $shutdownName = 'Phase0K8sShutdown.mkv'
     $generateCommand = "ffmpeg -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=180' -f lavfi -i 'sine=frequency=997:sample_rate=48000:duration=180' -shortest -c:v libx264 -preset ultrafast -tune zerolatency -crf 30 -pix_fmt yuv420p -c:a aac '/media/$shutdownName'"
     $null = Invoke-KubectlText -Arguments @('exec', '--namespace', $namespace, $apiPod.metadata.name, '--', 'sh', '-c', $generateCommand) -Operation 'Generate disposable Kubernetes FFmpeg shutdown fixture'
-    $shutdownStart = Invoke-Http -Uri "$origin/api/transcode/start/$(Get-EncodedPathSegment $shutdownName)?quality=360p" -Method POST -Body '{}' -ContentType 'application/json'
+    $shutdownStart = Invoke-Http -Uri "$origin/api/transcode/start/$(Get-EncodedPathSegment $shutdownName)?quality=720p" -Method POST -Body '{}' -ContentType 'application/json'
     Assert-Phase0 -Condition ([int]$shutdownStart.StatusCode -eq 200) -Message 'Kubernetes active FFmpeg shutdown transcode did not start.'
     $ffmpegDeadline = [DateTimeOffset]::UtcNow.AddSeconds(45)
     $activeFfmpeg = ''
@@ -1626,7 +1626,7 @@ spec:
     $previousPortForward = $script:PortForwards[$script:PortForwards.Count - 1]
     Stop-KubernetesApiPortForward -Process $previousPortForward
     $origin = Start-KubernetesApiPortForward -Namespace $namespace -Release $release -LogSuffix 'after-api-replacement'
-    $interruptedJobSql = "SELECT status FROM transcode_jobs WHERE filename = '$shutdownName' AND mode = 'hls:360p'"
+    $interruptedJobSql = "SELECT status FROM transcode_jobs WHERE filename = '$shutdownName' AND mode = 'hls:720p'"
     $interruptedJobStatus = Invoke-KubectlText -Arguments @('exec', '--namespace', $namespace, $workloads.Postgres.metadata.name, '--', 'psql', '-U', 'media_server', '-d', 'media_server', '-tAc', $interruptedJobSql) -Operation 'Read interrupted Kubernetes transcode job state after API pod restart'
     Assert-Phase0 -Condition ($interruptedJobStatus.Trim() -eq 'failed') -Message 'Interrupted Kubernetes transcode job did not reconcile to failed after API pod restart.'
     $orphanFfmpeg = Invoke-KubectlText -Arguments @('exec', '--namespace', $namespace, $apiPod.metadata.name, '--', 'sh', '-c', "ps -eo args | grep '[f]fmpeg' | grep -F '$shutdownName' || true") -Operation 'Check Kubernetes FFmpeg child cleanup after API pod restart'
