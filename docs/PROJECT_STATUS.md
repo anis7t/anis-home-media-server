@@ -6,6 +6,12 @@ Working branch: `main`
 
 ---
 
+## 2026-12-06 — Container Branch Realignment (`codex/container-phase-0`) & Phase 0 Automated Verification
+
+- **Realigned `codex/container-phase-0` with `main` (`4f7f7a3`):** Merged 39 upstream commits (`3f0bebf`), restored full `docs/PROJECT_STATUS.md` history, updated `Dockerfile` SPA stage to `node:24-bookworm-slim`, and configured `MEDIA_SERVER_GPU_LOG_DIR=/tmp/gpu-logs` and `MEDIA_SERVER_REQUIRE_HWINFO_FOR_4K=false` in `Dockerfile`, `compose.yaml`, and Helm `configmap.yaml`.
+- **Linux `Cpu` Transcode Compatibility (`rust/src/services/media_pipeline/transcode_worker.rs`):** Unified FFmpeg child termination with `terminate_ffmpeg_process()` + `cmd.kill_on_drop(true)`, scoped HWiNFO thermal checks/watchdogs strictly to Windows `GpuBackend::Amf` (`should_guard_with_hwinfo`), and added single-adapter `Cpu` fallback in `select_workers_for_job` when `run_adapter_lane` runs in single-`rx` mode (`038d899`).
+- **Phase 0 Automated Regression (`scripts/phase0/phase0-regression.ps1`):** Aligned quality tier checks to the `720p` minimum quality floor (`83bfe76`), eliminated PowerShell 5.1 `kubectl exec` quote splitting on PVC marker reads (`c187e4d`), and fixed PowerShell 5.1 `Get-Content` `ConvertTo-Json` summary serialization. All 15/15 Phase 0 gates passed (`2026-12-06`, see [`docs/CONTAINER_DEPLOYMENT.md`](CONTAINER_DEPLOYMENT.md)).
+
 ## 2026-11-30 — End-to-End Client Telemetry, Proxy IP Attribution & Android Client Release v1.4.14
 
 - **Root-Cause Resolution for Missing Remote TV Telemetry (`2026-11-28`, `BRAVIA VU31`)**:
@@ -256,6 +262,16 @@ Following the physical relocation from Guwahati to Bihar on the Airtel Xstream F
   - Ookla Speedtest: **201.05 Mbps** download, **153.17 Mbps** upload, **0.0% packet loss**, **0.10ms idle jitter**.
   - Direct Caddy Ingress Benchmark: Production 8 MiB chunk uploads measured at **157.59 Mbps** over HTTPS (`https://media.anisparvez.in`), achieving 100% saturation of the ISP upload pipe without proxy bottlenecks.
 - **Reference Docs:** [`docs/PLAN_ROUTER_STATIC_IP_BIHAR_MIGRATION.md`](PLAN_ROUTER_STATIC_IP_BIHAR_MIGRATION.md), [`docs/WALKTHROUGH_ROUTER_STATIC_IP_BIHAR_MIGRATION.md`](WALKTHROUGH_ROUTER_STATIC_IP_BIHAR_MIGRATION.md), and [`scripts/update_cloudflare_dns.ps1`](../scripts/update_cloudflare_dns.ps1).
+
+## 2026-11-04 — Linux Container and Helm Pilot (Not Production)
+
+Added an isolated Linux-container path while keeping the native Windows production deployment unchanged:
+
+- **Docker image:** Multi-stage Node 24 SPA build, Rust 1.88 release build, and Debian runtime with FFmpeg CPU encoders.
+- **Compose:** API and PostgreSQL 18.4 services, private loopback API port, a fresh database volume, separate cache volume, and a separate local media bind mount by default.
+- **Helm:** Single-replica API Deployment, PostgreSQL StatefulSet, persistent media/cache/database claims, health probes, and external Kubernetes Secret references. No Ingress, production media mount, or production database migration is configured.
+- **Container portability:** Linux path defaults, SIGTERM handling, Linux FFmpeg child-process cleanup, CPU fallback/non-AMF thermal gating, writable GPU diagnostic log paths, and optional storage telemetry for explicitly configured container mounts.
+- **Operations notes:** [`docs/CONTAINER_DEPLOYMENT.md`](CONTAINER_DEPLOYMENT.md) and [`deploy/helm/media-server/README.md`](../deploy/helm/media-server/README.md).
 
 ## 2026-11-03 — Production Release v1.4.8 (Android/TV, Web & Rust)
 

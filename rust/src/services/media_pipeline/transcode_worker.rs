@@ -9,7 +9,7 @@ use crate::models::job::TranscodeJob;
 use crate::services::chunk_transcode::{
     ChunkTranscodeService, TranscodeChunk, DEFAULT_CHUNK_DURATION, MIN_COVERAGE_RATIO,
 };
-use crate::services::gpu_service::{GPUWorkerConfig, GpuService};
+use crate::services::gpu_service::{GPUWorkerConfig, GpuBackend, GpuService};
 use crate::services::hls_service::HlsService;
 use crate::services::job_service::JobService;
 use crate::services::path_resolver::PathResolver;
@@ -237,6 +237,78 @@ fn finalize_gpu_diagnostic_log(path: &Path, preserve: bool) -> PathBuf {
         }
     }
     path.to_path_buf()
+}
+
+fn terminate_ffmpeg_process(pid: u32) {
+    #[cfg(windows)]
+    let (program, args) = (
+        "taskkill",
+        vec![
+            "/PID".to_string(),
+            pid.to_string(),
+            "/F".to_string(),
+            "/T".to_string(),
+        ],
+    );
+
+    #[cfg(unix)]
+    let (program, args) = ("kill", vec!["-KILL".to_string(), pid.to_string()]);
+
+    #[cfg(not(any(windows, unix)))]
+    let (program, args) = ("", Vec::<String>::new());
+
+    if !program.is_empty() {
+        let _ = std::process::Command::new(program)
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// Returns true when the worker relies on Windows HWiNFO shared-memory thermal
+/// telemetry (AMD AMF mobile GPU encoders). Software/non-AMF encoders do not
+/// have HWiNFO sensors and must not be aborted for missing GPU telemetry.
+fn should_guard_with_hwinfo(worker: &GPUWorkerConfig) -> bool {
+    cfg!(windows) && worker.backend == GpuBackend::Amf
+}
+
+/// Selects the active GPU/CPU worker(s) for a transcode job while falling back
+/// cleanly to the available CPU/single-adapter worker when no discrete GPU is
+/// present and no explicit adapter lane was requested.
+fn select_workers_for_job(
+    base_gpus: &[GPUWorkerConfig],
+    adapter_lane: Option<&str>,
+    use_dual_gpu: bool,
+    dual_gpu_enabled: bool,
+    effective_quality_label: &str,
+    is_4k: bool,
+) -> Vec<GPUWorkerConfig> {
+    if use_dual_gpu && base_gpus.len() > 1 {
+        return base_gpus.to_vec();
+    }
+
+    let effective_lane = adapter_lane.unwrap_or(
+        if dual_gpu_enabled && effective_quality_label == "720p" && !is_4k {
+            "vega"
+        } else {
+            "rx"
+        },
+    );
+    let selected = if effective_lane == "vega" {
+        base_gpus.iter().find(|w| !w.is_discrete)
+    } else {
+        base_gpus.iter().find(|w| w.is_discrete)
+    };
+    // On CPU-only or single-adapter hosts (where base_gpus.len() == 1, such as
+    // Linux containers running start_worker's single-"rx" fail-safe lane), fall
+    // back to that sole available worker instead of requiring a discrete GPU.
+    let selected = if selected.is_none() && (adapter_lane.is_none() || base_gpus.len() == 1) {
+        base_gpus.first()
+    } else {
+        selected
+    };
+    selected.cloned().into_iter().collect()
 }
 
 pub struct TranscodeWorker;
@@ -483,8 +555,34 @@ impl TranscodeWorker {
             .map(|v| !matches!(v.to_lowercase().as_str(), "0" | "false" | "no"))
             .unwrap_or(true);
 
+        let is_4k = is_heavy_workload;
+        let dual_gpu_enabled = GpuService::is_dual_gpu_enabled();
+        let dual_gpu_configured = GpuService::is_dual_gpu_configured();
+        let allow_4k_dual_gpu = GpuService::is_4k_dual_gpu_allowed();
+
+        // Dual-GPU chunk expansion is active for 4K target encodes, or when no adapter lane is constrained.
+        let use_dual_gpu = (is_4k_target && allow_4k_dual_gpu && dual_gpu_configured)
+            || (dual_gpu_enabled && adapter_lane.is_none());
+
+        let workers = select_workers_for_job(
+            &base_gpus,
+            adapter_lane,
+            use_dual_gpu,
+            dual_gpu_enabled,
+            &effective_quality_label,
+            is_4k,
+        );
+
+        if workers.is_empty() {
+            return Err(AppError::Internal(format!(
+                "No eligible physical GPU is available for adapter lane {:?}",
+                adapter_lane
+            )));
+        }
+
         if is_heavy_workload
             && require_hwinfo
+            && workers.iter().any(should_guard_with_hwinfo)
             && !crate::services::gpu_thermal::is_telemetry_available()
         {
             warn!(
@@ -496,40 +594,6 @@ impl TranscodeWorker {
             return Err(AppError::Internal(format!(
                 "{} Heavy/4K transcode paused: active HWiNFO thermal telemetry is required to prevent hardware thermal trip. Start HWiNFO64 with Shared Memory Support.",
                 crate::services::gpu_thermal::THERMAL_PAUSE_MARKER
-            )));
-        }
-
-        let is_4k = is_heavy_workload;
-        let dual_gpu_enabled = GpuService::is_dual_gpu_enabled();
-        let dual_gpu_configured = GpuService::is_dual_gpu_configured();
-        let allow_4k_dual_gpu = GpuService::is_4k_dual_gpu_allowed();
-
-        // Dual-GPU chunk expansion is active for 4K target encodes, or when no adapter lane is constrained.
-        let use_dual_gpu = (is_4k_target && allow_4k_dual_gpu && dual_gpu_configured)
-            || (dual_gpu_enabled && adapter_lane.is_none());
-
-        let workers: Vec<GPUWorkerConfig> = if use_dual_gpu && base_gpus.len() > 1 {
-            base_gpus.clone()
-        } else {
-            let effective_lane = adapter_lane.unwrap_or(
-                if dual_gpu_enabled && effective_quality_label == "720p" && !is_4k {
-                    "vega"
-                } else {
-                    "rx"
-                },
-            );
-            let selected = if effective_lane == "vega" {
-                base_gpus.iter().find(|w| !w.is_discrete)
-            } else {
-                base_gpus.iter().find(|w| w.is_discrete)
-            };
-            selected.cloned().into_iter().collect()
-        };
-
-        if workers.is_empty() {
-            return Err(AppError::Internal(format!(
-                "No eligible physical GPU is available for adapter lane {:?}",
-                adapter_lane
             )));
         }
 
@@ -748,7 +812,8 @@ impl TranscodeWorker {
                     }
 
                     let chunk = &pending_chunks_ref[idx];
-                    if crate::services::gpu_thermal::is_telemetry_available() {
+                    let thermal_guarded = should_guard_with_hwinfo(&worker_cfg);
+                    if thermal_guarded && crate::services::gpu_thermal::is_telemetry_available() {
                         while !crate::services::gpu_thermal::adapter_temperature_safe(
                             worker_cfg.is_discrete,
                         ) {
@@ -769,7 +834,7 @@ impl TranscodeWorker {
                         &worker_cfg,
                         use_vpp_amf,
                         effective_target_height,
-                        true,
+                        thermal_guarded,
                         pids.clone(),
                     )
                     .await;
@@ -802,22 +867,25 @@ impl TranscodeWorker {
                         tokio::time::sleep(Duration::from_millis(base_breather_ms)).await;
                     }
 
-                    // Dynamic GPU cooldown check: wait until GPU cools below target threshold (default 75°C)
-                    let cooldown_target: f64 = std::env::var("MEDIA_SERVER_GPU_COOLDOWN_TEMP_C")
-                        .ok()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(75.0);
-                    let cooldown_start = Instant::now();
-                    while crate::services::gpu_thermal::adapter_temperature_above(
-                        worker_cfg.is_discrete,
-                        cooldown_target,
-                    ) {
-                        if cancel.load(Ordering::Relaxed)
-                            || cooldown_start.elapsed() > Duration::from_secs(45)
-                        {
-                            break;
+                    if thermal_guarded {
+                        // Dynamic GPU cooldown check: wait until GPU cools below target threshold (default 75°C)
+                        let cooldown_target: f64 =
+                            std::env::var("MEDIA_SERVER_GPU_COOLDOWN_TEMP_C")
+                                .ok()
+                                .and_then(|v| v.parse().ok())
+                                .unwrap_or(75.0);
+                        let cooldown_start = Instant::now();
+                        while crate::services::gpu_thermal::adapter_temperature_above(
+                            worker_cfg.is_discrete,
+                            cooldown_target,
+                        ) {
+                            if cancel.load(Ordering::Relaxed)
+                                || cooldown_start.elapsed() > Duration::from_secs(45)
+                            {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_secs(2)).await;
                         }
-                        tokio::time::sleep(Duration::from_secs(2)).await;
                     }
                 }
             }));
@@ -875,9 +943,7 @@ impl TranscodeWorker {
                         cancel_requested_clone.store(true, Ordering::Relaxed);
                         // Abort active FFmpeg child processes immediately
                         for pid in active_pids_clone.lock().await.iter() {
-                            let _ = std::process::Command::new("taskkill")
-                                .args(["/PID", &pid.to_string(), "/F", "/T"])
-                                .output();
+                            terminate_ffmpeg_process(*pid);
                         }
                         return Ok(());
                     }
@@ -904,11 +970,9 @@ impl TranscodeWorker {
         let _ = progress_updater_handle.await;
 
         if let Err(e) = run_result {
-            // Clean up any active child ffmpeg processes on Windows to prevent orphaned locks
+            // Clean up any active child FFmpeg processes to prevent orphans.
             for pid in active_pids.lock().await.iter() {
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/PID", &pid.to_string(), "/F", "/T"])
-                    .output();
+                terminate_ffmpeg_process(*pid);
             }
             return Err(e);
         }
@@ -983,6 +1047,7 @@ impl TranscodeWorker {
 
         let mut cmd = tokio::process::Command::new("ffmpeg");
         cmd.current_dir(hls_dir);
+        cmd.kill_on_drop(true);
         cmd.arg("-hide_banner")
             .arg("-loglevel")
             .arg("info")
@@ -1107,9 +1172,7 @@ impl TranscodeWorker {
                     }
                 } => {
                     if let Some(pid) = child_pid {
-                        let _ = std::process::Command::new("taskkill")
-                            .args(["/PID", &pid.to_string(), "/F", "/T"])
-                            .output();
+                        terminate_ffmpeg_process(pid);
                     }
                     let _ = tokio::time::timeout(Duration::from_secs(5), &mut wait).await;
                     if let Some(pid) = child_pid {
@@ -1168,9 +1231,7 @@ impl TranscodeWorker {
             Err(_) => {
                 // Timeout elapsed - kill child process to release GPU contexts
                 if let Some(pid) = child_pid {
-                    let _ = std::process::Command::new("taskkill")
-                        .args(["/PID", &pid.to_string(), "/F", "/T"])
-                        .output();
+                    terminate_ffmpeg_process(pid);
                 }
                 let _ = tokio::time::timeout(Duration::from_secs(5), &mut wait).await;
                 if let Some(pid) = child_pid {
@@ -1463,5 +1524,61 @@ mod tests {
         assert_eq!(default_hd_breather, 1000);
         assert_eq!(default_4k_breather, 5000);
         assert_eq!(cooldown_target, 75.0);
+    }
+
+    #[test]
+    fn cpu_worker_is_selected_when_no_discrete_gpu_exists_and_skips_hwinfo() {
+        let cpu = GPUWorkerConfig {
+            adapter_id: 0,
+            name: "CPU Encoder".into(),
+            backend: GpuBackend::Cpu,
+            is_discrete: false,
+        };
+        let selected = select_workers_for_job(
+            std::slice::from_ref(&cpu),
+            None,
+            false,
+            false,
+            "1080p",
+            false,
+        );
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].backend, GpuBackend::Cpu);
+        assert!(!should_guard_with_hwinfo(&cpu));
+
+        let amf = GPUWorkerConfig {
+            adapter_id: 1,
+            name: "AMD Radeon RX 560X".into(),
+            backend: GpuBackend::Amf,
+            is_discrete: true,
+        };
+        assert_eq!(should_guard_with_hwinfo(&amf), cfg!(windows));
+
+        let selected_rx_lane = select_workers_for_job(
+            std::slice::from_ref(&cpu),
+            Some("rx"),
+            false,
+            false,
+            "720p",
+            false,
+        );
+        assert_eq!(selected_rx_lane.len(), 1);
+        assert_eq!(selected_rx_lane[0].backend, GpuBackend::Cpu);
+
+        let second_non_discrete = GPUWorkerConfig {
+            adapter_id: 1,
+            name: "Secondary Integrated".into(),
+            backend: GpuBackend::Amf,
+            is_discrete: false,
+        };
+        let explicit_missing = select_workers_for_job(
+            &[cpu, second_non_discrete],
+            Some("rx"),
+            false,
+            false,
+            "1080p",
+            false,
+        );
+        assert!(explicit_missing.is_empty());
     }
 }

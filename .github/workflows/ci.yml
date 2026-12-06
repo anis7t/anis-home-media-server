@@ -201,10 +201,17 @@ jobs:
         run: flutter test
 
       - name: Verify Android release APK build, manifest, and signing
-        env:
-          MEDIA_SERVER_ALLOW_DEBUG_SIGNING: "1"
         run: |
+          CI_KEY_PASS=$(openssl rand -hex 16)
+          CI_KEYSTORE="$RUNNER_TEMP/ci-release.keystore"
+          rm -f "$CI_KEYSTORE"
+          keytool -genkeypair -noprompt -keystore "$CI_KEYSTORE" -storepass "$CI_KEY_PASS" -alias ci_release_key -keypass "$CI_KEY_PASS" -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI Ephemeral,O=MediaServer,C=US"
+          export MEDIA_SERVER_KEYSTORE_PATH="$CI_KEYSTORE"
+          export MEDIA_SERVER_KEYSTORE_PASSWORD="$CI_KEY_PASS"
+          export MEDIA_SERVER_KEY_ALIAS="ci_release_key"
+          export MEDIA_SERVER_KEY_PASSWORD="$CI_KEY_PASS"
           flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols
+          rm -f "$CI_KEYSTORE"
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$BUILD_TOOLS_DIR" ]; then
