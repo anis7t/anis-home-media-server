@@ -300,7 +300,10 @@ fn select_workers_for_job(
     } else {
         base_gpus.iter().find(|w| w.is_discrete)
     };
-    let selected = if selected.is_none() && adapter_lane.is_none() {
+    // On CPU-only or single-adapter hosts (where base_gpus.len() == 1, such as
+    // Linux containers running start_worker's single-"rx" fail-safe lane), fall
+    // back to that sole available worker instead of requiring a discrete GPU.
+    let selected = if selected.is_none() && (adapter_lane.is_none() || base_gpus.len() == 1) {
         base_gpus.first()
     } else {
         selected
@@ -1551,8 +1554,31 @@ mod tests {
         };
         assert_eq!(should_guard_with_hwinfo(&amf), cfg!(windows));
 
-        let explicit_missing =
-            select_workers_for_job(&[cpu], Some("rx"), false, false, "1080p", false);
+        let selected_rx_lane = select_workers_for_job(
+            std::slice::from_ref(&cpu),
+            Some("rx"),
+            false,
+            false,
+            "720p",
+            false,
+        );
+        assert_eq!(selected_rx_lane.len(), 1);
+        assert_eq!(selected_rx_lane[0].backend, GpuBackend::Cpu);
+
+        let second_non_discrete = GPUWorkerConfig {
+            adapter_id: 1,
+            name: "Secondary Integrated".into(),
+            backend: GpuBackend::Amf,
+            is_discrete: false,
+        };
+        let explicit_missing = select_workers_for_job(
+            &[cpu, second_non_discrete],
+            Some("rx"),
+            false,
+            false,
+            "1080p",
+            false,
+        );
         assert!(explicit_missing.is_empty());
     }
 }
