@@ -233,3 +233,87 @@ async fn test_media_info_quality_ladder_contract() {
     // Teardown
     media_server_api::test_support::remove_seeded_media_row(&t.pool, &seeded).await;
 }
+
+#[tokio::test]
+async fn test_readiness_endpoints_reflect_db_health_and_shutdown_drain() {
+    let config = media_server_api::test_support::test_config().await;
+    let pool = db::create_test_pool(&config.database_url)
+        .await
+        .expect("Failed to connect to test database");
+
+    // Re-running migrations must be idempotent and leave schema verification green.
+    db::run_migrations(&pool)
+        .await
+        .expect("Second run_migrations call must be a clean no-op");
+    db::verify_schema_ready(&pool)
+        .await
+        .expect("verify_schema_ready must pass once migrations exist");
+
+    let shutting_down = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let app = media_server_api::create_app_with_readiness(
+        pool,
+        SystemService::new(),
+        config.media_roots,
+        config.cache_dir,
+        Some(config.static_dir),
+        None,
+        shutting_down.clone(),
+    );
+
+    let live_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/livez")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(live_res.status(), StatusCode::OK);
+
+    let ready_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/readyz")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ready_res.status(), StatusCode::OK);
+    let ready_bytes = ready_res.into_body().collect().await.unwrap().to_bytes();
+    let ready_json: serde_json::Value = serde_json::from_slice(&ready_bytes).unwrap();
+    assert_eq!(ready_json["ready"], true);
+    assert_eq!(ready_json["database"], "ok");
+
+    // Simulate SIGTERM shutdown drain: /readyz & /ready must return 503 immediately while /livez remains 200.
+    shutting_down.store(true, std::sync::atomic::Ordering::Relaxed);
+    let drain_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/ready")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(drain_res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let drain_bytes = drain_res.into_body().collect().await.unwrap().to_bytes();
+    let drain_json: serde_json::Value = serde_json::from_slice(&drain_bytes).unwrap();
+    assert_eq!(drain_json["ready"], false);
+    assert_eq!(drain_json["status"], "draining");
+
+    let live_during_drain = app
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(live_during_drain.status(), StatusCode::OK);
+}

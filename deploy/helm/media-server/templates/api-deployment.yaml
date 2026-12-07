@@ -27,6 +27,32 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      initContainers:
+        - name: migrate
+          {{- if .Values.image.digest }}
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          {{- else }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          {{- end }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate"]
+          envFrom:
+            - configMapRef:
+                name: {{ include "media-server.fullname" . }}-config
+            - secretRef:
+                name: {{ required "app.existingSecret must name a Secret with MEDIA_SERVER_DATABASE_URL and MEDIA_SERVER_SECRET" .Values.app.existingSecret }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
       containers:
         - name: media-server-api
           {{- if .Values.image.digest }}
@@ -46,13 +72,13 @@ spec:
               protocol: TCP
           startupProbe:
             httpGet:
-              path: /health
+              path: /readyz
               port: http
             periodSeconds: 5
             failureThreshold: 30
           readinessProbe:
             httpGet:
-              path: /health
+              path: /readyz
               port: http
             periodSeconds: 10
             timeoutSeconds: 3

@@ -1,6 +1,6 @@
 # Container, Kubernetes, Cloud, and Microservices Roadmap
 
-**Status:** Roadmap drafted 2026-11-04; Phase 0 local pilot realigned with `main` and automated verification (`scripts/phase0/phase0-regression.ps1`) passed all 15/15 gates on 2026-12-06 (see [Container Deployment Pilot](CONTAINER_DEPLOYMENT.md)). No cloud infrastructure has been provisioned.
+**Status:** Roadmap drafted 2026-11-04; Phase 0 local pilot passed all 15/15 gates on 2026-12-06 (PR #22); Phase 1 CI/runtime contract, pure-Rust S3 backend, and pilot Terraform IaC merged in PR #24 (`1a20550`); Phase 3 ordered SQLx migrations, `/livez`/`/readyz` probes, and container lifecycle decoupling implemented on `feat/phase-3-migrations-and-lifecycle`. No live cloud infrastructure has been provisioned yet (paused pending AWS account support ticket).
 **Scope:** Move from the current Windows-hosted Rust + React + PostgreSQL application toward a reproducible container platform, Kubernetes deployment, cloud media delivery, and gradual service decomposition.
 **Provider:** Provider-neutral. Select a cloud provider, region, and budget at the decision gate in Phase 2.
 

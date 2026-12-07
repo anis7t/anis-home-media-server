@@ -451,6 +451,9 @@ function Write-ComposeImageOverride {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Image)
     $yaml = @"
 services:
+  migrate:
+    image: $Image
+    pull_policy: never
   api:
     image: $Image
     pull_policy: never
@@ -463,6 +466,9 @@ function Write-ComposeOAuthOverride {
     $dollar = [char]36
     $yaml = @"
 services:
+  migrate:
+    image: $ApiImage
+    pull_policy: never
   api:
     image: $ApiImage
     pull_policy: never

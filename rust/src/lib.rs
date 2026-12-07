@@ -119,6 +119,26 @@ pub fn create_app_full(
     static_dir: Option<PathBuf>,
     _flask_origin: Option<String>,
 ) -> Router {
+    create_app_with_readiness(
+        pool,
+        system_service,
+        media_roots,
+        cache_dir,
+        static_dir,
+        _flask_origin,
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    )
+}
+
+pub fn create_app_with_readiness(
+    pool: PgPool,
+    system_service: SystemService,
+    media_roots: Vec<PathBuf>,
+    cache_dir: PathBuf,
+    static_dir: Option<PathBuf>,
+    _flask_origin: Option<String>,
+    shutting_down: Arc<std::sync::atomic::AtomicBool>,
+) -> Router {
     let system_routes = Router::new()
         .route(
             "/api/system-status",
@@ -623,9 +643,21 @@ pub fn create_app_full(
         )
         .with_state(app_dist_state);
 
+    let health_state = routes::health::HealthState {
+        pool: pool.clone(),
+        shutting_down,
+    };
+
+    let readiness_routes = Router::new()
+        .route("/readyz", get(routes::health::readiness_handler))
+        .route("/ready", get(routes::health::readiness_handler))
+        .with_state(health_state);
+
     let app = Router::new()
         .route("/health", get(routes::health::health_handler))
+        .route("/livez", get(routes::health::health_handler))
         .route("/api/health", get(routes::health::health_handler))
+        .merge(readiness_routes)
         .merge(system_routes)
         .merge(movie_routes)
         .merge(progress_routes)

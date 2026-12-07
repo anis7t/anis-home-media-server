@@ -1,10 +1,25 @@
 # Project Status, Completed Work, Bugs & Hosting Requirements
 
-Last reviewed: 2026-11-30
+Last reviewed: 2026-12-07
 Repository: `anis7t/media-server`
 Working branch: `main`
 
 ---
+
+## 2026-12-07 — Container Phase 3 (SQLx Migrations & Readiness Drain), AWS Pilot S3/IaC (PR #24) & Playback Fixes (PR #26)
+
+- **Container Phase 3 — Ordered Migrations, Lifecycle Probes & Container Telemetry (`feat/phase-3-migrations-and-lifecycle`):**
+  - **SQLx Ordered Migrations (`rust/migrations/`, `rust/src/db.rs`, `rust/src/main.rs`):** Enabled `sqlx` `migrate` feature and extracted baseline schema + legacy `auth_tokens`/`admin_pin` cleanup into versioned `0001_initial_schema.sql` and `0002_retire_legacy_tokens_and_pin.sql`. Added `media-server-api migrate` subcommand and `MEDIA_SERVER_RUN_MIGRATIONS` gating (`false` in Compose and Helm so API pods perform zero startup DDL; `verify_schema_ready()` verifies required tables exist).
+  - **Distinct Liveness & Readiness Probes (`rust/src/routes/ops/health.rs`, `rust/src/lib.rs`, `rust/src/main.rs`):** Kept `GET /health`, `GET /api/health`, and `GET /livez` for process liveness (`200 OK`) and added `GET /readyz` / `GET /ready` checking PostgreSQL `SELECT 1` (2s timeout) and the `shutting_down` drain flag (`503 Service Unavailable` immediately upon `SIGTERM`/`Ctrl+C`).
+  - **Container Path & Cgroup Awareness (`rust/src/routes/ops/app_dist.rs`, `rust/src/services/ops/system_service.rs`):** Added `MEDIA_SERVER_UPDATES_DIR` (gating `E:\MediaServer\updates` behind `cfg!(windows)`) and cgroup v1/v2 CPU quota + `sysinfo::System::cgroup_limits()` memory cap reporting without altering `/api/system-status` schemas.
+  - **Compose & Helm Wiring (`compose.yaml`, `deploy/helm/media-server/`, `scripts/phase0/phase0-regression.ps1`):** Added Compose `migrate` one-shot service (`MEDIA_SERVER_RUN_MIGRATIONS=false`, `/readyz` healthcheck), Helm `migrate` `initContainer` (`UID/GID 10001`, `readOnlyRootFilesystem: true`), and `/readyz` `startupProbe`/`readinessProbe` while keeping `livenessProbe` on `/health`.
+  - **Verification:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test -- --test-threads=1` (`156` unit + `268` integration passed, `3` live-GPU ignored), `helm lint`/`template`, React `typecheck`/`lint`/`test` (`345` tests)/`build`, Flutter `dart format`/`analyze`, `docker build --platform linux/amd64 --target runtime`, and live Compose `postgres -> migrate -> api` `/readyz` + 23/23 `scripts/probe_android_api.py` checks passed.
+- **PR #24 Merged (`1a20550` — `feat/aws-pilot-s3-cast`):**
+  - Added Stage 1 runtime contract (`docs/CONTAINER_RUNTIME_CONTRACT.md`), Helm `values-staging.yaml` + merged `extraEnv`, `.github/workflows/ci.yml` `container` job, Stage 2 pure-Rust S3 + CloudFront media backend (`rust/src/services/catalog/s3_media.rs`, `ResolvedMedia::S3`, `/api/cast/stream-urls/*`), Stage 3 budget-first Terraform IaC (`infra/aws-pilot/`), and Stage 4 Flutter LAN casting (`local_lan_cast_client.dart`).
+  - Verified locally against `rustfs/rustfs:latest` + `postgres:17-alpine` + `media-server-api:ci-check` (S3 scan, `ffprobe`, `302` signed `Range: bytes=0-511` -> `206`, `.en.srt` VTT subtitles, `/api/seek-preview-meta/*`, S3-input MKV HLS transcode, and 23/23 `probe_android_api.py` endpoints); live AWS account provisioning (`terraform apply`) awaits AWS support ticket resolution.
+- **PR #26 Merged (`d2b979a` — `fix/playback-hls-subtitles`) & Windows Production Redeploy:**
+  - Isolated mixed-codec HLS ABR levels (`hvc1` pruning in `auto` mode for Chromium/Brave 158+ MSE) in `PlayerPage.tsx` and added non-blocking `Blob` subtitle prefetch (`resolvedSrcs`) in `useSubtitles.ts` (`345` Vitest tests passed).
+  - Rebuilt `web/dist/` and `rust/target/release/media-server-api.exe` (`16,727,040` bytes) and safely swapped `MediaServerRust` while preserving existing dual-GPU NSSM settings; `rust_service_status.ps1`, `https://media.anisparvez.in/health`, `23/23` `probe_android_api.py`, and `/api/cast/stream-urls/*` verified healthy.
 
 ## 2026-12-06 — Container Branch Realignment (`codex/container-phase-0`) & Phase 0 Automated Verification
 

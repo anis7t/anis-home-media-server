@@ -17,6 +17,63 @@ fn is_best_mount_for_target(target: &Path, mount: &Path, disks: &Disks) -> bool 
         })
 }
 
+/// Parse cgroup v2 `cpu.max` (`"<quota> <period>"`) into whole logical cores (at least 1).
+pub(crate) fn parse_cgroup_v2_cpu_max(raw: &str) -> Option<usize> {
+    let mut parts = raw.split_whitespace();
+    let quota_str = parts.next()?;
+    let period_str = parts.next()?;
+    if quota_str == "max" {
+        return None;
+    }
+    let quota: u64 = quota_str.parse().ok()?;
+    let period: u64 = period_str.parse().ok()?;
+    if quota == 0 || period == 0 {
+        return None;
+    }
+    let cores = ((quota as f64) / (period as f64)).ceil() as usize;
+    Some(cores.max(1))
+}
+
+fn container_cpu_quota_cores() -> Option<usize> {
+    if cfg!(windows) {
+        return None;
+    }
+    if let Ok(raw) = std::fs::read_to_string("/sys/fs/cgroup/cpu.max") {
+        if let Some(cores) = parse_cgroup_v2_cpu_max(&raw) {
+            return Some(cores);
+        }
+    }
+    if let (Ok(q_raw), Ok(p_raw)) = (
+        std::fs::read_to_string("/sys/fs/cgroup/cpu/cpu.cfs_quota_us"),
+        std::fs::read_to_string("/sys/fs/cgroup/cpu/cpu.cfs_period_us"),
+    ) {
+        let quota: i64 = q_raw.trim().parse().ok()?;
+        let period: i64 = p_raw.trim().parse().ok()?;
+        if quota > 0 && period > 0 {
+            let cores = ((quota as f64) / (period as f64)).ceil() as usize;
+            return Some(cores.max(1));
+        }
+    }
+    None
+}
+
+fn resolve_memory_metrics(sys: &System) -> (u64, u64, u64) {
+    let host_total = sys.total_memory();
+    let host_used = sys.used_memory();
+    let host_free = sys.available_memory();
+    if cfg!(windows) {
+        return (host_total, host_used, host_free);
+    }
+    if let Some(limits) = sys.cgroup_limits() {
+        if limits.total_memory > 0 && limits.total_memory < host_total {
+            let free = limits.free_memory.min(limits.total_memory);
+            let used = limits.total_memory.saturating_sub(free);
+            return (limits.total_memory, used, free);
+        }
+    }
+    (host_total, host_used, host_free)
+}
+
 #[derive(Clone)]
 pub struct SystemService {
     sys: Arc<Mutex<System>>,
@@ -37,11 +94,9 @@ impl SystemService {
         sys.refresh_memory();
 
         let cpu_pct = sys.global_cpu_usage();
-        let cpu_cores = sys.cpus().len();
+        let cpu_cores = container_cpu_quota_cores().unwrap_or_else(|| sys.cpus().len());
 
-        let total_mem = sys.total_memory();
-        let used_mem = sys.used_memory();
-        let free_mem = sys.available_memory();
+        let (total_mem, used_mem, free_mem) = resolve_memory_metrics(&sys);
         let mem_pct = if total_mem > 0 {
             (used_mem as f32 / total_mem as f32) * 100.0
         } else {
@@ -232,5 +287,18 @@ impl SystemService {
 impl Default for SystemService {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_cgroup_v2_cpu_max;
+
+    #[test]
+    fn parses_cgroup_v2_cpu_quota_and_unlimited_max() {
+        assert_eq!(parse_cgroup_v2_cpu_max("400000 100000\n"), Some(4));
+        assert_eq!(parse_cgroup_v2_cpu_max("50000 100000\n"), Some(1));
+        assert_eq!(parse_cgroup_v2_cpu_max("max 100000\n"), None);
+        assert_eq!(parse_cgroup_v2_cpu_max(""), None);
     }
 }
