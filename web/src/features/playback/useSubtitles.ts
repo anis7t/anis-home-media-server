@@ -224,6 +224,7 @@ export function useSubtitles(
 ) {
   const [tracks, setTracks] = useState<SubtitleTrack[]>([]);
   const [activeTrackIndex, setActiveTrackIndex] = useState<number>(-1);
+  const [resolvedSrcs, setResolvedSrcs] = useState<Record<string, string>>({});
   const [prefs, setPrefs] = useState<SubtitlePrefs>(loadSavedPrefs);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -232,6 +233,26 @@ export function useSubtitles(
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestPrefsRef = useRef(prefs);
   latestPrefsRef.current = prefs;
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  const resolvedSrcsRef = useRef(resolvedSrcs);
+  resolvedSrcsRef.current = resolvedSrcs;
+  const createdBlobUrlsRef = useRef<Set<string>>(new Set());
+  const onShowHudRef = useRef(onShowHud);
+  onShowHudRef.current = onShowHud;
+
+  const revokeAllBlobUrls = useCallback(() => {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      createdBlobUrlsRef.current.forEach((blobUrl) => {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // Ignore revoke errors
+        }
+      });
+    }
+    createdBlobUrlsRef.current.clear();
+  }, []);
 
   const debouncedSavePrefs = useCallback((nextPrefs: SubtitlePrefs) => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -240,15 +261,16 @@ export function useSubtitles(
     }, 300);
   }, []);
 
-  // Flush pending preferences on unmount
+  // Flush pending preferences and revoke subtitle Blob URLs on unmount
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         savePrefs(latestPrefsRef.current);
       }
+      revokeAllBlobUrls();
     };
-  }, []);
+  }, [revokeAllBlobUrls]);
 
   // Sync visual cue styles (color, opacity, font-size, align) ONLY when visual prefs change
   useEffect(() => {
@@ -279,18 +301,61 @@ export function useSubtitles(
     debouncedSavePrefs(prefs);
   }, [prefs, debouncedSavePrefs]);
 
-  // Synchronize textTracks modes whenever tracks or activeTrackIndex changes
+  // Synchronize textTracks modes whenever tracks or activeTrackIndex changes.
+  // Only mark a track 'showing' once its VTT payload has been fetched into a local
+  // blob/data URL so slow embedded subtitle extractions never stall HTML5 video readiness.
   const syncTrackModes = useCallback(
     (index: number) => {
       const video = videoRef.current;
       if (!video) return;
+      const currentTracks = tracksRef.current;
+      const resolved = resolvedSrcsRef.current;
       Array.from(video.textTracks).forEach((t, i) => {
-        t.mode = i === index ? 'showing' : 'disabled';
+        const trackMeta = currentTracks[i];
+        const isResolved = Boolean(trackMeta && resolved[trackMeta.src]);
+        t.mode = i === index && isResolved ? 'showing' : 'disabled';
       });
-      elevateCues(video, prefs);
+      elevateCues(video, latestPrefsRef.current);
     },
-    [videoRef, prefs]
+    [videoRef]
   );
+
+  // Asynchronously fetch the active subtitle track into an in-memory Blob URL so
+  // <video> does not block readyState waiting on slow 26 GB embedded MKV extractions.
+  useEffect(() => {
+    if (activeTrackIndex < 0) return;
+    const targetTrack = tracks[activeTrackIndex];
+    if (!targetTrack?.src || resolvedSrcsRef.current[targetTrack.src]) {
+      syncTrackModes(activeTrackIndex);
+      return;
+    }
+
+    const controller = new AbortController();
+    void fetch(targetTrack.src, { signal: controller.signal })
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((vttText) => {
+        if (controller.signal.aborted) return;
+        let localUrl: string;
+        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined') {
+          const blob = new Blob([vttText], { type: 'text/vtt; charset=utf-8' });
+          localUrl = URL.createObjectURL(blob);
+          createdBlobUrlsRef.current.add(localUrl);
+        } else {
+          localUrl = `data:text/vtt;charset=utf-8,${encodeURIComponent(vttText)}`;
+        }
+        resolvedSrcsRef.current = { ...resolvedSrcsRef.current, [targetTrack.src]: localUrl };
+        setResolvedSrcs((prev) => ({ ...prev, [targetTrack.src]: localUrl }));
+      })
+      .catch(() => {
+        // Ignore abort or transient subtitle fetch errors; playback continues unblocked
+      });
+
+    return () => controller.abort();
+  }, [activeTrackIndex, tracks, syncTrackModes]);
+
+  useEffect(() => {
+    syncTrackModes(activeTrackIndex);
+  }, [activeTrackIndex, resolvedSrcs, syncTrackModes]);
 
   const selectTrack = useCallback(
     (idx: number, showFeedback = true) => {
@@ -304,17 +369,18 @@ export function useSubtitles(
 
       syncTrackModes(index);
 
-      if (showFeedback && onShowHud) {
+      if (showFeedback && onShowHudRef.current) {
+        const currentTracks = tracksRef.current;
         if (index < 0) {
-          onShowHud('Subtitles Off');
-        } else if (tracks[index]) {
-          onShowHud(`💬 ${tracks[index].label}`);
+          onShowHudRef.current('Subtitles Off');
+        } else if (currentTracks[index]) {
+          onShowHudRef.current(`💬 ${currentTracks[index].label}`);
         } else {
-          onShowHud('CC On');
+          onShowHudRef.current('CC On');
         }
       }
     },
-    [syncTrackModes, onShowHud, tracks]
+    [syncTrackModes]
   );
 
   const toggleCC = useCallback(() => {
@@ -354,6 +420,7 @@ export function useSubtitles(
         if (!res.ok) return;
         const data = await res.json();
         const trks: SubtitleTrack[] = Array.isArray(data.tracks) ? data.tracks : [];
+        tracksRef.current = trks;
         setTracks(trks);
 
         if (trks.length > 0) {
@@ -371,17 +438,18 @@ export function useSubtitles(
 
           if (!initializedRef.current) {
             initializedRef.current = true;
+            const currentPrefs = latestPrefsRef.current;
             const engIdx = findEnglishTrack(trks);
             let initIdx = -1;
             if (engIdx >= 0) {
               initIdx = engIdx;
             } else if (
-              prefs.enabled &&
-              prefs.trackIndex >= 0 &&
-              prefs.trackIndex < trks.length
+              currentPrefs.enabled &&
+              currentPrefs.trackIndex >= 0 &&
+              currentPrefs.trackIndex < trks.length
             ) {
-              initIdx = prefs.trackIndex;
-            } else if (prefs.enabled) {
+              initIdx = currentPrefs.trackIndex;
+            } else if (currentPrefs.enabled) {
               initIdx = 0;
             }
             selectTrack(initIdx, false);
@@ -392,15 +460,18 @@ export function useSubtitles(
         // Silent in test or non-critical environments
       }
     },
-    [filename, prefs.enabled, prefs.trackIndex, selectTrack]
+    [filename, selectTrack]
   );
 
   useEffect(() => {
     const controller = new AbortController();
     initializedRef.current = false;
+    revokeAllBlobUrls();
+    resolvedSrcsRef.current = {};
+    setResolvedSrcs({});
     void refreshTracks(undefined, controller.signal);
     return () => controller.abort();
-  }, [filename, refreshTracks]);
+  }, [filename, refreshTracks, revokeAllBlobUrls]);
 
   // Handle subtitle upload
   const uploadSubtitle = useCallback(
@@ -492,6 +563,7 @@ export function useSubtitles(
 
   return {
     tracks,
+    resolvedSrcs,
     activeTrackIndex,
     prefs,
     isSettingsOpen,

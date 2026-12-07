@@ -2,7 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PlayerPage } from './PlayerPage';
+import {
+  PlayerPage,
+  findIncompatibleHlsLevelIndices,
+  hlsVideoCodecFamily,
+} from './PlayerPage';
 
 /*
  * hls.js reports `isSupported() === false` under jsdom because jsdom
@@ -14,19 +18,31 @@ import { PlayerPage } from './PlayerPage';
 const mockLoadSource = vi.fn();
 const mockAttachMedia = vi.fn();
 const mockDestroy = vi.fn();
+const mockRemoveLevel = vi.fn();
+const mockRecoverMediaError = vi.fn();
+const mockStartLoad = vi.fn();
+const mockHlsHandlers = new Map<string, (...args: unknown[]) => void>();
 
 vi.mock('hls.js', () => {
   class MockHls {
     static isSupported(): boolean {
       return true;
     }
-    static Events = { ERROR: 'hlsError' };
+    static Events = {
+      ERROR: 'hlsError',
+      MANIFEST_PARSED: 'hlsManifestParsed',
+    };
     static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
+    loadLevel = 0;
+    nextLoadLevel = 0;
     loadSource = mockLoadSource;
     attachMedia = mockAttachMedia;
-    on = vi.fn();
-    startLoad = vi.fn();
-    recoverMediaError = vi.fn();
+    on = vi.fn((event: string, cb: (...args: unknown[]) => void) => {
+      mockHlsHandlers.set(event, cb);
+    });
+    startLoad = mockStartLoad;
+    removeLevel = mockRemoveLevel;
+    recoverMediaError = mockRecoverMediaError;
     destroy = mockDestroy;
   }
   return { default: MockHls };
@@ -876,6 +892,121 @@ describe('PlayerPage source attachment (Issue 14.3)', () => {
     await waitFor(() => {
       expect(container.querySelector('#pipBtn')!.className).not.toContain('border-brand-500/80');
     });
+  });
+});
+
+describe('PlayerPage mixed-codec HLS ABR isolation & error recovery', () => {
+  it('identifies video codec families and prunes incompatible levels in descending order', () => {
+    expect(hlsVideoCodecFamily({ videoCodec: 'hvc1.1.6.L153.B0' })).toBe('hvc1');
+    expect(hlsVideoCodecFamily({ codecs: 'hev1.1.6.L150.B0,mp4a.40.2' })).toBe('hvc1');
+    expect(hlsVideoCodecFamily({ codecs: 'avc1.640028,mp4a.40.2' })).toBe('avc1');
+    expect(hlsVideoCodecFamily({ codecs: 'mp4a.40.2' })).toBeNull();
+
+    const mixedLevels = [
+      { codecs: 'hvc1.1.6.L153.B0,mp4a.40.2' }, // 0: 2160p HEVC
+      { codecs: 'avc1.640032,mp4a.40.2' },      // 1: 1440p H.264
+      { codecs: 'avc1.640028,mp4a.40.2' },      // 2: 1080p H.264
+      { codecs: 'avc1.64001f,mp4a.40.2' },      // 3: 720p H.264
+    ];
+    expect(findIncompatibleHlsLevelIndices(mixedLevels, 'avc1')).toEqual([0]);
+
+    // Single codec family leaves all levels untouched
+    expect(findIncompatibleHlsLevelIndices(mixedLevels.slice(1), 'avc1')).toEqual([]);
+  });
+
+  it('prunes hvc1 levels on MANIFEST_PARSED in auto mode and surfaces unrecoverable media errors', async () => {
+    mockHlsHandlers.clear();
+    mockRemoveLevel.mockClear();
+    mockRecoverMediaError.mockClear();
+    mockStartLoad.mockClear();
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/media-info/')) {
+        return jsonResponse({
+          direct_play: false,
+          needs_transcode: true,
+          is_transcode_ready: true,
+          container: 'mkv',
+          video_codec: 'hevc',
+          audio_codec: 'dts',
+          duration: 3600,
+          quality_ladder: [
+            { quality: '2160p', label: '2160p', width: 3840, height: 2160, bitrate: 14000000, is_direct: false, is_ready: true, hls_url: '/hls/test.mkv/2160p/playlist.m3u8' },
+            { quality: '1440p', label: '1440p', width: 2560, height: 1440, bitrate: 8000000, is_direct: false, is_ready: true, hls_url: '/hls/test.mkv/1440p/playlist.m3u8' },
+          ],
+        });
+      }
+      if (url.startsWith('/api/movie/')) return jsonResponse({ movie: null });
+      if (url.startsWith('/api/seek-preview-meta/')) return jsonResponse({ duration: 3600, interval: 10, count: 360, base_url: '/seek-preview/test.mkv' });
+      if (url.startsWith('/api/subtitles/')) return jsonResponse({ tracks: [] });
+      if (url.startsWith('/api/progress?')) return jsonResponse({ position: 0, duration: 3600 });
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    renderPlayer();
+    await waitFor(() => expect(mockHlsHandlers.has('hlsManifestParsed')).toBe(true));
+
+    const onManifestParsed = mockHlsHandlers.get('hlsManifestParsed')!;
+    onManifestParsed('hlsManifestParsed', {
+      levels: [
+        { videoCodec: 'hvc1.1.6.L153.B0' },
+        { videoCodec: 'avc1.640032' },
+        { videoCodec: 'avc1.64001f' },
+      ],
+    });
+
+    expect(mockRemoveLevel).toHaveBeenCalledTimes(1);
+    expect(mockRemoveLevel).toHaveBeenCalledWith(0);
+    expect(mockStartLoad).toHaveBeenCalledTimes(1);
+
+    // First fatal MEDIA_ERROR tries recoverMediaError once; second surfaces playback error
+    const onError = mockHlsHandlers.get('hlsError')!;
+    onError('hlsError', { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+    expect(mockRecoverMediaError).toHaveBeenCalledTimes(1);
+
+    onError('hlsError', { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Adaptive playback failed: bufferAppendError');
+  });
+
+  it('prefers hls.js over native canPlayType when Hls.isSupported() is true (Chrome/Brave 158+)', async () => {
+    mockLoadSource.mockClear();
+    mockAttachMedia.mockClear();
+    const canPlaySpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+      .mockImplementation((type: string) =>
+        type === 'application/vnd.apple.mpegurl' ? 'maybe' : '',
+      );
+
+    try {
+      fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('/api/media-info/')) {
+          return jsonResponse({
+            direct_play: false,
+            needs_transcode: true,
+            is_transcode_ready: true,
+            container: 'mkv',
+            video_codec: 'hevc',
+            audio_codec: 'dts',
+            duration: 3600,
+          });
+        }
+        if (url.startsWith('/api/movie/')) return jsonResponse({ movie: null });
+        if (url.startsWith('/api/seek-preview-meta/')) return jsonResponse({ duration: 3600, interval: 10, count: 360, base_url: '/seek-preview/test.mkv' });
+        if (url.startsWith('/api/subtitles/')) return jsonResponse({ tracks: [] });
+        if (url.startsWith('/api/progress?')) return jsonResponse({ position: 0, duration: 3600 });
+        throw new Error(`unexpected request: ${url}`);
+      });
+
+      renderPlayer();
+      await waitFor(() => {
+        expect(mockLoadSource).toHaveBeenCalledWith(expect.stringContaining('/master.m3u8'));
+      });
+      expect(mockAttachMedia).toHaveBeenCalled();
+    } finally {
+      canPlaySpy.mockRestore();
+    }
   });
 });
  
