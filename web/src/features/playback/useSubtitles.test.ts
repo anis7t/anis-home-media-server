@@ -180,4 +180,51 @@ describe('useSubtitles helpers & flicker-free offset logic', () => {
     });
     expect(result.current.prefs.offset).toBe(-5);
   });
+
+  it('fetches /api/subtitles once per filename and resolves active track asynchronously without looping', async () => {
+    const fetchSpy = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/subtitles/')) {
+        return {
+          ok: true,
+          json: async () => ({
+            tracks: [
+              { id: 'eng-1', label: 'English (Embedded)', lang: 'en', src: '/subtitles/embedded/odyssey.mkv/3.vtt', default: true },
+              { id: 'spa-1', label: 'Spanish (Embedded)', lang: 'es', src: '/subtitles/embedded/odyssey.mkv/4.vtt' },
+            ],
+          }),
+        };
+      }
+      if (url === '/subtitles/embedded/odyssey.mkv/3.vtt') {
+        return {
+          ok: true,
+          text: async () => 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello\n',
+        };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    try {
+      const mockVideoRef = { current: null };
+      const showHud = vi.fn();
+      const { result } = renderHook(() =>
+        useSubtitles(mockVideoRef, 'odyssey.mkv', showHud)
+      );
+
+      await vi.waitFor(() => {
+        expect(result.current.tracks).toHaveLength(2);
+        expect(result.current.resolvedSrcs['/subtitles/embedded/odyssey.mkv/3.vtt']).toBeTruthy();
+      });
+      // Allow any microtasks/effects to settle and assert no re-fetch loop occurred
+      await new Promise((r) => setTimeout(r, 50));
+      const listCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).startsWith('/api/subtitles/'));
+      const vttCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).endsWith('/3.vtt'));
+      expect(listCalls).toHaveLength(1);
+      expect(vttCalls).toHaveLength(1);
+      expect(result.current.activeTrackIndex).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

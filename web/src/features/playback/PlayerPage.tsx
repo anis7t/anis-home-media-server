@@ -93,6 +93,60 @@ function formatClock(seconds: number): string {
     : `${m}:${String(s).padStart(2, '0')}`;
 }
 
+export interface HlsLevelLike {
+  videoCodec?: string;
+  codecSet?: string;
+  codecs?: string;
+}
+
+const AUDIO_CODEC_PREFIXES = ['mp4a', 'ac-3', 'ec-3', 'opus', 'flac'];
+
+/**
+ * Extract the normalized video codec family (e.g. 'avc1', 'hvc1', 'vp09', 'av01')
+ * from an HLS variant level.
+ */
+export function hlsVideoCodecFamily(level: HlsLevelLike): string | null {
+  const raw = (level.videoCodec || level.codecs || level.codecSet || '').toLowerCase();
+  const videoPart = raw
+    .split(',')
+    .map((p) => p.trim())
+    .find((p) => p && !AUDIO_CODEC_PREFIXES.some((audio) => p.startsWith(audio)));
+  if (!videoPart) return null;
+  const prefix = videoPart.split('.')[0];
+  if (prefix === 'hev1' || prefix === 'hvc1') return 'hvc1';
+  if (prefix === 'avc3' || prefix === 'avc1') return 'avc1';
+  return prefix;
+}
+
+/**
+ * Return descending indices of HLS levels to prune when a master playlist mixes
+ * incompatible video codec families (such as 2160p hvc1 alongside 1440p/1080p/720p avc1).
+ * Chromium MSE rejects mid-stream avc1 <-> hvc1 switches in the same SourceBuffer.
+ */
+export function findIncompatibleHlsLevelIndices(
+  levels: readonly HlsLevelLike[],
+  preferredFamily = 'avc1',
+): number[] {
+  if (levels.length <= 1) return [];
+  const families = levels.map(hlsVideoCodecFamily);
+  const distinct = new Set(families.filter((f): f is string => Boolean(f)));
+  if (distinct.size <= 1) return [];
+
+  const targetFamily = distinct.has(preferredFamily)
+    ? preferredFamily
+    : (families.find((f): f is string => Boolean(f)) ?? null);
+  if (!targetFamily) return [];
+
+  const toRemove: number[] = [];
+  for (let i = levels.length - 1; i >= 0; i -= 1) {
+    const fam = families[i];
+    if (fam && fam !== targetFamily) {
+      toRemove.push(i);
+    }
+  }
+  return toRemove;
+}
+
 export function PlayerPage() {
   // Splat route: the filename is a relative path and contains slashes.
   const params = useParams();
@@ -222,6 +276,7 @@ export function PlayerPage() {
   const lastPositionRef = useRef(0);
   const lastDurationRef = useRef(0);
   const resumePositionRef = useRef(0);
+  const usingHlsJsRef = useRef(false);
   const deviceId = useDeviceId();
 
   const [hudMessage, setHudMessage] = useState<string | null>(null);
@@ -237,6 +292,7 @@ export function PlayerPage() {
 
   const {
     tracks,
+    resolvedSrcs,
     activeTrackIndex,
     prefs: subPrefs,
     isSettingsOpen: isSubModalOpen,
@@ -530,6 +586,7 @@ export function PlayerPage() {
 
     const teardown = () => {
       destroyed = true;
+      usingHlsJsRef.current = false;
       hls?.destroy();
       // Leave no media resource behind when navigating away mid-playback.
       video.removeAttribute('src');
@@ -537,37 +594,72 @@ export function PlayerPage() {
     };
 
     if (effectiveMode === 'hls') {
-      if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        // Safari plays HLS natively; instantiating Hls.js there would
-        // double-load the playlist for no benefit.
-        video.src = src;
-        return teardown;
-      }
-
       /*
        * hls.js is ~400 kB and only needed for MKV/HEVC titles. Importing it
        * statically put it in the initial chunk and blew the Gate E budget for
        * every user, including the majority whose direct-play MP4s never touch
-       * it. The dynamic import keeps it in a separate chunk that a direct-play
-       * viewer never downloads.
+       * it. Prefer hls.js whenever MSE is supported: modern Chromium/Brave
+       * reports canPlayType('application/vnd.apple.mpegurl') === 'maybe',
+       * and letting the native Chromium HLS demuxer handle mixed-codec ladders
+       * triggers CHUNK_DEMUXER_ERROR_APPEND_FAILED on avc1 -> hvc1 switches.
        */
       void import('hls.js')
         .then(({ default: HlsCtor }) => {
           if (destroyed) return;
           if (!HlsCtor.isSupported()) {
+            if (video.canPlayType('application/vnd.apple.mpegurl')) {
+              usingHlsJsRef.current = false;
+              video.src = src;
+              return;
+            }
             setError(new Error('This browser cannot play adaptive streams.'));
             return;
           }
-          const instance = new HlsCtor({ lowLatencyMode: true });
+          const instance = new HlsCtor({ lowLatencyMode: true, autoStartLoad: false });
           hls = instance;
-          instance.loadSource(src);
-          instance.attachMedia(video);
+          usingHlsJsRef.current = true;
+          let mediaRecoveryAttempts = 0;
+
+          if (HlsCtor.Events.MANIFEST_PARSED) {
+            instance.on(HlsCtor.Events.MANIFEST_PARSED, (_event, data) => {
+              if (destroyed) return;
+              if (
+                selectedQuality === 'auto' &&
+                typeof instance.removeLevel === 'function' &&
+                Array.isArray(data?.levels)
+              ) {
+                const incompatible = findIncompatibleHlsLevelIndices(data.levels, 'avc1');
+                for (const idx of incompatible) {
+                  instance.removeLevel(idx);
+                }
+                if (incompatible.length > 0 && instance.loadLevel === -1) {
+                  instance.nextLoadLevel = 0;
+                }
+              }
+              instance.startLoad();
+            });
+          }
+
           instance.on(HlsCtor.Events.ERROR, (_event, data) => {
             if (!data.fatal) return;
-            if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR) instance.startLoad();
-            else if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR) instance.recoverMediaError();
-            else setError(new Error(`Adaptive playback failed: ${data.details}`));
+            if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR) {
+              instance.startLoad();
+            } else if (
+              data.type === HlsCtor.ErrorTypes.MEDIA_ERROR &&
+              mediaRecoveryAttempts < 1
+            ) {
+              mediaRecoveryAttempts += 1;
+              instance.recoverMediaError();
+            } else {
+              setError(new Error(`Adaptive playback failed: ${data.details}`));
+            }
           });
+
+          instance.attachMedia(video);
+          instance.loadSource(src);
+          if (!HlsCtor.Events.MANIFEST_PARSED) {
+            instance.startLoad();
+          }
         })
         .catch(() => {
           if (!destroyed) setError(new Error('Failed to load the adaptive playback engine.'));
@@ -1404,6 +1496,16 @@ export function PlayerPage() {
           }}
           onTimeUpdate={(event) => handleTimeUpdate(event.currentTarget.currentTime)}
           onProgress={(event) => updateBuffered(event.currentTarget)}
+          onError={(event) => {
+            const mediaErr = event.currentTarget.error;
+            if (mediaErr && !usingHlsJsRef.current) {
+              setError(
+                new Error(
+                  mediaErr.message || `Video playback failed (media error code ${mediaErr.code})`,
+                ),
+              );
+            }
+          }}
         >
           {tracks.map((t, idx) => (
             <track
@@ -1411,8 +1513,8 @@ export function PlayerPage() {
               kind="subtitles"
               label={t.label}
               srcLang={t.lang}
-              src={t.src}
-              default={t.default}
+              src={resolvedSrcs[t.src]}
+              onLoad={() => elevateCues()}
             />
           ))}
         </video>
