@@ -37,7 +37,10 @@ fn sanitize_channel(query_channel: Option<&str>) -> Result<String, AppError> {
     Ok(effective)
 }
 
-fn resolve_updates_dir(base_dir: &Path) -> PathBuf {
+fn resolve_updates_dir_with_override(base_dir: &Path, override_dir: Option<&str>) -> PathBuf {
+    if let Some(custom) = override_dir.map(str::trim).filter(|s| !s.is_empty()) {
+        return PathBuf::from(custom);
+    }
     let direct = base_dir.join("updates");
     if direct.is_dir() {
         return direct;
@@ -48,11 +51,19 @@ fn resolve_updates_dir(base_dir: &Path) -> PathBuf {
             return parent_updates;
         }
     }
-    let fallback = PathBuf::from("E:\\MediaServer\\updates");
-    if fallback.is_dir() {
-        return fallback;
+    #[cfg(windows)]
+    {
+        let fallback = PathBuf::from("E:\\MediaServer\\updates");
+        if fallback.is_dir() {
+            return fallback;
+        }
     }
     direct
+}
+
+fn resolve_updates_dir(base_dir: &Path) -> PathBuf {
+    let env_override = std::env::var("MEDIA_SERVER_UPDATES_DIR").ok();
+    resolve_updates_dir_with_override(base_dir, env_override.as_deref())
 }
 
 /// `GET /api/app/update?channel=production`
@@ -118,4 +129,28 @@ pub async fn app_download_handler(
     }
 
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_updates_dir_with_override;
+    use std::path::Path;
+
+    #[test]
+    fn resolves_updates_dir_override_before_base_dir_fallback() {
+        let base = Path::new("/app");
+        assert_eq!(
+            resolve_updates_dir_with_override(base, Some(" /var/lib/updates ")),
+            Path::new("/var/lib/updates")
+        );
+        let expected_fallback = if cfg!(windows) && Path::new("E:\\MediaServer\\updates").is_dir() {
+            Path::new("E:\\MediaServer\\updates")
+        } else {
+            Path::new("/app/updates")
+        };
+        assert_eq!(
+            resolve_updates_dir_with_override(base, Some("")),
+            expected_fallback
+        );
+    }
 }

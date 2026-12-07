@@ -9,9 +9,12 @@ This document defines the runtime, security, configuration, and release contract
 - **Non-root UID/GID:** `10001:10001` (`media-server:media-server`).
 - **Root filesystem:** Supports `readOnlyRootFilesystem: true` when `/media`, `/cache`, and `/tmp` are mounted writable. `/app` and `/usr/local/bin/media-server-api` are read-only at runtime.
 - **Listening port:** `8000/tcp` (`RUST_HOST=0.0.0.0`, `RUST_PORT=8000`).
-- **Health endpoint:** `GET /health` (HTTP `200`).
-- **Shutdown:** `STOPSIGNAL SIGTERM` with a **240-second** termination grace period so active FFmpeg chunk workers are cleanly terminated via `terminate_ffmpeg_process()` + `kill_on_drop(true)`.
-- **Replica invariant:** **`replicaCount = 1` (`Recreate` strategy)** until Roadmap Phases 3 & 5 separate startup DDL ([`rust/src/db.rs`](../rust/src/db.rs)) and background daemons ([`rust/src/main.rs`](../rust/src/main.rs)).
+- **Health & Readiness endpoints:**
+  - `GET /health` / `GET /api/health` / `GET /livez`: process liveness (`200 OK` while HTTP loop is responsive).
+  - `GET /readyz` / `GET /ready`: dependency & drain readiness (`200 OK` when PostgreSQL responds; `503 Service Unavailable` immediately during `SIGTERM` shutdown drain or database outage).
+- **Ordered Migrations CLI:** `media-server-api migrate` applies embedded SQLx migrations (`rust/migrations/`) once under an advisory lock (`compose.yaml` `migrate` service & Helm `migrate` `initContainer`) before API pods start.
+- **Shutdown:** `STOPSIGNAL SIGTERM` flips `/readyz` to `503` immediately and drains up to **240 seconds** so active FFmpeg chunk workers are cleanly terminated via `terminate_ffmpeg_process()` + `kill_on_drop(true)`.
+- **Replica invariant:** **`replicaCount = 1` (`Recreate` strategy)** until Roadmap Phase 5 separates background daemons ([`rust/src/main.rs`](../rust/src/main.rs)) — Phase 3 startup DDL isolation (`MEDIA_SERVER_RUN_MIGRATIONS=false`) is already in place.
 
 ## 2. Filesystem Mounts
 
@@ -57,6 +60,8 @@ Build-time `Dockerfile` layers **must never** contain `.env` files, database cre
 | `MEDIA_SERVER_GPU_LOG_DIR` | `/tmp/gpu-logs` | Worker log directory |
 | `MEDIA_SERVER_REQUIRE_HWINFO_FOR_4K` | `false` | Windows HWiNFO guard disabled on Linux CPU containers |
 | `MEDIA_SERVER_STORAGE_PATHS` | `/media,/cache` | Mount paths reported by system storage telemetry |
+| `MEDIA_SERVER_RUN_MIGRATIONS` | `false` *(in Compose/Helm)* | When `false`, verifies schema readiness without running startup DDL |
+| `MEDIA_SERVER_UPDATES_DIR` | `/app/updates` | Optional directory holding Android APK `updates/<channel>/` artifacts |
 | `MEDIA_SERVER_TRANSCODE_PRESET` | `superfast` | CPU x264 preset |
 | `MEDIA_SERVER_PUBLIC_BASE_URL` | *(set in staging/prod)* | Pinned public origin (e.g., `https://staging.example.com`) for OAuth & QR auth |
 

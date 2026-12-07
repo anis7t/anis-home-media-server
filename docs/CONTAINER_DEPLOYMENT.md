@@ -34,9 +34,11 @@ docker compose up --build
 ~~~
 
 The server can upload, archive, and manage files under the configured media
-root. Do not point this setting at D:\Flicks for the pilot. The server applies
-schema changes on startup, so MEDIA_SERVER_DATABASE_URL must keep pointing at
-the Compose database and must never be set to the production database URL.
+root. Do not point this setting at D:\Flicks for the pilot. In Phase 3+,
+Compose runs a one-shot `migrate` service (`media-server-api migrate`) once after
+PostgreSQL is healthy, and starts `api` with `MEDIA_SERVER_RUN_MIGRATIONS=false`
+(zero startup DDL); still keep `MEDIA_SERVER_DATABASE_URL` pointing strictly at
+the isolated Compose database and never at production `MediaServerPG`.
 
 Use docker compose down to stop the stack while preserving its named database
 and cache volumes. docker compose down --volumes removes those named volumes;
@@ -148,9 +150,11 @@ loopback origin before enabling OAuth.
   D3D11 GPU path requires a separate runtime and hardware support decision.
 - DLNA discovery and cast playback depend on LAN networking that is not set up
   by this pilot.
-- The image excludes Android APK update artifacts. The app update routes need
-  an updates directory mounted at the server's base directory before use.
+- The image excludes Android APK update artifacts unless `MEDIA_SERVER_UPDATES_DIR`
+  is explicitly mounted or `updates/<channel>/` is placed under `MEDIA_SERVER_BASE_DIR`.
 - Storage sizes and storage classes in the Helm values are pilot defaults.
   Choose production-grade storage and backup procedures before moving data.
-- Do not point either setup at production PostgreSQL: schema setup runs at
-  application startup and includes retired-schema cleanup operations.
+- API replicas still default to `1` (`Recreate` strategy) until Phase 5 moves
+  the background scanner, transcode worker, sweeper, and cache maintenance loops
+  out of `media-server-api` into separate worker containers; schema DDL is
+  already separated into `media-server-api migrate` (Phase 3) with `MEDIA_SERVER_RUN_MIGRATIONS=false`.

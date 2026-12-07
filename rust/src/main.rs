@@ -1,5 +1,5 @@
 use media_server_api::{
-    config::AppConfig, create_app_full, db, services::system_service::SystemService,
+    config::AppConfig, create_app_with_readiness, db, services::system_service::SystemService,
 };
 use std::net::SocketAddr;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -17,6 +17,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Load configuration
     let config = AppConfig::from_env();
+    let command = std::env::args().nth(1);
+    if command.as_deref() == Some("migrate") {
+        tracing::info!(
+            "Running ordered PostgreSQL migrations (media-server-api v{})",
+            env!("CARGO_PKG_VERSION")
+        );
+        let pool = db::create_migration_pool(&config.database_url).await?;
+        db::run_migrations(&pool).await?;
+        return Ok(());
+    }
+
     tracing::info!(
         "Starting Anis' Home Media Server Rust API Foundation v{}",
         env!("CARGO_PKG_VERSION")
@@ -78,13 +89,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let system_service = SystemService::new();
 
     // Build application router
-    let app = create_app_full(
+    let app = create_app_with_readiness(
         pool,
         system_service,
         config.media_roots,
         config.cache_dir,
         Some(config.static_dir),
         Some(config.flask_origin),
+        shutdown_flag.clone(),
     );
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
