@@ -7,20 +7,29 @@
 
 use crate::error::AppError;
 use crate::services::cast_registry::CastRegistry;
+use crate::services::hls_service::HlsService;
+use crate::services::path_resolver::ResolvedMedia;
+use crate::services::s3_media::S3MediaService;
+use crate::services::subtitle_service::SubtitleService;
 use axum::{
     body::Body,
-    extract::{Query, State},
-    http::{header, HeaderValue, Response, StatusCode},
+    extract::{Path as AxumPath, Query, State},
+    http::{header, HeaderMap, HeaderValue, Response, StatusCode},
     Json,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlx::PgPool;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct CastState {
     pub registry: Arc<CastRegistry>,
+    pub pool: PgPool,
+    pub roots: Arc<Vec<PathBuf>>,
+    pub cache_dir: Arc<PathBuf>,
 }
 
 /// Actions the control endpoint accepts.
@@ -185,6 +194,124 @@ pub async fn status(
     }
     let result = state.registry.status(&device_id).await;
     Ok(json_response(result.clone(), status_for(&result)))
+}
+
+/// `GET /api/cast/stream-urls/{*filename}` — resolve TV-reachable playback URLs
+/// (signed CloudFront/S3 direct URL, HLS manifest, and absolute subtitle URLs)
+/// for client-driven casting from the phone app.
+pub async fn stream_urls(
+    State(state): State<CastState>,
+    headers: HeaderMap,
+    AxumPath(filename): AxumPath<String>,
+) -> Result<Response<Body>, AppError> {
+    let media = ResolvedMedia::resolve(&filename, &state.roots).await?;
+    let rel_path = media.rel_path(&state.roots);
+    let encoded_rel: String = rel_path
+        .split('/')
+        .map(|s| urlencoding::encode(s).into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
+
+    let origin = request_origin(&headers);
+    let direct_url = match &media {
+        ResolvedMedia::S3(obj) => {
+            let s3 = S3MediaService::global()
+                .await
+                .ok_or_else(|| AppError::Internal("S3 media service unavailable".to_string()))?;
+            s3.delivery_url(&obj.key, 4 * 3600).await?
+        }
+        ResolvedMedia::Local(_) => format!("{}/media/{}", origin, encoded_rel),
+    };
+
+    let hls_dir = media.hls_dir(&state.roots, &state.cache_dir);
+    let hls_ready = HlsService::is_hls_complete(&hls_dir);
+    let hls_url = format!("{}/hls/{}/master.m3u8", origin, encoded_rel);
+
+    let content_type = mime_guess::from_path(&rel_path)
+        .first_or_octet_stream()
+        .as_ref()
+        .to_string();
+
+    let title: String =
+        sqlx::query_scalar::<_, String>("SELECT title FROM movies WHERE filename = $1 LIMIT 1")
+            .bind(&rel_path)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| {
+                std::path::Path::new(&rel_path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&rel_path)
+                    .to_string()
+            });
+
+    let subtitle_tracks = match &media {
+        ResolvedMedia::Local(video_path) => {
+            SubtitleService::list_tracks(video_path, &rel_path, &state.roots)
+        }
+        ResolvedMedia::S3(obj) => {
+            crate::routes::media_pipeline::subtitles::list_s3_subtitle_tracks(obj, &media).await
+        }
+    };
+    let subtitles: Vec<Value> = subtitle_tracks
+        .into_iter()
+        .map(|t| {
+            let abs = if t.src.starts_with("http://") || t.src.starts_with("https://") {
+                t.src
+            } else {
+                format!("{}{}", origin, encode_url_path(&t.src))
+            };
+            json!({
+                "label": t.label,
+                "lang": t.lang,
+                "url": abs,
+            })
+        })
+        .collect();
+
+    Ok(json_response(
+        json!({
+            "ok": true,
+            "filename": rel_path,
+            "title": title,
+            "direct_url": direct_url,
+            "hls_url": hls_url,
+            "hls_ready": hls_ready,
+            "content_type": content_type,
+            "subtitles": subtitles,
+        }),
+        StatusCode::OK,
+    ))
+}
+
+fn encode_url_path(path: &str) -> String {
+    path.split('/')
+        .map(|s| urlencoding::encode(s).into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn request_origin(headers: &HeaderMap) -> String {
+    if let Some(pinned) = crate::config::public_base_url() {
+        return pinned;
+    }
+    let proto = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("http");
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("127.0.0.1:8000");
+    format!("{}://{}", proto, host)
 }
 
 fn number(v: &Value) -> Option<f64> {

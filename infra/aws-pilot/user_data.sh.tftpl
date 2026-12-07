@@ -1,0 +1,128 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf update -y
+dnf install -y docker awscli
+systemctl enable --now docker
+
+# Install Docker Compose v2 plugin when not already packaged
+if ! docker compose version >/dev/null 2>&1; then
+  mkdir -p /usr/local/lib/docker/cli-plugins
+  curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64" \
+    -o /usr/local/lib/docker/cli-plugins/docker-compose
+  chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+fi
+
+install -d -m 0755 /opt/media-server /opt/media-server/pgdata /opt/media-server/cache /opt/media-server/caddy_data /opt/media-server/caddy_config
+chown -R 10001:10001 /opt/media-server/cache
+
+PG_PASS=$(aws ssm get-parameter --region "${aws_region}" --name "${postgres_param_name}" --with-decryption --query 'Parameter.Value' --output text)
+APP_SECRET=$(aws ssm get-parameter --region "${aws_region}" --name "${app_secret_param_name}" --with-decryption --query 'Parameter.Value' --output text)
+
+cat >/opt/media-server/.env <<EOF
+MEDIA_SERVER_IMAGE=${image_ref}
+POSTGRES_PASSWORD=$PG_PASS
+MEDIA_SERVER_SECRET=$APP_SECRET
+MEDIA_SERVER_DATABASE_URL=postgresql://media_server:$PG_PASS@postgres:5432/media_server
+MEDIA_SERVER_S3_BUCKET=${s3_bucket}
+MEDIA_SERVER_S3_REGION=${aws_region}
+MEDIA_SERVER_CLOUDFRONT_DOMAIN=${cloudfront_domain}
+MEDIA_SERVER_CLOUDFRONT_KEY_PAIR_ID=${cloudfront_key_pair_id}
+MEDIA_SERVER_PUBLIC_BASE_URL=${public_domain != "" ? "https://${public_domain}" : ""}
+EOF
+chmod 0600 /opt/media-server/.env
+
+if [ -n "${public_domain}" ]; then
+  cat >/opt/media-server/Caddyfile <<EOF
+${public_domain} {
+    reverse_proxy api:8000
+}
+EOF
+else
+  cat >/opt/media-server/Caddyfile <<'EOF'
+:80 {
+    reverse_proxy api:8000
+}
+EOF
+fi
+
+cat >/opt/media-server/compose.yaml <<'EOF'
+services:
+  postgres:
+    image: postgres:18.4-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: media_server
+      POSTGRES_USER: media_server
+      POSTGRES_PASSWORD: $${POSTGRES_PASSWORD}
+    volumes:
+      - /opt/media-server/pgdata:/var/lib/postgresql
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U media_server -d media_server"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    image: $${MEDIA_SERVER_IMAGE}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 240s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - /opt/media-server/.env
+    environment:
+      RUST_HOST: 0.0.0.0
+      RUST_PORT: 8000
+      MEDIA_SERVER_CACHE_DIR: /cache
+      MEDIA_SERVER_UPLOAD_TMP: /cache/.uploads
+      MEDIA_SERVER_UPLOAD_TARGET_DIR: /cache/.staged
+      MEDIA_SERVER_GPU_LOG_DIR: /tmp/gpu-logs
+      MEDIA_SERVER_REQUIRE_HWINFO_FOR_4K: "false"
+      MEDIA_SERVER_STORAGE_PATHS: /cache
+      MEDIA_SERVER_TRANSCODE_PRESET: veryfast
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: /${project_name}/api
+        awslogs-stream: api
+    volumes:
+      - /opt/media-server/cache:/cache
+      - /tmp:/tmp
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - /opt/media-server/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/media-server/caddy_data:/data
+      - /opt/media-server/caddy_config:/config
+EOF
+
+# Always bring up PostgreSQL on first boot even before an ECR image digest is pushed.
+docker compose -f /opt/media-server/compose.yaml up -d postgres
+
+# Authenticate to ECR and start the full stack when a real immutable image ref is configured.
+aws ecr get-login-password --region "${aws_region}" | docker login --username AWS --password-stdin "${split("/", ecr_repository_url)[0]}" || true
+case "${image_ref}" in
+  *:sha-placeholder) ;;
+  *) docker compose -f /opt/media-server/compose.yaml up -d || true ;;
+esac

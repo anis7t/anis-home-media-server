@@ -1,0 +1,71 @@
+variable "aws_region" {
+  description = "AWS region for the staging pilot (default Mumbai ap-south-1)."
+  type        = string
+  default     = "ap-south-1"
+}
+
+variable "project_name" {
+  description = "Resource name prefix."
+  type        = string
+  default     = "media-server-pilot"
+}
+
+variable "instance_type" {
+  description = "Single-node EC2 instance type (linux/amd64)."
+  type        = string
+  default     = "t3.small"
+}
+
+variable "ebs_size_gb" {
+  description = "Root gp3 EBS size in GiB for OS, Docker images, Postgres, and HLS/preview cache."
+  type        = number
+  default     = 40
+}
+
+variable "image_ref" {
+  description = "Immutable container image reference (e.g. <ecr-url>@sha256:...)."
+  type        = string
+  default     = ""
+}
+
+variable "public_domain" {
+  description = "Optional public domain pointed at the EC2 Elastic IP for automatic Caddy HTTPS."
+  type        = string
+  default     = ""
+}
+
+variable "cloudfront_public_key_pem" {
+  description = "Optional RSA public key PEM for CloudFront signed URLs (recommended for private media)."
+  type        = string
+  default     = ""
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly AWS Budget limit in USD to protect the $100 credit balance."
+  type        = string
+  default     = "40"
+}
+
+variable "budget_alert_emails" {
+  description = "Email addresses notified at 62.5% ($25) and 100% ($40) of the monthly budget."
+  type        = list(string)
+  default     = []
+}
+
+variable "ssh_cidr_blocks" {
+  description = "Optional CIDR blocks allowed for SSH (port 22). Leave empty to use AWS SSM Session Manager only."
+  type        = list(string)
+  default     = []
+}
+
+variable "enable_github_oidc" {
+  description = "Create a GitHub Actions OIDC IAM role scoped to github_repo for ECR image pushes."
+  type        = bool
+  default     = true
+}
+
+variable "github_repo" {
+  description = "GitHub repository allowed to assume the ECR push role via OIDC."
+  type        = string
+  default     = "anis7t/anis-home-media-server"
+}

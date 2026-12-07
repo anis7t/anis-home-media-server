@@ -4,6 +4,7 @@ use crate::models::upload::{
     UploadSuccessResponse,
 };
 use crate::services::auth_service::AuthService;
+use crate::services::s3_media::S3MediaService;
 use crate::services::upload_service as uploads;
 use axum::{
     body::Bytes,
@@ -266,6 +267,15 @@ async fn build_success(
     title_override: Option<&str>,
 ) -> Result<UploadSuccessResponse, AppError> {
     let filename = uploads::relative_filename(target, &state.media_root);
+    if let Some(s3) = S3MediaService::global().await {
+        let key = s3.object_key(&filename);
+        let content_type = mime_guess::from_path(target)
+            .first_or_octet_stream()
+            .as_ref()
+            .to_string();
+        s3.put_object_file(&key, target, &content_type).await?;
+        let _ = tokio::fs::remove_file(target).await;
+    }
     let (parsed_title, year) = uploads::parse_title_year(original_name);
     let title = title_override
         .map(uploads::sanitize_title)

@@ -368,6 +368,39 @@ impl HlsService {
         quality: Option<&str>,
     ) -> PathBuf {
         let base_dir = Self::find_hls_dir(path, roots, cache_dir);
+        Self::resolve_quality_dir(&base_dir, quality)
+    }
+
+    /// Deterministic HLS cache directory for an S3-hosted media object.
+    pub fn find_hls_dir_for_s3(
+        rel_path: &str,
+        size: u64,
+        mtime_ns: u128,
+        cache_dir: &Path,
+    ) -> PathBuf {
+        let k = format!(
+            "hls:s3:{}:{}:{}",
+            rel_path.trim_start_matches('/'),
+            size,
+            mtime_ns
+        );
+        let mut hasher = Sha256::new();
+        hasher.update(k.as_bytes());
+        cache_dir.join("hls").join(hex::encode(hasher.finalize()))
+    }
+
+    pub fn find_hls_quality_dir_for_s3(
+        rel_path: &str,
+        size: u64,
+        mtime_ns: u128,
+        cache_dir: &Path,
+        quality: Option<&str>,
+    ) -> PathBuf {
+        let base_dir = Self::find_hls_dir_for_s3(rel_path, size, mtime_ns, cache_dir);
+        Self::resolve_quality_dir(&base_dir, quality)
+    }
+
+    fn resolve_quality_dir(base_dir: &Path, quality: Option<&str>) -> PathBuf {
         match quality {
             Some(q) if !q.is_empty() && q != "default" => {
                 let q_lower = q.to_ascii_lowercase();
@@ -383,7 +416,7 @@ impl HlsService {
                     && !q_dir.join("playlist.m3u8").is_file()
                     && base_dir.join("playlist.m3u8").is_file()
                 {
-                    base_dir
+                    base_dir.to_path_buf()
                 } else {
                     q_dir
                 }
@@ -394,7 +427,7 @@ impl HlsService {
                 {
                     base_dir.join("1080p")
                 } else {
-                    base_dir
+                    base_dir.to_path_buf()
                 }
             }
         }
@@ -643,8 +676,28 @@ impl HlsService {
         };
 
         let stamp = format!("{}:{}:{}", path_str, size, mtime_ns);
+        Self::transcode_cache_path_from_stamp(&stamp, mode, cache_dir)
+    }
+
+    pub fn get_transcode_cache_path_for_s3(
+        rel_path: &str,
+        size: u64,
+        mtime_ns: u128,
+        mode: &str,
+        cache_dir: &Path,
+    ) -> PathBuf {
+        let stamp = format!(
+            "s3:{}:{}:{}",
+            rel_path.trim_start_matches('/'),
+            size,
+            mtime_ns
+        );
+        Self::transcode_cache_path_from_stamp(&stamp, mode, cache_dir)
+    }
+
+    fn transcode_cache_path_from_stamp(stamp: &str, mode: &str, cache_dir: &Path) -> PathBuf {
         let key_str = if mode == "direct" {
-            stamp
+            stamp.to_string()
         } else {
             format!("{}:{}", mode, stamp)
         };

@@ -3,7 +3,7 @@ use crate::models::job::JobStatus;
 use crate::models::transcode::TranscodeStatusResponse;
 use crate::services::hls_service::HlsService;
 use crate::services::job_service::JobService;
-use crate::services::path_resolver::PathResolver;
+use crate::services::path_resolver::ResolvedMedia;
 use crate::services::range_service::RangeService;
 use axum::{
     body::Body,
@@ -96,14 +96,14 @@ pub async fn transcode_handler(
         return Ok(res);
     }
 
-    let video_path = PathResolver::resolve_media_path(&filename, &state.roots)?;
+    let media = ResolvedMedia::resolve(&filename, &state.roots).await?;
     let mode = if query.compat.as_deref() == Some("1") {
         "compat"
     } else {
         "direct"
     };
 
-    let cached = HlsService::get_transcode_cache_path(&video_path, mode, &state.cache_dir);
+    let cached = media.transcode_cache_path(mode, &state.cache_dir);
     if cached.is_file() {
         let mut res = RangeService::stream_file(cached, headers, method).await?;
         let h = res.headers_mut();
@@ -168,7 +168,7 @@ pub async fn transcode_status_handler(
     Query(query): Query<TranscodeStatusQuery>,
     Path(filename): Path<String>,
 ) -> Result<Json<TranscodeStatusResponse>, AppError> {
-    let video_path = PathResolver::resolve_media_path(&filename, &state.roots)?;
+    let media = ResolvedMedia::resolve(&filename, &state.roots).await?;
     let q_norm = query
         .quality
         .as_deref()
@@ -176,7 +176,7 @@ pub async fn transcode_status_handler(
 
     // 6A: a live job row is authoritative when one exists.
     if let Some(pool) = state.pool.as_ref() {
-        let rel_key = video_path_key(&video_path, &state.roots);
+        let rel_key = media.rel_path(&state.roots);
         let job_opt = if let Some(q) = q_norm {
             match JobService::get_by_filename(pool, &rel_key, &format!("hls:{}", q)).await {
                 Ok(Some(j)) => Some(j),
@@ -218,8 +218,7 @@ pub async fn transcode_status_handler(
         }
     }
 
-    let hls_dir =
-        HlsService::find_hls_quality_dir(&video_path, &state.roots, &state.cache_dir, q_norm);
+    let hls_dir = media.hls_quality_dir(&state.roots, &state.cache_dir, q_norm);
 
     // 1. Check if completed HLS playlist exists in target directory
     let playlist_file = hls_dir.join("playlist.m3u8");
@@ -247,7 +246,7 @@ pub async fn transcode_status_handler(
 
     // If no quality specified, also check aggregate completion across tiers via is_hls_complete
     if q_norm.is_none() {
-        let base_dir = HlsService::find_hls_dir(&video_path, &state.roots, &state.cache_dir);
+        let base_dir = media.hls_dir(&state.roots, &state.cache_dir);
         if HlsService::is_hls_complete(&base_dir) {
             return Ok(Json(TranscodeStatusResponse {
                 status: "complete".to_string(),
@@ -261,8 +260,7 @@ pub async fn transcode_status_handler(
         }
 
         // 2. Check if direct transcode cache file exists
-        let direct_cache =
-            HlsService::get_transcode_cache_path(&video_path, "direct", &state.cache_dir);
+        let direct_cache = media.transcode_cache_path("direct", &state.cache_dir);
         if direct_cache.is_file() {
             return Ok(Json(TranscodeStatusResponse {
                 status: "complete".to_string(),
@@ -301,12 +299,8 @@ pub async fn transcode_start_handler(
         return Err(AppError::BadRequest("Filename is required".to_string()));
     }
 
-    let video_path = PathResolver::resolve_media_path(&decoded, &state.roots)?;
-    let ext = video_path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase();
+    let media = ResolvedMedia::resolve(&decoded, &state.roots).await?;
+    let ext = media.extension();
 
     let is_video = matches!(ext.as_str(), "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v");
     if !is_video {
@@ -338,8 +332,7 @@ pub async fn transcode_start_handler(
             )));
         };
         let q = canonical_quality;
-        let q_dir =
-            HlsService::find_hls_quality_dir(&video_path, &state.roots, &state.cache_dir, Some(q));
+        let q_dir = media.hls_quality_dir(&state.roots, &state.cache_dir, Some(q));
         let playlist_file = q_dir.join("playlist.m3u8");
         if playlist_file.is_file() {
             if let Ok(content) = std::fs::read_to_string(&playlist_file) {
@@ -352,7 +345,7 @@ pub async fn transcode_start_handler(
             }
         }
 
-        let rel_key = video_path_key(&video_path, &state.roots);
+        let rel_key = media.rel_path(&state.roots);
         let mode = format!("hls:{}", q);
         if let Some(pool) = state.pool.as_ref() {
             let _ = JobService::enqueue_with_priority(
@@ -381,7 +374,7 @@ pub async fn transcode_start_handler(
         })));
     }
 
-    let hls_dir = HlsService::find_hls_dir(&video_path, &state.roots, &state.cache_dir);
+    let hls_dir = media.hls_dir(&state.roots, &state.cache_dir);
     let playlist_file = hls_dir.join("playlist.m3u8");
     if playlist_file.is_file() {
         if let Ok(content) = std::fs::read_to_string(&playlist_file) {
@@ -400,7 +393,7 @@ pub async fn transcode_start_handler(
         })));
     }
 
-    let rel_key = video_path_key(&video_path, &state.roots);
+    let rel_key = media.rel_path(&state.roots);
     if let Some(pool) = state.pool.as_ref() {
         let _ = JobService::enqueue_with_priority(
             pool,

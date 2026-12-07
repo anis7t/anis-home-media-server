@@ -27,8 +27,11 @@ sysinfo = "0.33"
 dotenvy = "0.15"
 mime_guess = "2.0"
 sha2 = "0.10"
+sha1 = "0.10"
 hmac = "0.12"
 hex = "0.4"
+base64 = "0.22"
+rsa = { version = "0.9", features = ["sha1"] }
 # OS CSPRNG (BCryptGenRandom on Windows, getrandom(2)/urandom elsewhere).
 # Every security token this service mints - session tokens, the OAuth
 # state/nonce, the PKCE verifier, the QR pair code and the `qr_id` that gates

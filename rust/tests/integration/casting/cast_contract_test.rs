@@ -302,3 +302,87 @@ async fn cast_endpoints_are_no_longer_proxied() {
         );
     }
 }
+
+#[tokio::test]
+async fn stream_urls_rejects_traversal_and_missing_files() {
+    let app = app().await;
+    let (status_missing, _) =
+        call(&app, Method::GET, "/api/cast/stream-urls/missing.mp4", None).await;
+    assert_eq!(status_missing, StatusCode::NOT_FOUND);
+
+    let (status_trav, _) = call(
+        &app,
+        Method::GET,
+        "/api/cast/stream-urls/../secret.mp4",
+        None,
+    )
+    .await;
+    assert_eq!(status_trav, StatusCode::FORBIDDEN);
+}
+
+struct TempDirGuard(std::path::PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test]
+async fn stream_urls_resolves_nested_media_and_encodes_subtitle_urls() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root =
+        std::env::temp_dir().join(format!("ms_cast_sub_test_{}_{}", std::process::id(), nanos));
+    let _guard = TempDirGuard(root.clone());
+    let action_dir = root.join("Action");
+    std::fs::create_dir_all(&action_dir).unwrap();
+    std::fs::write(action_dir.join("My Hero.mp4"), b"fake-mp4").unwrap();
+    std::fs::write(
+        action_dir.join("My Hero.en.srt"),
+        b"1\n00:00:01,000 --> 00:00:02,000\nHello world\n",
+    )
+    .unwrap();
+
+    let config = media_server_api::test_support::test_config().await;
+    let pool = media_server_api::db::create_test_pool(&config.database_url)
+        .await
+        .expect("pool");
+    let app = create_app(pool, SystemService::new(), vec![root], config.cache_dir);
+
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/cast/stream-urls/Action/My%20Hero.mp4")
+        .header(header::HOST, "staging.example.com")
+        .header("x-forwarded-proto", "https")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+
+    assert_eq!(body["ok"], true);
+    assert_eq!(body["filename"], "Action/My Hero.mp4");
+    let expected_origin = media_server_api::config::public_base_url()
+        .unwrap_or_else(|| "https://staging.example.com".to_string());
+    assert_eq!(
+        body["direct_url"],
+        format!("{}/media/Action/My%20Hero.mp4", expected_origin)
+    );
+    assert_eq!(
+        body["hls_url"],
+        format!("{}/hls/Action/My%20Hero.mp4/master.m3u8", expected_origin)
+    );
+    let subs = body["subtitles"].as_array().expect("subtitles array");
+    assert_eq!(subs.len(), 1);
+    assert_eq!(
+        subs[0]["url"],
+        format!(
+            "{}/subtitles/Action/My%20Hero.mp4/My%20Hero.en.srt",
+            expected_origin
+        )
+    );
+}

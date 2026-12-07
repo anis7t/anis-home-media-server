@@ -76,6 +76,11 @@ impl ProbeService {
     /// that: a missing probe must yield `duration: 0` and the
     /// `ffprobe_available: false` report, not a 500.
     pub async fn probe(path: &Path) -> ProbeResult {
+        Self::probe_target(&path.to_string_lossy()).await
+    }
+
+    /// Run `ffprobe` against a local filesystem path or HTTP/presigned URL.
+    pub async fn probe_target(target: &str) -> ProbeResult {
         let probe = match ffprobe_binary() {
             Some(p) => p,
             None => return ProbeResult::default(),
@@ -88,14 +93,14 @@ impl ProbeService {
             .arg("-show_format")
             .arg("-of")
             .arg("json")
-            .arg(path)
+            .arg(target)
             .output()
             .await;
 
         let output = match output {
             Ok(o) => o,
             Err(e) => {
-                tracing::warn!("ffprobe failed to run for {}: {}", path.display(), e);
+                tracing::warn!("ffprobe failed to run for {}: {}", target, e);
                 return ProbeResult::default();
             }
         };
@@ -119,7 +124,11 @@ impl ProbeService {
     /// which makes `plan_chunks(0)` empty and the cache judged vacuously
     /// complete. Same behaviour, without the trap.
     pub async fn source_video_duration(path: &Path) -> f64 {
-        let probe = Self::probe(path).await;
+        Self::source_video_duration_target(&path.to_string_lossy()).await
+    }
+
+    pub async fn source_video_duration_target(target: &str) -> f64 {
+        let probe = Self::probe_target(target).await;
         let container = probe.container_duration();
 
         // 1. Stream-level duration, then the Matroska DURATION tag.
@@ -136,7 +145,7 @@ impl ProbeService {
         //    the container's. A library MKV measured 4.25s of trailing audio
         //    this way - reporting the container there would overstate the
         //    denominator and can score a finished cache as incomplete.
-        let scanned = Self::video_end_by_packet_scan(path, container).await;
+        let scanned = Self::video_end_by_packet_scan_target(target, container).await;
         if scanned > 0.0 {
             return scanned;
         }
@@ -151,13 +160,17 @@ impl ProbeService {
     /// instead of the ~9s a full packet scan costs. Only if that yields
     /// nothing does it scan the whole file.
     pub async fn video_end_by_packet_scan(path: &Path, container_duration: f64) -> f64 {
-        if let Some(end) = Self::scan_packets(path, container_duration).await {
-            return end;
-        }
-        Self::scan_packets(path, 0.0).await.unwrap_or(0.0)
+        Self::video_end_by_packet_scan_target(&path.to_string_lossy(), container_duration).await
     }
 
-    async fn scan_packets(path: &Path, seek_pct: f64) -> Option<f64> {
+    pub async fn video_end_by_packet_scan_target(target: &str, container_duration: f64) -> f64 {
+        if let Some(end) = Self::scan_packets(target, container_duration).await {
+            return end;
+        }
+        Self::scan_packets(target, 0.0).await.unwrap_or(0.0)
+    }
+
+    async fn scan_packets(target: &str, seek_pct: f64) -> Option<f64> {
         let probe = ffprobe_binary()?;
         let mut cmd = tokio::process::Command::new(probe);
         cmd.arg("-v").arg("error").arg("-select_streams").arg("v:0");
@@ -169,7 +182,7 @@ impl ProbeService {
             .arg("packet=pts_time,duration_time")
             .arg("-of")
             .arg("csv=p=0")
-            .arg(path);
+            .arg(target);
 
         let out = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output())
             .await
@@ -286,12 +299,16 @@ pub async fn cached_source_video_duration(path: &Path) -> f64 {
         Some(k) => k,
         None => return ProbeService::source_video_duration(path).await,
     };
+    cached_source_video_duration_keyed(key, &path.to_string_lossy()).await
+}
+
+pub async fn cached_source_video_duration_keyed(key: (String, u64, i128), target: &str) -> f64 {
     if let Ok(map) = duration_cache().lock() {
         if let Some(v) = map.get(&key) {
             return *v;
         }
     }
-    let measured = ProbeService::source_video_duration(path).await;
+    let measured = ProbeService::source_video_duration_target(target).await;
     if let Ok(mut map) = duration_cache().lock() {
         map.insert(key, measured);
     }
@@ -302,21 +319,26 @@ pub async fn cached_source_video_duration(path: &Path) -> f64 {
 /// duration and the video end runs ffprobe once rather than twice.
 #[allow(clippy::type_complexity)]
 pub async fn cached_probe(path: &Path) -> ProbeResult {
+    let key = match cache_key(path) {
+        Some(k) => k,
+        None => return ProbeService::probe(path).await,
+    };
+    cached_probe_keyed(key, &path.to_string_lossy()).await
+}
+
+#[allow(clippy::type_complexity)]
+pub async fn cached_probe_keyed(key: (String, u64, i128), target: &str) -> ProbeResult {
     static PROBES: std::sync::OnceLock<
         Mutex<HashMap<(String, u64, i128), std::sync::Arc<ProbeResult>>>,
     > = std::sync::OnceLock::new();
     let cache = PROBES.get_or_init(|| Mutex::new(HashMap::new()));
 
-    let key = match cache_key(path) {
-        Some(k) => k,
-        None => return ProbeService::probe(path).await,
-    };
     if let Ok(map) = cache.lock() {
         if let Some(v) = map.get(&key) {
             return (**v).clone();
         }
     }
-    let result = std::sync::Arc::new(ProbeService::probe(path).await);
+    let result = std::sync::Arc::new(ProbeService::probe_target(target).await);
     if let Ok(mut map) = cache.lock() {
         map.insert(key, result.clone());
     }

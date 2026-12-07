@@ -1,6 +1,6 @@
 use crate::error::AppError;
 use crate::models::preview::SeekPreviewMetaResponse;
-use crate::services::path_resolver::PathResolver;
+use crate::services::path_resolver::ResolvedMedia;
 use crate::services::preview_service::PreviewService;
 use axum::{
     body::Body,
@@ -27,8 +27,11 @@ pub async fn get_preview_meta_handler(
     Path(filename): Path<String>,
 ) -> Result<Json<SeekPreviewMetaResponse>, AppError> {
     let clean = filename.trim_start_matches(['/', '\\']);
-    let video_path = PathResolver::resolve_media_path(clean, &state.media_roots)?;
-    let duration = PreviewService::get_duration(&video_path, clean, &state.pool).await?;
+    let media = ResolvedMedia::resolve(clean, &state.media_roots).await?;
+    let target = media.probe_target().await?;
+    let bare_name = media.file_name();
+    let duration =
+        PreviewService::get_duration_target(&target, &bare_name, clean, &state.pool).await?;
     let meta = PreviewService::calculate_meta(duration, clean);
     Ok(Json(meta))
 }
@@ -73,15 +76,18 @@ pub async fn get_preview_thumb_handler(
         .parse()
         .map_err(|_| AppError::NotFound("Invalid thumbnail index".to_string()))?;
 
-    let video_path = PathResolver::resolve_media_path(rel_video, &state.media_roots)?;
-    let duration = PreviewService::get_duration(&video_path, rel_video, &state.pool).await?;
+    let media = ResolvedMedia::resolve(rel_video, &state.media_roots).await?;
+    let target_input = media.probe_target().await?;
+    let bare_name = media.file_name();
+    let duration =
+        PreviewService::get_duration_target(&target_input, &bare_name, rel_video, &state.pool)
+            .await?;
     let meta = PreviewService::calculate_meta(duration, rel_video);
 
     let clamped_index = index.min(meta.count.saturating_sub(1));
-    let preview_dir =
-        PreviewService::get_preview_dir(&video_path, &state.cache_dir, &state.media_roots);
-    let target = PreviewService::ensure_thumbnail(
-        &video_path,
+    let preview_dir = media.preview_dir(&state.media_roots, &state.cache_dir);
+    let target = PreviewService::ensure_thumbnail_target(
+        &target_input,
         clamped_index,
         meta.duration,
         meta.interval,
@@ -154,8 +160,11 @@ pub async fn get_preview_vtt_handler(
     }
 
     let clean = filename.trim_start_matches(['/', '\\']);
-    let video_path = PathResolver::resolve_media_path(clean, &state.media_roots)?;
-    let duration = PreviewService::get_duration(&video_path, clean, &state.pool).await?;
+    let media = ResolvedMedia::resolve(clean, &state.media_roots).await?;
+    let target = media.probe_target().await?;
+    let bare_name = media.file_name();
+    let duration =
+        PreviewService::get_duration_target(&target, &bare_name, clean, &state.pool).await?;
     let meta = PreviewService::calculate_meta(duration, clean);
     let vtt_text = PreviewService::generate_storyboard_vtt(&meta, clean);
 

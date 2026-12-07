@@ -10,7 +10,7 @@ pub use casting::{
     dlna_service,
 };
 pub use catalog::{
-    asset_service, movie_service, path_resolver, progress_service, scan_service, scanner,
+    asset_service, movie_service, path_resolver, progress_service, s3_media, scan_service, scanner,
     tmdb_artwork,
 };
 pub use identity::{audit_service, auth_service, device_service};

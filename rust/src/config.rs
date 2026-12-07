@@ -76,6 +76,78 @@ mod tests {
 }
 
 #[derive(Debug, Clone)]
+pub struct S3Config {
+    pub bucket: String,
+    pub region: String,
+    pub prefix: String,
+    pub endpoint: Option<String>,
+    pub cloudfront_domain: Option<String>,
+    pub cloudfront_key_pair_id: Option<String>,
+    pub cloudfront_private_key_pem: Option<String>,
+}
+
+impl S3Config {
+    /// Load S3 configuration from environment variables when `MEDIA_SERVER_S3_BUCKET` is set.
+    pub fn from_env() -> Option<Self> {
+        let bucket = env::var("MEDIA_SERVER_S3_BUCKET")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())?;
+        let region = env::var("MEDIA_SERVER_S3_REGION")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "ap-south-1".to_string());
+        let raw_prefix = env::var("MEDIA_SERVER_S3_PREFIX").unwrap_or_default();
+        let trimmed = raw_prefix.trim().trim_matches('/');
+        let prefix = if trimmed.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", trimmed)
+        };
+        let endpoint = env::var("MEDIA_SERVER_S3_ENDPOINT")
+            .ok()
+            .map(|v| v.trim().trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty());
+        let cloudfront_domain = env::var("MEDIA_SERVER_CLOUDFRONT_DOMAIN")
+            .ok()
+            .map(|v| {
+                v.trim()
+                    .trim_start_matches("https://")
+                    .trim_start_matches("http://")
+                    .trim_end_matches('/')
+                    .to_string()
+            })
+            .filter(|v| !v.is_empty());
+        let cloudfront_key_pair_id = env::var("MEDIA_SERVER_CLOUDFRONT_KEY_PAIR_ID")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        let cloudfront_private_key_pem = env::var("MEDIA_SERVER_CLOUDFRONT_PRIVATE_KEY_PEM")
+            .ok()
+            .map(|v| v.replace("\\n", "\n").trim().to_string())
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                env::var("MEDIA_SERVER_CLOUDFRONT_PRIVATE_KEY_PATH")
+                    .ok()
+                    .and_then(|p| std::fs::read_to_string(p.trim()).ok())
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+            });
+
+        Some(Self {
+            bucket,
+            region,
+            prefix,
+            endpoint,
+            cloudfront_domain,
+            cloudfront_key_pair_id,
+            cloudfront_private_key_pem,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct AppConfig {
     pub database_url: String,
     pub host: String,
@@ -93,6 +165,8 @@ pub struct AppConfig {
     pub upload_target_dir: PathBuf,
     /// The pinned public origin, when `MEDIA_SERVER_PUBLIC_BASE_URL` is set.
     pub public_base_url: Option<String>,
+    /// Optional Amazon S3 + CloudFront media backend configuration.
+    pub s3: Option<S3Config>,
 }
 
 impl AppConfig {
@@ -250,6 +324,7 @@ impl AppConfig {
             upload_tmp,
             upload_target_dir,
             public_base_url: public_base_url(),
+            s3: S3Config::from_env(),
         }
     }
 }

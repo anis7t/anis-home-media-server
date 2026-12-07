@@ -1,6 +1,7 @@
 use crate::error::AppError;
 use crate::models::subtitle::{SubtitleListResponse, SubtitleUploadResponse};
-use crate::services::path_resolver::PathResolver;
+use crate::services::path_resolver::{PathResolver, ResolvedMedia};
+use crate::services::s3_media::S3MediaService;
 use crate::services::subtitle_service::SubtitleService;
 use axum::{
     body::Body,
@@ -103,10 +104,24 @@ pub async fn subtitle_stream_handler(
                 AppError::BadRequest("Invalid stream index in embedded subtitle path".to_string())
             })?;
 
-        let video_path = PathResolver::resolve_media_path(rel_video, &state.roots)?;
-        let vtt_path =
-            SubtitleService::extract_embedded_subtitle(&video_path, stream_idx, &state.cache_dir)
-                .await?;
+        let media = ResolvedMedia::resolve(rel_video, &state.roots).await?;
+        let vtt_path = match &media {
+            ResolvedMedia::Local(video_path) => {
+                SubtitleService::extract_embedded_subtitle(video_path, stream_idx, &state.cache_dir)
+                    .await?
+            }
+            ResolvedMedia::S3(obj) => {
+                let target = media.probe_target().await?;
+                let stamp = format!("s3:{}:{}:{}", obj.rel_path, obj.size, obj.mtime_ns);
+                SubtitleService::extract_embedded_subtitle_target(
+                    &target,
+                    &stamp,
+                    stream_idx,
+                    &state.cache_dir,
+                )
+                .await?
+            }
+        };
         let content = tokio::fs::read_to_string(&vtt_path)
             .await
             .map_err(|e| AppError::Internal(format!("Failed to read embedded subtitle: {}", e)))?;
@@ -161,12 +176,35 @@ pub async fn subtitle_stream_handler(
         )
     })?;
 
-    let video_path = PathResolver::resolve_media_path(rel_video, &state.roots)?;
-    let sub_file = SubtitleService::resolve_sidecar_file(&video_path, sub_name, &state.roots)?;
-
-    let content = tokio::fs::read_to_string(&sub_file)
-        .await
-        .map_err(|e| AppError::Internal(format!("Failed to read subtitle file: {}", e)))?;
+    let media = ResolvedMedia::resolve(rel_video, &state.roots).await?;
+    let content = match &media {
+        ResolvedMedia::Local(video_path) => {
+            let sub_file =
+                SubtitleService::resolve_sidecar_file(video_path, sub_name, &state.roots)?;
+            tokio::fs::read_to_string(&sub_file)
+                .await
+                .map_err(|e| AppError::Internal(format!("Failed to read subtitle file: {}", e)))?
+        }
+        ResolvedMedia::S3(obj) => {
+            if sub_name.contains("..") || sub_name.contains('/') || sub_name.contains('\\') {
+                return Err(AppError::Forbidden("Invalid subtitle filename".to_string()));
+            }
+            let s3 = S3MediaService::global()
+                .await
+                .ok_or_else(|| AppError::Internal("S3 media service unavailable".to_string()))?;
+            let parent = StdPath::new(&obj.rel_path)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            let sub_rel = if parent.is_empty() {
+                sub_name.to_string()
+            } else {
+                format!("{}/{}", parent.trim_end_matches('/'), sub_name)
+            };
+            let bytes = s3.get_object_bytes(&s3.object_key(&sub_rel)).await?;
+            String::from_utf8_lossy(&bytes).to_string()
+        }
+    };
 
     let offset_sec = query.offset.unwrap_or(0.0);
     let vtt_text = SubtitleService::srt_to_vtt(&content, offset_sec);
@@ -174,12 +212,110 @@ pub async fn subtitle_stream_handler(
     Ok(make_vtt_response(vtt_text, method))
 }
 
+pub(crate) fn s3_sidecar_matches(video_stem: &str, short_name: &str, sub_name: &str) -> bool {
+    let lower_name = sub_name.to_ascii_lowercase();
+    if !(lower_name.ends_with(".srt") || lower_name.ends_with(".vtt")) {
+        return false;
+    }
+    let sub_stem = StdPath::new(&lower_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let video_stem_l = video_stem.to_ascii_lowercase();
+    let short_l = short_name.to_ascii_lowercase();
+    sub_stem == video_stem_l
+        || sub_stem.starts_with(&format!("{}.", video_stem_l))
+        || (!short_l.is_empty() && sub_stem.starts_with(&format!("{}_", short_l)))
+}
+
+pub async fn list_s3_subtitle_tracks(
+    obj: &crate::services::s3_media::S3MediaObject,
+    media: &ResolvedMedia,
+) -> Vec<crate::models::subtitle::SubtitleTrack> {
+    let s3 = S3MediaService::global().await;
+    let mut tracks = Vec::new();
+    if let Some(ref s3_svc) = s3 {
+        if let Ok(all_objs) = s3_svc.list_objects().await {
+            let parent = StdPath::new(&obj.rel_path)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            let stem = StdPath::new(&obj.rel_path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            let short = SubtitleService::get_short_movie_name(StdPath::new(&obj.rel_path));
+
+            for cand in all_objs {
+                let cand_parent = StdPath::new(&cand.rel_path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_default();
+                if cand_parent != parent {
+                    continue;
+                }
+                let Some(sub_name) = StdPath::new(&cand.rel_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                else {
+                    continue;
+                };
+                if !s3_sidecar_matches(stem, &short, sub_name) {
+                    continue;
+                }
+                let lower = sub_name.to_ascii_lowercase();
+                let lang = if lower.contains("_hi_") || lower.contains(".hi.") {
+                    "hi"
+                } else {
+                    "en"
+                };
+                let label = if lang == "hi" {
+                    "Hindi".to_string()
+                } else {
+                    "English".to_string()
+                };
+                tracks.push(crate::models::subtitle::SubtitleTrack {
+                    id: sub_name.to_string(),
+                    name: sub_name.to_string(),
+                    src: format!("/subtitles/{}/{}", obj.rel_path, sub_name),
+                    label,
+                    lang: lang.to_string(),
+                    default: tracks.is_empty(),
+                });
+            }
+        }
+    }
+    if let Ok(target) = media.probe_target().await {
+        for stream in SubtitleService::probe_embedded_subtitles_target(&target).await {
+            let lang = if stream.language == "und" {
+                "en".to_string()
+            } else {
+                stream.language.clone()
+            };
+            let label = stream
+                .title
+                .clone()
+                .unwrap_or_else(|| format!("Embedded ({})", lang.to_uppercase()));
+            let emb_name = format!("Embedded ({})", lang.to_uppercase());
+            tracks.push(crate::models::subtitle::SubtitleTrack {
+                id: format!("embedded:{}", stream.index),
+                name: emb_name,
+                src: format!("/subtitles/embedded/{}/{}.vtt", obj.rel_path, stream.index),
+                label,
+                lang,
+                default: tracks.is_empty(),
+            });
+        }
+    }
+    tracks
+}
+
 /// Return JSON listing of all available subtitle tracks for a movie (sidecars, embedded, online).
 pub async fn list_subtitles_handler(
     State(state): State<SubtitleState>,
     Path(filename): Path<String>,
 ) -> Result<Json<SubtitleListResponse>, AppError> {
-    let video_path = PathResolver::resolve_media_path(&filename, &state.roots)?;
+    let media = ResolvedMedia::resolve(&filename, &state.roots).await?;
 
     let movie_title: Option<String> =
         sqlx::query_scalar("SELECT title FROM movies WHERE filename = $1")
@@ -189,14 +325,19 @@ pub async fn list_subtitles_handler(
             .ok()
             .flatten();
 
-    let tracks = SubtitleService::list_tracks_async(
-        &video_path,
-        &filename,
-        &state.roots,
-        &state.cache_dir,
-        movie_title.as_deref(),
-    )
-    .await;
+    let tracks = match &media {
+        ResolvedMedia::Local(video_path) => {
+            SubtitleService::list_tracks_async(
+                video_path,
+                &filename,
+                &state.roots,
+                &state.cache_dir,
+                movie_title.as_deref(),
+            )
+            .await
+        }
+        ResolvedMedia::S3(obj) => list_s3_subtitle_tracks(obj, &media).await,
+    };
 
     Ok(Json(SubtitleListResponse { tracks }))
 }
@@ -207,10 +348,7 @@ pub async fn upload_subtitle_handler(
     Path(filename): Path<String>,
     mut multipart: Multipart,
 ) -> Result<Json<SubtitleUploadResponse>, AppError> {
-    let video_path = PathResolver::resolve_media_path(&filename, &state.roots)?;
-    let parent_dir = video_path
-        .parent()
-        .ok_or_else(|| AppError::NotFound("Target video directory not found".to_string()))?;
+    let media = ResolvedMedia::resolve(&filename, &state.roots).await?;
 
     let mut found_file = None;
     while let Some(field) = multipart
@@ -249,26 +387,87 @@ pub async fn upload_subtitle_handler(
 
     let text = String::from_utf8_lossy(&bytes);
     let lang = SubtitleService::detect_subtitle_language(&text);
-    let short_name = SubtitleService::get_short_movie_name(&video_path);
+    let short_name = SubtitleService::get_short_movie_name(StdPath::new(&media.file_name()));
 
-    let mut counter = 1;
-    let (dest_name, dest_path) = loop {
-        let name = format!("{}_{}_{}.{}", short_name, lang, counter, ext);
-        let path = parent_dir.join(&name);
-        if !path.exists() {
-            break (name, path);
+    let (dest_name, dest_display_path) = match &media {
+        ResolvedMedia::Local(video_path) => {
+            let parent_dir = video_path.parent().ok_or_else(|| {
+                AppError::NotFound("Target video directory not found".to_string())
+            })?;
+            let mut counter = 1;
+            let (dest_name, dest_path) = loop {
+                let name = format!("{}_{}_{}.{}", short_name, lang, counter, ext);
+                let path = parent_dir.join(&name);
+                if !path.exists() {
+                    break (name, path);
+                }
+                counter += 1;
+            };
+            tokio::fs::write(&dest_path, &bytes)
+                .await
+                .map_err(|e| AppError::Internal(format!("Failed to write subtitle file: {}", e)))?;
+            (dest_name, dest_path.to_string_lossy().to_string())
         }
-        counter += 1;
+        ResolvedMedia::S3(obj) => {
+            let s3 = S3MediaService::global()
+                .await
+                .ok_or_else(|| AppError::Internal("S3 media service unavailable".to_string()))?;
+            let parent = StdPath::new(&obj.rel_path)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            let existing: std::collections::HashSet<String> = s3
+                .list_objects()
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .map(|o| o.rel_path)
+                .collect();
+            let mut counter = 1;
+            let (dest_name, dest_rel) = loop {
+                let name = format!("{}_{}_{}.{}", short_name, lang, counter, ext);
+                let rel = if parent.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{}/{}", parent.trim_end_matches('/'), name)
+                };
+                if !existing.contains(&rel) {
+                    break (name, rel);
+                }
+                counter += 1;
+            };
+            let dest_key = s3.object_key(&dest_rel);
+            let ct = if ext == "vtt" {
+                "text/vtt; charset=utf-8"
+            } else {
+                "application/x-subrip; charset=utf-8"
+            };
+            s3.put_object_bytes(&dest_key, bytes.to_vec(), ct).await?;
+            (
+                dest_name,
+                format!("s3://{}/{}", s3.config().bucket, dest_key),
+            )
+        }
     };
-
-    tokio::fs::write(&dest_path, &bytes)
-        .await
-        .map_err(|e| AppError::Internal(format!("Failed to write subtitle file: {}", e)))?;
 
     Ok(Json(SubtitleUploadResponse {
         success: true,
         filename: dest_name,
         language: lang,
-        path: dest_path.to_string_lossy().to_string(),
+        path: dest_display_path,
     }))
+}
+
+#[cfg(test)]
+mod s3_sub_tests {
+    use super::s3_sidecar_matches;
+
+    #[test]
+    fn s3_sidecar_matching_respects_stem_boundaries() {
+        assert!(s3_sidecar_matches("Hero", "hero", "Hero.en.srt"));
+        assert!(s3_sidecar_matches("Hero", "hero", "hero_en_1.vtt"));
+        assert!(s3_sidecar_matches("Hero (2024)", "hero", "Hero (2024).srt"));
+        assert!(!s3_sidecar_matches("Hero", "hero", "Heroine.srt"));
+        assert!(!s3_sidecar_matches("Hero", "hero", "Hero.mp4"));
+    }
 }

@@ -3,7 +3,7 @@ use crate::models::storage::{
     ArchiveResult, CacheAuditData, CacheAuditItem, PurgeResult, StorageAuditResponse,
     StorageSettingsResponse,
 };
-use crate::services::catalog::{PathResolver, ScanService};
+use crate::services::catalog::{PathResolver, ResolvedMedia, S3MediaService, ScanService};
 use crate::services::media_pipeline::{HlsService, PreviewService};
 use crate::services::ops::SystemService;
 use sqlx::PgPool;
@@ -110,39 +110,53 @@ impl StorageService {
 
         let mut degraded_reasons = Vec::new();
         let mut media_roots_missing = Vec::new();
+        let s3_opt = S3MediaService::global().await;
 
-        // 1. Verify media roots exist
-        for root in media_roots {
-            if !root.is_dir() {
-                media_roots_missing.push(root.to_string_lossy().to_string());
-                degraded_reasons.push(format!(
-                    "media enumeration is incomplete: configured root missing or unreadable: {}",
-                    root.display()
-                ));
-            }
-        }
-
-        // 2. Discover active video files from database and filesystem (using HashSet for O(1) membership)
-        let mut active_videos: HashSet<PathBuf> = HashSet::new();
-
-        // From movies table
-        if let Ok(rows) = sqlx::query_scalar::<_, String>("SELECT filename FROM movies")
-            .fetch_all(pool)
-            .await
-        {
-            for filename in rows {
-                if let Ok(p) = PathResolver::resolve_media_path(&filename, media_roots) {
-                    if p.is_file() {
-                        active_videos.insert(p);
-                    }
+        // 1. Verify media roots exist (local FS mode only)
+        if s3_opt.is_none() {
+            for root in media_roots {
+                if !root.is_dir() {
+                    media_roots_missing.push(root.to_string_lossy().to_string());
+                    degraded_reasons.push(format!(
+                        "media enumeration is incomplete: configured root missing or unreadable: {}",
+                        root.display()
+                    ));
                 }
             }
         }
 
-        // Walk filesystem roots for video files
-        for root in media_roots {
-            if root.is_dir() {
-                Self::walk_videos(root, &mut active_videos);
+        // 2. Discover active video files from database and filesystem (or S3)
+        let mut active_videos: HashSet<PathBuf> = HashSet::new();
+        let mut active_s3_videos = Vec::new();
+
+        if let Some(ref s3) = s3_opt {
+            if let Ok(objs) = s3.list_objects().await {
+                for obj in objs {
+                    if crate::scanner::ScannerEngine::is_video_file(Path::new(&obj.rel_path)) {
+                        active_s3_videos.push(obj);
+                    }
+                }
+            }
+        } else {
+            // From movies table
+            if let Ok(rows) = sqlx::query_scalar::<_, String>("SELECT filename FROM movies")
+                .fetch_all(pool)
+                .await
+            {
+                for filename in rows {
+                    if let Ok(p) = PathResolver::resolve_media_path(&filename, media_roots) {
+                        if p.is_file() {
+                            active_videos.insert(p);
+                        }
+                    }
+                }
+            }
+
+            // Walk filesystem roots for video files
+            for root in media_roots {
+                if root.is_dir() {
+                    Self::walk_videos(root, &mut active_videos);
+                }
             }
         }
 
@@ -160,7 +174,7 @@ impl StorageService {
         }
 
         // If library is empty but caches exist, mark degraded
-        if active_videos.is_empty() && degraded_reasons.is_empty() {
+        if active_videos.is_empty() && active_s3_videos.is_empty() && degraded_reasons.is_empty() {
             for base in [&hls_base, &previews_base] {
                 if base.is_dir() {
                     if let Ok(mut entries) = fs::read_dir(base) {
@@ -194,12 +208,50 @@ impl StorageService {
             active_preview_map.insert(preview_key, p.clone());
         }
 
+        for obj in &active_s3_videos {
+            let hls_dir =
+                HlsService::find_hls_dir_for_s3(&obj.rel_path, obj.size, obj.mtime_ns, cache_dir);
+            if let Some(name) = hls_dir.file_name() {
+                active_hls_map.insert(
+                    name.to_string_lossy().to_string(),
+                    PathBuf::from(&obj.rel_path),
+                );
+            }
+            let prev_dir = PreviewService::get_preview_dir_for_s3(
+                &obj.rel_path,
+                obj.size,
+                obj.mtime_ns,
+                cache_dir,
+            );
+            if let Some(name) = prev_dir.file_name() {
+                active_preview_map.insert(
+                    name.to_string_lossy().to_string(),
+                    PathBuf::from(&obj.rel_path),
+                );
+            }
+        }
+
         // Include active job keys
         let mut active_job_hls_keys: HashSet<String> = HashSet::new();
         for job_fn in &active_job_filenames {
-            if let Ok(p) = PathResolver::resolve_media_path(job_fn, media_roots) {
-                for cand in HlsService::get_hls_candidates(&p, media_roots) {
-                    active_job_hls_keys.insert(cand);
+            if let Ok(media) = ResolvedMedia::resolve(job_fn, media_roots).await {
+                match media {
+                    ResolvedMedia::Local(p) => {
+                        for cand in HlsService::get_hls_candidates(&p, media_roots) {
+                            active_job_hls_keys.insert(cand);
+                        }
+                    }
+                    ResolvedMedia::S3(o) => {
+                        let d = HlsService::find_hls_dir_for_s3(
+                            &o.rel_path,
+                            o.size,
+                            o.mtime_ns,
+                            cache_dir,
+                        );
+                        if let Some(name) = d.file_name() {
+                            active_job_hls_keys.insert(name.to_string_lossy().to_string());
+                        }
+                    }
                 }
             }
         }
@@ -471,19 +523,41 @@ impl StorageService {
         media_roots: &[PathBuf],
         cache_dir: &Path,
     ) -> Result<ArchiveResult, AppError> {
-        let media_path = PathResolver::resolve_media_path(filename, media_roots)?;
-        if !media_path.is_file() {
-            return Err(AppError::NotFound("Media file not found.".to_string()));
-        }
-
-        // Verify HLS completion across root and tiered quality subdirectories
-        let hls_dir = HlsService::find_hls_dir(&media_path, media_roots, cache_dir);
-        let is_complete = HlsService::is_hls_complete(&hls_dir);
-
-        if !is_complete {
+        let media = ResolvedMedia::resolve(filename, media_roots).await?;
+        let hls_dir = media.hls_dir(media_roots, cache_dir);
+        if !HlsService::is_hls_complete(&hls_dir) {
             return Err(AppError::BadRequest(
                 "Transcode is not yet 100% complete".to_string(),
             ));
+        }
+
+        let media_path = match media {
+            ResolvedMedia::S3(obj) => {
+                let s3 = S3MediaService::global().await.ok_or_else(|| {
+                    AppError::Internal("S3 media service unavailable".to_string())
+                })?;
+                if obj.rel_path.starts_with(".archive/") {
+                    return Ok(ArchiveResult {
+                        status: "archived".to_string(),
+                        policy: "archive".to_string(),
+                        source: format!("s3://{}/{}", s3.config().bucket, obj.key),
+                        archived_to: format!("s3://{}/{}", s3.config().bucket, obj.key),
+                    });
+                }
+                let archive_rel = format!(".archive/{}", obj.rel_path);
+                let archive_key = s3.object_key(&archive_rel);
+                s3.copy_and_delete(&obj.key, &archive_key).await?;
+                return Ok(ArchiveResult {
+                    status: "archived".to_string(),
+                    policy: "archive".to_string(),
+                    source: format!("s3://{}/{}", s3.config().bucket, obj.key),
+                    archived_to: format!("s3://{}/{}", s3.config().bucket, archive_key),
+                });
+            }
+            ResolvedMedia::Local(p) => p,
+        };
+        if !media_path.is_file() {
+            return Err(AppError::NotFound("Media file not found.".to_string()));
         }
 
         // Determine destination archive directory
@@ -593,8 +667,18 @@ impl StorageService {
             return Err(AppError::BadRequest("Filename is required".to_string()));
         }
 
-        // 1. Resolve media path
-        let resolved_path = PathResolver::resolve_media_path(clean_filename, media_roots).ok();
+        // 1. Resolve media source
+        let resolved_media = ResolvedMedia::resolve(clean_filename, media_roots)
+            .await
+            .ok();
+        let resolved_path = match &resolved_media {
+            Some(ResolvedMedia::Local(p)) => Some(p.clone()),
+            _ => None,
+        };
+        let resolved_s3 = match &resolved_media {
+            Some(ResolvedMedia::S3(o)) => Some(o.clone()),
+            _ => None,
+        };
 
         // 2. Cancel and delete active transcode jobs in PostgreSQL
         let _ = sqlx::query("DELETE FROM transcode_jobs WHERE filename = $1")
@@ -615,6 +699,14 @@ impl StorageService {
                 }
             }
         }
+        if let Some(ref obj) = resolved_s3 {
+            let s3_hls =
+                HlsService::find_hls_dir_for_s3(&obj.rel_path, obj.size, obj.mtime_ns, cache_dir);
+            if s3_hls.is_dir() {
+                let _ = Self::remove_path_with_retries(&s3_hls);
+                purged_hls = true;
+            }
+        }
         let direct_hls = hls_base.join(clean_filename);
         if direct_hls.is_dir() {
             let _ = Self::remove_path_with_retries(&direct_hls);
@@ -632,6 +724,18 @@ impl StorageService {
                     let _ = Self::remove_path_with_retries(&cand_dir);
                     purged_previews = true;
                 }
+            }
+        }
+        if let Some(ref obj) = resolved_s3 {
+            let s3_prev = PreviewService::get_preview_dir_for_s3(
+                &obj.rel_path,
+                obj.size,
+                obj.mtime_ns,
+                cache_dir,
+            );
+            if s3_prev.is_dir() {
+                let _ = Self::remove_path_with_retries(&s3_prev);
+                purged_previews = true;
             }
         }
         let direct_prev = previews_base.join(clean_filename);
@@ -726,8 +830,15 @@ impl StorageService {
             .execute(pool)
             .await;
 
-        // 9. Unlink physical source video file and partial upload files
+        // 9. Unlink physical source video file and partial upload files (or S3 object)
         let mut file_deleted = false;
+        if let Some(ref obj) = resolved_s3 {
+            if let Some(s3) = S3MediaService::global().await {
+                if s3.delete_object(&obj.key).await.is_ok() {
+                    file_deleted = true;
+                }
+            }
+        }
         if let Some(ref p) = resolved_path {
             if p.is_file() {
                 if let Ok(()) = fs::remove_file(p) {

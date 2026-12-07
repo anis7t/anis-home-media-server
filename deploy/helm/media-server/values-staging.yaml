@@ -1,0 +1,43 @@
+# Staging / Cloud Pilot values for the Media Server Helm chart.
+# Keep replicaCount at 1 until Phases 3 & 5 separate startup DDL and workers.
+replicaCount: 1
+
+image:
+  repository: 000000000000.dkr.ecr.ap-south-1.amazonaws.com/media-server-api
+  tag: sha-placeholder
+  # Pin by immutable digest in staging/prod releases (e.g. "sha256:...")
+  digest: ""
+  pullPolicy: IfNotPresent
+
+app:
+  existingSecret: media-server-staging-secrets
+  terminationGracePeriodSeconds: 240
+  resources:
+    requests:
+      cpu: 500m
+      memory: 768Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
+postgres:
+  enabled: true
+  persistence:
+    size: 10Gi
+
+persistence:
+  media:
+    # Disabled when S3 media storage (MEDIA_SERVER_S3_BUCKET) is enabled.
+    enabled: false
+  cache:
+    enabled: true
+    size: 20Gi
+
+extraEnv:
+  MEDIA_SERVER_PUBLIC_BASE_URL: "https://staging.example.com"
+  MEDIA_SERVER_S3_BUCKET: "media-server-pilot-staging"
+  MEDIA_SERVER_S3_REGION: "ap-south-1"
+  MEDIA_SERVER_STORAGE_PATHS: "/cache"
+  MEDIA_SERVER_TRANSCODE_PRESET: "veryfast"
+  MEDIA_SERVER_UPLOAD_TMP: "/cache/.uploads"
+  MEDIA_SERVER_UPLOAD_TARGET_DIR: "/cache/.staged"

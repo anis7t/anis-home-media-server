@@ -30,11 +30,12 @@ The production backend is 100% native Rust (`:8000`), the frontend is a 100% Rea
 
 ### 0.3 Always use the question tool, when the harness provides one
 
-**Always use the harness's structured question tool (OpenCode calls it the `question` tool) if it is available.** Every question put to the user goes through that tool instead of plain prose — approval gates (including the plan approval in 0.1), the open decisions a plan raises, clarifications, and any "which option?" choice. Prose is the fallback only when no such tool exists, and then say so explicitly.
+**Always use the harness's structured question tool (`ask_question`; OpenCode calls it `question`) if it is available.** Every request for user input — approval gates (including the plan approval in 0.1), open decisions a plan raises, clarifications, next-step choices, and any "which option?" prompt — MUST go through that tool instead of plain prose. Prose is the fallback only when no such tool exists, and then say so explicitly.
 
-- The plan itself is still presented in full first; the question tool carries the approval question, not the plan.
-- Keep options concrete, distinct and short, and mark the preferred one "(Recommended)" when another option is not clearly better.
-- A question answered through the tool does not remove the need to honour 0.1 — approval is still explicit, and implementation still waits for it.
+- **Assess current state first:** Before presenting options, inspect/assess the current repository, branch, test, and environment state so every choice reflects what is already built, pending, or blocked.
+- **Lead with a `(Recommended)` option:** Keep options concrete, distinct, and short, and place the carefully assessed best option first prefixed with `(Recommended)` (unless options are strictly equally preferable, still state why the first is recommended).
+- **Pre-presentation:** The plan itself is still presented in full first; the question tool carries the approval/decision question, not the plan.
+- **Strict 0.1 preservation:** A question answered through the tool does not remove the need to honour 0.1 — approval is still explicit, and implementation still waits for it.
 
 ## 1. Project identity and source of truth
 

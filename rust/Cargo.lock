@@ -1075,6 +1075,7 @@ name = "media-server-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chrono",
  "dotenvy",
  "flate2",
@@ -1089,8 +1090,10 @@ dependencies = [
  "quick-xml",
  "regex",
  "reqwest",
+ "rsa",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "socket2 0.5.10",
  "sqlx",
@@ -1605,6 +1608,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core",
+ "sha1",
  "signature",
  "spki",
  "subtle",
