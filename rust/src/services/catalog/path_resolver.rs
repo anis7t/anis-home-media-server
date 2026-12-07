@@ -1,5 +1,201 @@
 use crate::error::AppError;
+use crate::services::hls_service::HlsService;
+use crate::services::preview_service::PreviewService;
+use crate::services::probe_service::{
+    cached_probe, cached_probe_keyed, cached_source_video_duration,
+    cached_source_video_duration_keyed, ProbeResult, ProbeService,
+};
+use crate::services::s3_media::{S3MediaObject, S3MediaService};
 use std::path::{Component, Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub enum ResolvedMedia {
+    Local(PathBuf),
+    S3(S3MediaObject),
+}
+
+impl ResolvedMedia {
+    /// Resolve a requested media filename via S3 (when configured) or local media roots.
+    pub async fn resolve(filename: &str, roots: &[PathBuf]) -> Result<Self, AppError> {
+        if let Some(s3) = S3MediaService::global().await {
+            let obj = s3.resolve_object(filename).await?;
+            return Ok(Self::S3(obj));
+        }
+        PathResolver::resolve_media_path(filename, roots).map(Self::Local)
+    }
+
+    /// Return the relative catalog key (`filename`) for database queries and job enqueueing.
+    pub fn rel_path(&self, roots: &[PathBuf]) -> String {
+        match self {
+            Self::Local(p) => crate::scanner::ScannerEngine::compute_relative_path(p, roots),
+            Self::S3(o) => o.rel_path.clone(),
+        }
+    }
+
+    pub fn file_name(&self) -> String {
+        match self {
+            Self::Local(p) => p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            Self::S3(o) => Path::new(&o.rel_path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+        }
+    }
+
+    pub fn extension(&self) -> String {
+        match self {
+            Self::Local(p) => p
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase(),
+            Self::S3(o) => Path::new(&o.rel_path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase(),
+        }
+    }
+
+    pub fn is_video_extension(&self) -> bool {
+        matches!(
+            self.extension().as_str(),
+            "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v"
+        )
+    }
+
+    pub fn size(&self) -> u64 {
+        match self {
+            Self::Local(p) => std::fs::metadata(p).map(|m| m.len()).unwrap_or(0),
+            Self::S3(o) => o.size,
+        }
+    }
+
+    pub fn mtime_ns(&self) -> u128 {
+        match self {
+            Self::Local(p) => std::fs::metadata(p)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+            Self::S3(o) => o.mtime_ns,
+        }
+    }
+
+    /// Return the input argument suitable for `ffmpeg` / `ffprobe` (local path or S3 presigned URL).
+    pub async fn probe_target(&self) -> Result<String, AppError> {
+        match self {
+            Self::Local(p) => Ok(p.to_string_lossy().to_string()),
+            Self::S3(o) => {
+                let s3 = S3MediaService::global().await.ok_or_else(|| {
+                    AppError::Internal("S3 media service unavailable".to_string())
+                })?;
+                s3.presign_get(&o.key, 6 * 3600).await
+            }
+        }
+    }
+
+    pub fn hls_dir(&self, roots: &[PathBuf], cache_dir: &Path) -> PathBuf {
+        match self {
+            Self::Local(p) => HlsService::find_hls_dir(p, roots, cache_dir),
+            Self::S3(o) => {
+                HlsService::find_hls_dir_for_s3(&o.rel_path, o.size, o.mtime_ns, cache_dir)
+            }
+        }
+    }
+
+    pub fn hls_quality_dir(
+        &self,
+        roots: &[PathBuf],
+        cache_dir: &Path,
+        quality: Option<&str>,
+    ) -> PathBuf {
+        match self {
+            Self::Local(p) => HlsService::find_hls_quality_dir(p, roots, cache_dir, quality),
+            Self::S3(o) => HlsService::find_hls_quality_dir_for_s3(
+                &o.rel_path,
+                o.size,
+                o.mtime_ns,
+                cache_dir,
+                quality,
+            ),
+        }
+    }
+
+    pub fn transcode_cache_path(&self, mode: &str, cache_dir: &Path) -> PathBuf {
+        match self {
+            Self::Local(p) => HlsService::get_transcode_cache_path(p, mode, cache_dir),
+            Self::S3(o) => HlsService::get_transcode_cache_path_for_s3(
+                &o.rel_path,
+                o.size,
+                o.mtime_ns,
+                mode,
+                cache_dir,
+            ),
+        }
+    }
+
+    pub fn preview_dir(&self, roots: &[PathBuf], cache_dir: &Path) -> PathBuf {
+        match self {
+            Self::Local(p) => PreviewService::get_preview_dir(p, cache_dir, roots),
+            Self::S3(o) => {
+                PreviewService::get_preview_dir_for_s3(&o.rel_path, o.size, o.mtime_ns, cache_dir)
+            }
+        }
+    }
+
+    pub async fn cached_probe(&self) -> Result<ProbeResult, AppError> {
+        match self {
+            Self::Local(p) => Ok(cached_probe(p).await),
+            Self::S3(o) => {
+                let target = self.probe_target().await?;
+                Ok(cached_probe_keyed(
+                    (format!("s3:{}", o.rel_path), o.size, o.mtime_ns as i128),
+                    &target,
+                )
+                .await)
+            }
+        }
+    }
+
+    pub async fn cached_source_video_duration(&self) -> Result<f64, AppError> {
+        match self {
+            Self::Local(p) => Ok(cached_source_video_duration(p).await),
+            Self::S3(o) => {
+                let target = self.probe_target().await?;
+                Ok(cached_source_video_duration_keyed(
+                    (format!("s3:{}", o.rel_path), o.size, o.mtime_ns as i128),
+                    &target,
+                )
+                .await)
+            }
+        }
+    }
+
+    pub async fn probe_uncached(&self) -> Result<ProbeResult, AppError> {
+        match self {
+            Self::Local(p) => Ok(ProbeService::probe(p).await),
+            Self::S3(_) => {
+                let target = self.probe_target().await?;
+                Ok(ProbeService::probe_target(&target).await)
+            }
+        }
+    }
+
+    pub async fn source_video_duration_uncached(&self) -> Result<f64, AppError> {
+        match self {
+            Self::Local(p) => Ok(ProbeService::source_video_duration(p).await),
+            Self::S3(_) => {
+                let target = self.probe_target().await?;
+                Ok(ProbeService::source_video_duration_target(&target).await)
+            }
+        }
+    }
+}
 
 pub struct PathResolver;
 

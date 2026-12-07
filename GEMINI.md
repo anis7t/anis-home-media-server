@@ -2,6 +2,7 @@
 
 ## 0. Implementation Planning, User Approval & Walkthrough Protocol (Strict Guardrail)
 - **Always Ask Before Drafting a Plan**: ALWAYS explicitly ask the user for confirmation/permission BEFORE drafting an implementation plan. Do not begin writing an implementation plan document until the user has agreed to plan the task.
+- **Structured Question Tool & State-Assessed Recommendations (Strict Guardrail)**: Whenever the harness provides a structured question tool (`ask_question` / `question`), ALWAYS use it to ask the user for input, clarification, next-step choices, or plan/implementation approvals — NEVER ask questions in plain prose. Before populating choices, carefully assess the current workspace, branch, test, and environment state, keep options concrete and distinct, and place your single best `(Recommended)` option first.
 - **Implementation Plan Markdown Document**: Once authorized, formulate the implementation plan in a dedicated Markdown (`.md`) file before modifying code, altering databases, or applying system changes.
 - **In-Chat Plan Presentation**: The full content of the implementation plan `.md` file MUST be presented and rendered directly in the conversational chat response as well for user review.
 - **Strict Approval Gate**: Under no circumstances should the agent begin writing production implementation code, modifying files, or executing migration actions without first presenting the implementation plan `.md` file and obtaining explicit user confirmation and sign-off.

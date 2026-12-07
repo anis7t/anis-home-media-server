@@ -4,6 +4,7 @@ use super::tmdb_client::TmdbClient;
 use crate::error::AppError;
 use crate::services::path_resolver::PathResolver;
 use crate::services::probe_service::ProbeService;
+use crate::services::s3_media::{S3MediaObject, S3MediaService};
 use crate::services::subtitle_service::SubtitleService;
 use crate::services::tmdb_artwork::{ArtworkKind, TmdbArtworkService};
 use sqlx::PgPool;
@@ -92,6 +93,15 @@ impl ScannerEngine {
                     return clean.to_string();
                 }
             }
+            if let Ok(canon_root) = root.canonicalize() {
+                if let Ok(rel) = path.strip_prefix(&canon_root) {
+                    let s = rel.to_string_lossy().replace('\\', "/");
+                    let clean = s.trim_start_matches('/');
+                    if !clean.is_empty() {
+                        return clean.to_string();
+                    }
+                }
+            }
         }
         path.file_name()
             .map(|f| f.to_string_lossy().replace('\\', "/"))
@@ -151,6 +161,21 @@ impl ScannerEngine {
             .await
             .map_err(AppError::Database)?;
 
+        let s3_opt = S3MediaService::global().await;
+        let s3_rel_set: Option<HashSet<String>> = if let Some(ref s3) = s3_opt {
+            let objs = s3.list_objects().await?;
+            let mut set = HashSet::new();
+            for o in objs {
+                if let Some(base) = Path::new(&o.rel_path).file_name().and_then(|n| n.to_str()) {
+                    set.insert(base.to_string());
+                }
+                set.insert(o.rel_path);
+            }
+            Some(set)
+        } else {
+            None
+        };
+
         let mut pruned = 0;
         for (filename,) in rows {
             if Self::is_hls_init_artifact(Path::new(&filename)) {
@@ -179,8 +204,13 @@ impl ScannerEngine {
                 continue;
             }
 
-            // Verify if the file still exists in any media root
-            if PathResolver::resolve_media_path(&filename, roots).is_err() {
+            let exists = if let Some(ref set) = s3_rel_set {
+                set.contains(&filename) || set.contains(&format!(".archive/{}", filename))
+            } else {
+                PathResolver::resolve_media_path(&filename, roots).is_ok()
+            };
+
+            if !exists {
                 info!("Pruning orphaned movie record from database: {}", filename);
                 let res = sqlx::query("DELETE FROM movies WHERE filename = $1")
                     .bind(&filename)
@@ -203,7 +233,7 @@ impl ScannerEngine {
         Ok(pruned)
     }
 
-    /// Execute a full library scan across all configured media roots.
+    /// Execute a full library scan across all configured media roots (or S3 bucket).
     pub async fn scan(
         pool: &PgPool,
         roots: &[PathBuf],
@@ -212,10 +242,15 @@ impl ScannerEngine {
     ) -> Result<ScannerReport, AppError> {
         let mut report = ScannerReport::default();
         let cache_dir_buf = cache_dir.to_path_buf();
+        let s3_opt = S3MediaService::global().await;
 
         info!(
-            "Starting native library scan across {} media root(s)...",
-            roots.len()
+            "Starting native library scan across {}...",
+            if let Some(ref s3) = s3_opt {
+                format!("S3 bucket '{}'", s3.config().bucket)
+            } else {
+                format!("{} media root(s)", roots.len())
+            }
         );
 
         // 1. Reconcile orphans first (Decision 1A)
@@ -232,13 +267,61 @@ impl ScannerEngine {
             }
         }
 
-        // 2. Discover physical video files on disk
-        let files = Self::discover_video_files(roots);
-        report.files_discovered = files.len();
-        info!(
-            "Discovered {} total video file(s) across media roots",
-            files.len()
-        );
+        // 2. Discover physical video files (from S3 or local filesystem)
+        struct DiscoveredItem {
+            rel: String,
+            file_name: String,
+            local_path: Option<PathBuf>,
+            s3_obj: Option<S3MediaObject>,
+            added_at: Option<i64>,
+        }
+
+        let discovered_items: Vec<DiscoveredItem> = if let Some(ref s3) = s3_opt {
+            let objs = s3.list_objects().await?;
+            objs.into_iter()
+                .filter(|o| Self::is_video_file(Path::new(&o.rel_path)))
+                .map(|o| {
+                    let file_name = Path::new(&o.rel_path)
+                        .file_name()
+                        .map(|f| f.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    let added_at = if o.mtime_ns > 0 {
+                        Some((o.mtime_ns / 1_000_000_000) as i64)
+                    } else {
+                        None
+                    };
+                    DiscoveredItem {
+                        rel: o.rel_path.clone(),
+                        file_name,
+                        local_path: None,
+                        s3_obj: Some(o),
+                        added_at,
+                    }
+                })
+                .collect()
+        } else {
+            Self::discover_video_files(roots)
+                .into_iter()
+                .map(|file| {
+                    let rel = Self::compute_relative_path(&file, roots);
+                    let file_name = file
+                        .file_name()
+                        .map(|f| f.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    let added_at = Self::file_modified_timestamp(&file);
+                    DiscoveredItem {
+                        rel,
+                        file_name,
+                        local_path: Some(file),
+                        s3_obj: None,
+                        added_at,
+                    }
+                })
+                .collect()
+        };
+
+        report.files_discovered = discovered_items.len();
+        info!("Discovered {} total video file(s)", discovered_items.len());
 
         // 3. Query existing indexed filenames from PostgreSQL
         let indexed_rows = sqlx::query_as::<
@@ -270,7 +353,7 @@ impl ScannerEngine {
             // Backfill legacy catalog rows from the actual media file time.
             // `added_at` is immutable after this point and is not the metadata
             // refresh timestamp (`updated_at`).
-            if added_at.is_none() {
+            if added_at.is_none() && s3_opt.is_none() {
                 if let Ok(path) = PathResolver::resolve_media_path(&f, roots) {
                     if let Some(timestamp) = Self::file_modified_timestamp(&path) {
                         let _ = sqlx::query(
@@ -302,25 +385,20 @@ impl ScannerEngine {
 
         // 4. Determine unindexed files (completely new files, or pre-inserted uploads missing tmdb_id)
         let mut unindexed = Vec::new();
-        for file in files {
-            let rel = Self::compute_relative_path(&file, roots);
-            let file_name = file
-                .file_name()
-                .map(|f| f.to_string_lossy().to_string())
-                .unwrap_or_default();
-
-            let is_indexed = indexed_set.contains(&rel) || indexed_set.contains(&file_name);
+        for item in discovered_items {
+            let is_indexed =
+                indexed_set.contains(&item.rel) || indexed_set.contains(&item.file_name);
             let existing_title = incomplete_map
-                .get(&rel)
-                .or_else(|| incomplete_map.get(&file_name))
+                .get(&item.rel)
+                .or_else(|| incomplete_map.get(&item.file_name))
                 .cloned()
                 .flatten();
 
             if !is_indexed
-                || incomplete_map.contains_key(&rel)
-                || incomplete_map.contains_key(&file_name)
+                || incomplete_map.contains_key(&item.rel)
+                || incomplete_map.contains_key(&item.file_name)
             {
-                unindexed.push((file, rel, existing_title));
+                unindexed.push((item, existing_title));
             }
         }
 
@@ -351,13 +429,14 @@ impl ScannerEngine {
         }
 
         let total_unindexed = unindexed.len();
-        for (idx, (path, relative, existing_title)) in unindexed.into_iter().enumerate() {
-            let (title, year) = FilenameParser::parse_filename(&path);
+        for (idx, (item, existing_title)) in unindexed.into_iter().enumerate() {
+            let relative = item.rel;
+            let (title, year) = FilenameParser::parse_filename(Path::new(&relative));
             let now_ts = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs() as i64;
-            let added_at = Self::file_modified_timestamp(&path).unwrap_or(now_ts);
+            let added_at = item.added_at.unwrap_or(now_ts);
 
             info!(
                 "[{}/{}] Ingesting: {} (detected title: '{}', year: {:?})",
@@ -487,7 +566,16 @@ impl ScannerEngine {
 
             // Decision 2A: Fall back to ffprobe stream container duration if runtime is 0
             if runtime <= 0 {
-                let video_dur_sec = ProbeService::source_video_duration(&path).await;
+                let video_dur_sec = if let Some(ref local_p) = item.local_path {
+                    ProbeService::source_video_duration(local_p).await
+                } else if let (Some(ref s3), Some(ref obj)) = (&s3_opt, &item.s3_obj) {
+                    match s3.presign_get(&obj.key, 3600).await {
+                        Ok(url) => ProbeService::source_video_duration_target(&url).await,
+                        Err(_) => 0.0,
+                    }
+                } else {
+                    0.0
+                };
                 if video_dur_sec > 0.0 {
                     runtime = (video_dur_sec / 60.0).round() as i64;
                     debug!(
@@ -567,17 +655,19 @@ impl ScannerEngine {
                         }
                     }
 
-                    // Proactively acquire subtitles if movie lacks English subtitles
-                    if SubtitleService::ensure_subtitles_for_movie(
-                        &path,
-                        &relative,
-                        &final_title,
-                        roots,
-                        &cache_dir_buf,
-                    )
-                    .await
-                    {
-                        report.subtitles_acquired += 1;
+                    // Proactively acquire subtitles if movie lacks English subtitles (local FS mode)
+                    if let Some(ref local_p) = item.local_path {
+                        if SubtitleService::ensure_subtitles_for_movie(
+                            local_p,
+                            &relative,
+                            &final_title,
+                            roots,
+                            &cache_dir_buf,
+                        )
+                        .await
+                        {
+                            report.subtitles_acquired += 1;
+                        }
                     }
                 }
                 Err(err) => {

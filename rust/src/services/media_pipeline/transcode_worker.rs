@@ -12,8 +12,7 @@ use crate::services::chunk_transcode::{
 use crate::services::gpu_service::{GPUWorkerConfig, GpuBackend, GpuService};
 use crate::services::hls_service::HlsService;
 use crate::services::job_service::JobService;
-use crate::services::path_resolver::PathResolver;
-use crate::services::probe_service::ProbeService;
+use crate::services::path_resolver::ResolvedMedia;
 use sqlx::PgPool;
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
@@ -467,12 +466,14 @@ impl TranscodeWorker {
         shutdown: &AtomicBool,
         adapter_lane: Option<&str>,
     ) -> Result<(), AppError> {
-        let video_path = PathResolver::resolve_media_path(&job.filename, roots)
+        let media = ResolvedMedia::resolve(&job.filename, roots)
+            .await
             .map_err(|e| AppError::NotFound(format!("Media file not found: {}", e)))?;
+        let ffmpeg_input = media.probe_target().await?;
 
         // 1. Probe source properties
-        let probe = ProbeService::probe(&video_path).await;
-        let total_duration = ProbeService::source_video_duration(&video_path).await;
+        let probe = media.probe_uncached().await?;
+        let total_duration = media.source_video_duration_uncached().await?;
 
         if total_duration <= 0.0 {
             return Err(AppError::Internal(
@@ -533,7 +534,7 @@ impl TranscodeWorker {
             (th, quality_label)
         };
 
-        let base_hls_dir = HlsService::find_hls_dir(&video_path, roots, cache_dir);
+        let base_hls_dir = media.hls_dir(roots, cache_dir);
         let hls_dir =
             ChunkTranscodeService::get_quality_hls_dir(&base_hls_dir, &effective_quality_label);
         tokio::fs::create_dir_all(&hls_dir).await.map_err(|e| {
@@ -786,7 +787,7 @@ impl TranscodeWorker {
         let mut worker_tasks = Vec::new();
         for (w_idx, worker_cfg) in workers.iter().enumerate() {
             let worker_cfg = worker_cfg.clone();
-            let v_path = video_path.clone();
+            let v_input = ffmpeg_input.clone();
             let h_dir = hls_dir.clone();
             let pids = active_pids.clone();
             let next_idx = next_chunk_idx.clone();
@@ -828,7 +829,7 @@ impl TranscodeWorker {
                     }
                     let chunk_res = Self::execute_single_chunk(
                         transcode_job_id,
-                        &v_path,
+                        &v_input,
                         &h_dir,
                         chunk,
                         &worker_cfg,
@@ -1026,7 +1027,7 @@ impl TranscodeWorker {
     #[allow(clippy::too_many_arguments)]
     async fn execute_single_chunk(
         job_id: i64,
-        video_path: &Path,
+        video_input: &str,
         hls_dir: &Path,
         chunk: &TranscodeChunk,
         worker: &GPUWorkerConfig,
@@ -1064,7 +1065,7 @@ impl TranscodeWorker {
             .arg("-t")
             .arg(format!("{:.3}", chunk.duration))
             .arg("-i")
-            .arg(video_path);
+            .arg(video_input);
 
         // Video encoding args with dynamic scaling
         for arg in worker.get_ffmpeg_video_args(use_vpp_amf, target_height) {
@@ -1428,10 +1429,11 @@ mod tests {
         };
         let active_rx = Arc::new(Mutex::new(HashSet::new()));
         let active_vega = Arc::new(Mutex::new(HashSet::new()));
+        let source_str = source.to_string_lossy().to_string();
         let (rx_result, vega_result) = tokio::join!(
             TranscodeWorker::execute_single_chunk(
                 9_000_001,
-                &source,
+                &source_str,
                 &rx_output,
                 &chunk,
                 &rx,
@@ -1442,7 +1444,7 @@ mod tests {
             ),
             TranscodeWorker::execute_single_chunk(
                 9_000_002,
-                &source,
+                &source_str,
                 &vega_output,
                 &chunk,
                 &vega,

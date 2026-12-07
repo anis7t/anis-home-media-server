@@ -331,6 +331,9 @@ pub fn create_app_full(
             cache_dir_arc.clone(),
             config_port,
         ),
+        pool: pool.clone(),
+        roots: roots_arc.clone(),
+        cache_dir: cache_dir_arc.clone(),
     };
 
     let cast_routes = Router::new()
@@ -341,6 +344,10 @@ pub fn create_app_full(
             axum::routing::post(routes::cast::control),
         )
         .route("/api/cast/status", get(routes::cast::status))
+        .route(
+            "/api/cast/stream-urls/{*filename}",
+            get(routes::cast::stream_urls),
+        )
         .with_state(cast_state);
 
     // Phase C3a & C3b: device registration, keepalive, and fleet management, 100% native.

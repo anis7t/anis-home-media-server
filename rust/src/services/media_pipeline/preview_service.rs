@@ -123,6 +123,26 @@ impl PreviewService {
         best_dir.unwrap_or(primary_dir)
     }
 
+    /// Deterministic preview cache directory for an S3-hosted media object.
+    pub fn get_preview_dir_for_s3(
+        rel_path: &str,
+        size: u64,
+        mtime_ns: u128,
+        cache_dir: &Path,
+    ) -> PathBuf {
+        let sig = format!(
+            "preview:s3:{}:{}:{}",
+            rel_path.trim_start_matches('/'),
+            size,
+            mtime_ns
+        );
+        let mut hasher = Sha256::new();
+        hasher.update(sig.as_bytes());
+        cache_dir
+            .join("previews")
+            .join(hex::encode(hasher.finalize()))
+    }
+
     /// Retrieve duration in seconds: queries PostgreSQL `progress` and `movies` table first,
     /// falling back to executing `ffprobe` if unavailable.
     pub async fn get_duration(
@@ -131,7 +151,15 @@ impl PreviewService {
         pool: &PgPool,
     ) -> Result<f64, AppError> {
         let bare_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        Self::get_duration_target(&path.to_string_lossy(), bare_name, rel_filename, pool).await
+    }
 
+    pub async fn get_duration_target(
+        target: &str,
+        bare_name: &str,
+        rel_filename: &str,
+        pool: &PgPool,
+    ) -> Result<f64, AppError> {
         // 1. Check progress table for exact duration in seconds
         let row_prog = sqlx::query_as::<_, (f64,)>(
             "SELECT duration::double precision FROM progress WHERE filename = $1 OR filename = $2 LIMIT 1",
@@ -174,7 +202,7 @@ impl PreviewService {
             .arg("format=duration")
             .arg("-of")
             .arg("default=noprint_wrappers=1:nokey=1")
-            .arg(path)
+            .arg(target)
             .output()
             .await
             .map_err(|e| AppError::Internal(format!("Failed to execute ffprobe: {}", e)))?;
@@ -221,6 +249,23 @@ impl PreviewService {
         interval: f64,
         preview_dir: &Path,
     ) -> Result<PathBuf, AppError> {
+        Self::ensure_thumbnail_target(
+            &video_path.to_string_lossy(),
+            index,
+            duration,
+            interval,
+            preview_dir,
+        )
+        .await
+    }
+
+    pub async fn ensure_thumbnail_target(
+        target_input: &str,
+        index: u64,
+        duration: f64,
+        interval: f64,
+        preview_dir: &Path,
+    ) -> Result<PathBuf, AppError> {
         fs::create_dir_all(preview_dir)
             .map_err(|e| AppError::Internal(format!("Failed to create preview dir: {}", e)))?;
 
@@ -241,7 +286,7 @@ impl PreviewService {
             .arg("-ss")
             .arg(format!("{:.3}", timestamp))
             .arg("-i")
-            .arg(video_path)
+            .arg(target_input)
             .arg("-frames:v")
             .arg("1")
             .arg("-vf")

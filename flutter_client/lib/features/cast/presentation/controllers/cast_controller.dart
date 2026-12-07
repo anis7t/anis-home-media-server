@@ -108,6 +108,7 @@ class CastController extends Notifier<CastState> {
         deviceId: device.id,
         filename: filename,
         position: position,
+        device: device,
       );
       state = state.copyWith(
         busy: false,

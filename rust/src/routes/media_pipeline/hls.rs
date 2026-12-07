@@ -1,6 +1,6 @@
 use crate::error::AppError;
 use crate::services::hls_service::HlsService;
-use crate::services::path_resolver::PathResolver;
+use crate::services::path_resolver::ResolvedMedia;
 use crate::services::range_service::RangeService;
 use axum::{
     body::Body,
@@ -77,10 +77,9 @@ pub async fn hls_handler(
         _ => (filename, None),
     };
 
-    let video_path = PathResolver::resolve_media_path(raw_filename, &state.roots)?;
-    let base_hls_dir = HlsService::find_hls_dir(&video_path, &state.roots, &state.cache_dir);
-    let hls_dir =
-        HlsService::find_hls_quality_dir(&video_path, &state.roots, &state.cache_dir, quality);
+    let media = ResolvedMedia::resolve(raw_filename, &state.roots).await?;
+    let base_hls_dir = media.hls_dir(&state.roots, &state.cache_dir);
+    let hls_dir = media.hls_quality_dir(&state.roots, &state.cache_dir, quality);
 
     // 1. Multi-Variant Master Playlist request: GET /hls/{path}/master.m3u8
     if target == "master.m3u8" {

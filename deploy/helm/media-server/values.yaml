@@ -3,6 +3,7 @@ replicaCount: 1
 image:
   repository: media-server-api
   tag: local
+  digest: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -28,6 +29,7 @@ app:
       memory: 4Gi
 
 postgres:
+  enabled: true
   image:
     repository: postgres
     tag: 18.4-bookworm

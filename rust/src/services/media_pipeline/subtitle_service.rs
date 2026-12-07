@@ -735,6 +735,10 @@ impl SubtitleService {
 
     /// Probe container media streams via ffprobe for embedded subtitle tracks.
     pub async fn probe_embedded_subtitles(video_path: &Path) -> Vec<EmbeddedSubtitleStream> {
+        Self::probe_embedded_subtitles_target(&video_path.to_string_lossy()).await
+    }
+
+    pub async fn probe_embedded_subtitles_target(target: &str) -> Vec<EmbeddedSubtitleStream> {
         let output = match tokio::process::Command::new("ffprobe")
             .args([
                 "-v",
@@ -742,7 +746,7 @@ impl SubtitleService {
                 "-print_format",
                 "json",
                 "-show_streams",
-                video_path.to_str().unwrap_or(""),
+                target,
             ])
             .output()
             .await
@@ -824,8 +828,24 @@ impl SubtitleService {
             let clean_path = path_str.strip_prefix(r"\\?\").unwrap_or(&path_str);
             format!("{}:{}:{}", clean_path, size, mtime)
         };
+        Self::extract_embedded_subtitle_target(
+            &video_path.to_string_lossy(),
+            &stamp,
+            stream_idx,
+            cache_dir,
+        )
+        .await
+    }
+
+    /// Extract embedded subtitle track from a local path or presigned URL into local WebVTT cache.
+    pub async fn extract_embedded_subtitle_target(
+        target_input: &str,
+        key_stamp: &str,
+        stream_idx: usize,
+        cache_dir: &Path,
+    ) -> Result<PathBuf, AppError> {
         let mut hasher = Sha256::new();
-        hasher.update(stamp.as_bytes());
+        hasher.update(key_stamp.as_bytes());
         let short_hash = &hex::encode(hasher.finalize())[..16];
 
         let embed_cache_dir = cache_dir.join("subtitles").join("embedded");
@@ -845,7 +865,7 @@ impl SubtitleService {
             .args([
                 "-y",
                 "-i",
-                video_path.to_str().unwrap_or(""),
+                target_input,
                 "-map",
                 &format!("0:{}", stream_idx),
                 "-c:s",
@@ -862,8 +882,7 @@ impl SubtitleService {
             let _ = tokio::fs::remove_file(&temp_target).await;
             return Err(AppError::Internal(format!(
                 "FFmpeg failed to extract subtitle stream {} from {}",
-                stream_idx,
-                video_path.display()
+                stream_idx, target_input
             )));
         }
 

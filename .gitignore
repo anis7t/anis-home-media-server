@@ -125,3 +125,11 @@ docs/*SSH*
 *ssh*key*
 *.key
 
+# Terraform local state and provider cache
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+

@@ -2,8 +2,7 @@ use crate::error::AppError;
 use crate::models::job::TranscodeJob;
 use crate::services::hls_service::HlsService;
 use crate::services::job_service::JobService;
-use crate::services::path_resolver::PathResolver;
-use crate::services::probe_service::cached_probe;
+use crate::services::path_resolver::ResolvedMedia;
 use sqlx::{PgPool, Row};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -133,9 +132,9 @@ impl TranscodeSweeperService {
             stats.scanned += 1;
             let filename: String = r.get("filename");
 
-            // Resolve the media path
-            let video_path = match PathResolver::resolve_media_path(&filename, roots) {
-                Ok(p) => p,
+            // Resolve the media source
+            let media = match ResolvedMedia::resolve(&filename, roots).await {
+                Ok(m) => m,
                 Err(_) => {
                     stats.errors += 1;
                     continue;
@@ -143,13 +142,20 @@ impl TranscodeSweeperService {
             };
 
             // Does it need transcode?
-            if !Self::file_needs_transcode(&video_path) {
+            let ext = media.extension();
+            if matches!(ext.as_str(), "mp4" | "m4v" | "webm") {
                 stats.skipped += 1;
                 continue;
             }
 
             // Probe video stream dimensions
-            let probe = cached_probe(&video_path).await;
+            let probe = match media.cached_probe().await {
+                Ok(p) => p,
+                Err(_) => {
+                    stats.errors += 1;
+                    continue;
+                }
+            };
             let v_stream = probe.first_stream("video");
             let source_w = v_stream.and_then(|v| v.width).unwrap_or(0) as u32;
             let source_h = v_stream.and_then(|v| v.height).unwrap_or(0) as u32;
@@ -159,7 +165,7 @@ impl TranscodeSweeperService {
                 continue;
             }
 
-            let rel_key = crate::routes::transcode::video_path_key(&video_path, roots);
+            let rel_key = media.rel_path(roots);
             let mut seen_heights = HashSet::new();
 
             // Iterate standard quality tiers
@@ -187,8 +193,7 @@ impl TranscodeSweeperService {
                 }
 
                 // Check if already 100% complete on disk with #EXT-X-ENDLIST
-                let q_dir =
-                    HlsService::find_hls_quality_dir(&video_path, roots, cache_dir, Some(label));
+                let q_dir = media.hls_quality_dir(roots, cache_dir, Some(label));
                 let q_pl = q_dir.join("playlist.m3u8");
                 if q_pl.is_file() {
                     if let Ok(content) = std::fs::read_to_string(&q_pl) {

@@ -1,10 +1,8 @@
 use crate::error::AppError;
 use crate::models::transcode::QualityOption;
 use crate::services::hls_service::HlsService;
-use crate::services::path_resolver::PathResolver;
-use crate::services::probe_service::{
-    cached_probe, cached_source_video_duration, ffmpeg_binary, ffprobe_binary, ProbeResult,
-};
+use crate::services::path_resolver::ResolvedMedia;
+use crate::services::probe_service::{ffmpeg_binary, ffprobe_binary, ProbeResult};
 use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, Method, Response, StatusCode},
@@ -34,13 +32,6 @@ const DIRECT_PLAY_EXTENSIONS: [&str; 3] = ["mp4", "m4v", "webm"];
 /// gate. `is_video` also requires a non-zero size, so an empty placeholder is
 /// a 404 rather than a zero-length "film".
 const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "m4v", "webm", "mkv", "avi", "mov", "wmv", "flv"];
-
-fn extension_of(path: &FsPath) -> String {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-}
 
 pub fn is_android_client(query_client: Option<&str>, headers: &HeaderMap) -> bool {
     if let Some(c) = query_client {
@@ -130,7 +121,7 @@ fn build_quality_ladder(
     source_w: u32,
     source_h: u32,
     source_bitrate: u64,
-    video_path: &FsPath,
+    media: &ResolvedMedia,
     roots: &[PathBuf],
     cache_dir: &FsPath,
     filename: &str,
@@ -183,7 +174,7 @@ fn build_quality_ladder(
             / source_h as u64) as u32;
         let even_w = scaled_w & !1;
 
-        let q_dir = HlsService::find_hls_quality_dir(video_path, roots, cache_dir, Some(label));
+        let q_dir = media.hls_quality_dir(roots, cache_dir, Some(label));
         let q_pl = q_dir.join("playlist.m3u8");
         // Strict 100% completion requirement: only ready when #EXT-X-ENDLIST is present
         let is_ready = if q_pl.is_file() {
@@ -213,13 +204,16 @@ fn build_quality_ladder(
     ladder
 }
 
-fn is_video(path: &FsPath) -> bool {
-    if !VIDEO_EXTENSIONS.contains(&extension_of(path).as_str()) {
+fn is_video(media: &ResolvedMedia) -> bool {
+    if !VIDEO_EXTENSIONS.contains(&media.extension().as_str()) {
         return false;
     }
-    std::fs::metadata(path)
-        .map(|m| m.is_file() && m.len() > 0)
-        .unwrap_or(false)
+    match media {
+        ResolvedMedia::Local(path) => std::fs::metadata(path)
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false),
+        ResolvedMedia::S3(obj) => obj.size > 0,
+    }
 }
 
 /// Minimum coverage ratio for an in-progress playlist to read as ready.
@@ -278,12 +272,12 @@ async fn build_media_info(
     filename: &str,
     is_android: bool,
 ) -> Result<Value, AppError> {
-    let path = PathResolver::resolve_media_path(filename, &state.roots)?;
-    if !is_video(&path) {
+    let media = ResolvedMedia::resolve(filename, &state.roots).await?;
+    if !is_video(&media) {
         return Err(AppError::NotFound(format!("'{}' is not a video", filename)));
     }
 
-    let probe: ProbeResult = cached_probe(&path).await;
+    let probe: ProbeResult = media.cached_probe().await?;
     let container_duration = probe.container_duration();
 
     let video = probe.first_stream("video");
@@ -298,7 +292,7 @@ async fn build_media_info(
         .filter_map(|s| s.codec_name.as_deref())
         .collect();
 
-    let container = extension_of(&path);
+    let container = media.extension();
     let direct_play = evaluate_direct_play_streams(&container, v_codec, &audio_codecs, is_android);
     let needs_tc = !direct_play;
 
@@ -309,7 +303,7 @@ async fn build_media_info(
     let duration = if direct_play {
         container_duration
     } else {
-        let video_end = cached_source_video_duration(&path).await;
+        let video_end = media.cached_source_video_duration().await?;
         if video_end > 0.0 {
             video_end
         } else {
@@ -318,7 +312,7 @@ async fn build_media_info(
     };
 
     let is_ready = if needs_tc {
-        let hls_dir = HlsService::find_hls_dir(&path, &state.roots, &state.cache_dir);
+        let hls_dir = media.hls_dir(&state.roots, &state.cache_dir);
         if HlsService::is_hls_complete(&hls_dir) {
             true
         } else {
@@ -340,7 +334,7 @@ async fn build_media_info(
     let source_w = video.and_then(|v| v.width).unwrap_or(0) as u32;
     let source_h = video.and_then(|v| v.height).unwrap_or(0) as u32;
 
-    let file_size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let file_size = media.size();
     let mut estimated_bitrate = probe.container_bitrate();
     if estimated_bitrate == 0 && duration > 0.0 && file_size > 0 {
         estimated_bitrate = ((file_size as f64 * 8.0) / duration) as u64;
@@ -350,7 +344,7 @@ async fn build_media_info(
         source_w,
         source_h,
         estimated_bitrate,
-        &path,
+        &media,
         &state.roots,
         &state.cache_dir,
         filename,
