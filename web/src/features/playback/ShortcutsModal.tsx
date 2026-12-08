@@ -98,12 +98,6 @@ export function ShortcutsModal({ isOpen, onClose }: ShortcutsModalProps) {
           </div>
           <div className="sc-row">
             <span className="sc-keys">
-              <kbd>a</kbd>
-            </span>
-            <span>Aspect Ratio</span>
-          </div>
-          <div className="sc-row">
-            <span className="sc-keys">
               <kbd>q</kbd>
             </span>
             <span>Playback Quality</span>

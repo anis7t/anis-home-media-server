@@ -17,6 +17,7 @@ This document records the complete Windows development and production environmen
 - **Rust Toolchain:** 1.85+ (MSRV 2021 edition)
 - **Node.js:** 24+ LTS (minimum 20+, for the `web/` React SPA build)
 - **FFmpeg:** 9.0.1 essentials build with AMD AMF & D3D11va
+- **MKVToolNix:** v103.0 (`MoritzBunkus.MKVToolNix` via `winget`, installed at `C:\Program Files\MKVToolNix`, added to Machine `PATH` and `MediaServerRust` service `PATH`; provides `mkvmerge` and `mkvextract` for single-pass Matroska subtitle demuxing with automatic FFmpeg fallback)
 - **Caddy:** `E:\MediaServer\bin\caddy_custom.exe` (Cloudflare DNS module)
 
 ```powershell
@@ -68,7 +69,7 @@ Registered using NSSM (Non-Sucking Service Manager):
 - **Port:** `8000` (Unified production port; port 8001 is fully retired)
 - **Working Directory:** `E:\MediaServer`
 - **Log Files:** `E:\MediaServer\logs\rust_api.log` and `rust_api_error.log` (auto-rotated at 10 MB)
-- **Environment:** Injected `PATH` containing FFmpeg, PostgreSQL and WinGet links, `MEDIA_SERVER_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/media_server`, `MEDIA_SERVER_STATIC_DIR=E:\MediaServer\web\dist`.
+- **Environment:** Injected `PATH` containing MKVToolNix (`C:\Program Files\MKVToolNix`), FFmpeg, PostgreSQL and WinGet links, `MEDIA_SERVER_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/media_server`, `MEDIA_SERVER_STATIC_DIR=E:\MediaServer\web\dist`.
 
 #### Harmonized Management Scripts:
 - **Unified Service Restart:** `scripts\restart_service.bat` (elevates to Administrator via UAC, restarts `MediaServerRust`, and runs status diagnostic)

@@ -44,9 +44,20 @@ Use docker compose down to stop the stack while preserving its named database
 and cache volumes. docker compose down --volumes removes those named volumes;
 the bind-mounted development media directory remains on the host.
 
-Compose runs Linux FFmpeg software encoders. The Windows D3D11/AMF hardware
+Compose runs Linux FFmpeg software encoders alongside `mkvtoolnix` (`mkvmerge` /
+`mkvextract`, installed in the `runtime` Debian Bookworm image) for single-pass
+Matroska embedded subtitle extraction with single-flight background deduplication,
+`202 Accepted` + `Retry-After` non-blocking polling, and automatic FFmpeg `-vn -an -dn`
+fallback for non-MKV containers or hosts without MKVToolNix. The Windows D3D11/AMF hardware
 transcode path is not active in these containers. Public TLS, LAN DLNA
 discovery, and casting are not configured in this local-only setup.
+
+### Embedded Subtitle System Dependency (`MKVToolNix`)
+
+For ongoing Docker, CI, and Kubernetes builds:
+- `Dockerfile` (`runtime` stage) installs `mkvtoolnix` (`apt-get install --no-install-recommends ... mkvtoolnix`) so containerized deployments match the Windows production host without extra volume mounts.
+- `.github/workflows/ci.yml` (`backend` job) and `scripts/phase0/phase0-regression.ps1` install `mkvtoolnix` alongside `ffmpeg` so Linux CI and containerized regression suites exercise both `mkvextract` and the FFmpeg fallback path.
+- Ensure `/cache/subtitles/embedded` remains writable (covered by the existing `/cache` mount and `UID/GID 10001` permissions) for `.part` staging and cached `.vtt` tracks.
 
 ## Kubernetes with Helm
 

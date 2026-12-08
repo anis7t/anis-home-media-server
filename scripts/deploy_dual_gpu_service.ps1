@@ -63,6 +63,13 @@ foreach ($line in $currentEnv) {
         continue
     } elseif ($line -like "MEDIA_SERVER_REQUIRE_HWINFO_FOR_4K=*") {
         continue
+    } elseif ($line -like "PATH=*") {
+        $pathVal = $line.Substring(5)
+        if ($pathVal -notlike "*MKVToolNix*") {
+            $pathVal = "C:\Program Files\MKVToolNix;" + $pathVal
+            Write-Host "Prepended C:\Program Files\MKVToolNix to service PATH"
+        }
+        $newEnv.Add("PATH=$pathVal")
     } elseif ($line.Trim().Length -gt 0) {
         $newEnv.Add($line)
     }

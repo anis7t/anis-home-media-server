@@ -920,42 +920,6 @@
     }
   }
 
-  /* Aspect Ratio Modes */
-  video.aspect-fit {
-    object-fit: contain;
-  }
-  video.aspect-crop {
-    object-fit: cover;
-  }
-  video.aspect-stretch {
-    object-fit: fill;
-  }
-  video.aspect-16-9 {
-    position: absolute !important;
-    inset: 0 !important;
-    margin: auto !important;
-    width: 100% !important;
-    height: 100% !important;
-    max-width: calc(100vh * 16 / 9) !important;
-    max-width: calc(100dvh * 16 / 9) !important;
-    max-height: calc(100vw * 9 / 16) !important;
-    object-fit: fill !important;
-  }
-  video.aspect-4-3 {
-    position: absolute !important;
-    inset: 0 !important;
-    margin: auto !important;
-    width: 100% !important;
-    height: 100% !important;
-    max-width: calc(100vh * 4 / 3) !important;
-    max-width: calc(100dvh * 4 / 3) !important;
-    max-height: calc(100vw * 3 / 4) !important;
-    object-fit: fill !important;
-  }
-  video.aspect-orig {
-    object-fit: scale-down;
-  }
-
   /* Video Rotation */
   #video {
     transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -1142,8 +1106,7 @@
     #restartBtn,
     #mute,
     #pipBtn,
-    #nerdStatsBtn,
-    #aspectBtn {
+    #nerdStatsBtn {
       display: inline-flex !important;
     }
   }

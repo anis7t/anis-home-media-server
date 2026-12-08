@@ -2,7 +2,9 @@ use crate::error::AppError;
 use crate::models::subtitle::{SubtitleListResponse, SubtitleUploadResponse};
 use crate::services::path_resolver::{PathResolver, ResolvedMedia};
 use crate::services::s3_media::S3MediaService;
-use crate::services::subtitle_service::SubtitleService;
+use crate::services::subtitle_service::{
+    EmbeddedExtractMode, EmbeddedExtractStatus, SubtitleService,
+};
 use axum::{
     body::Body,
     extract::{Multipart, Path, Query, State},
@@ -13,6 +15,9 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use std::path::{Path as StdPath, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
+
+const EMBEDDED_SYNC_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
 pub struct SubtitleState {
@@ -57,6 +62,41 @@ fn make_vtt_response(vtt_text: String, method: Method) -> Response<Body> {
         "cross-origin".parse().unwrap(),
     );
 
+    res
+}
+
+fn make_vtt_extracting_response(method: Method) -> Response<Body> {
+    let mut res = if method == Method::HEAD {
+        Response::new(Body::empty())
+    } else {
+        Response::new(Body::from(r#"{"status":"extracting","retry_after":5}"#))
+    };
+    *res.status_mut() = StatusCode::ACCEPTED;
+    let h = res.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        "application/json; charset=utf-8".parse().unwrap(),
+    );
+    h.insert(header::RETRY_AFTER, "5".parse().unwrap());
+    h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    h.insert("x-subtitle-status", "extracting".parse().unwrap());
+    h.insert("access-control-allow-origin", "*".parse().unwrap());
+    h.insert(
+        "access-control-allow-methods",
+        "GET, HEAD, OPTIONS".parse().unwrap(),
+    );
+    h.insert(
+        "access-control-allow-headers",
+        "Range, Origin, Accept, Content-Type".parse().unwrap(),
+    );
+    h.insert(
+        "access-control-expose-headers",
+        "Retry-After, X-Subtitle-Status".parse().unwrap(),
+    );
+    h.insert(
+        "cross-origin-resource-policy",
+        "cross-origin".parse().unwrap(),
+    );
     res
 }
 
@@ -105,21 +145,34 @@ pub async fn subtitle_stream_handler(
             })?;
 
         let media = ResolvedMedia::resolve(rel_video, &state.roots).await?;
-        let vtt_path = match &media {
+        let status = match &media {
             ResolvedMedia::Local(video_path) => {
-                SubtitleService::extract_embedded_subtitle(video_path, stream_idx, &state.cache_dir)
-                    .await?
+                SubtitleService::extract_embedded_subtitle_with_wait(
+                    video_path,
+                    stream_idx,
+                    &state.cache_dir,
+                    Some(EMBEDDED_SYNC_WAIT),
+                )
+                .await?
             }
             ResolvedMedia::S3(obj) => {
                 let target = media.probe_target().await?;
                 let stamp = format!("s3:{}:{}:{}", obj.rel_path, obj.size, obj.mtime_ns);
-                SubtitleService::extract_embedded_subtitle_target(
+                SubtitleService::extract_embedded_subtitle_target_with_wait(
                     &target,
                     &stamp,
                     stream_idx,
                     &state.cache_dir,
+                    Some(EMBEDDED_SYNC_WAIT),
+                    EmbeddedExtractMode::Auto,
                 )
                 .await?
+            }
+        };
+        let vtt_path = match status {
+            EmbeddedExtractStatus::Ready(path) => path,
+            EmbeddedExtractStatus::InProgress => {
+                return Ok(make_vtt_extracting_response(method));
             }
         };
         let content = tokio::fs::read_to_string(&vtt_path)
@@ -127,11 +180,7 @@ pub async fn subtitle_stream_handler(
             .map_err(|e| AppError::Internal(format!("Failed to read embedded subtitle: {}", e)))?;
 
         let offset_sec = query.offset.unwrap_or(0.0);
-        let vtt_text = if offset_sec != 0.0 {
-            SubtitleService::srt_to_vtt(&content, offset_sec)
-        } else {
-            content
-        };
+        let vtt_text = SubtitleService::normalize_vtt(&content, offset_sec);
         return Ok(make_vtt_response(vtt_text, method));
     }
 

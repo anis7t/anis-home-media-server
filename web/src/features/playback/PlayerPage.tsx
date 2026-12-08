@@ -38,18 +38,6 @@ import {
   type CastStatusResponse,
 } from '../../lib/api/cast';
 
-export const ASPECT_MODES = [
-  { id: 'fit', label: 'Fit', name: 'Best Fit' },
-  { id: 'crop', label: 'Crop', name: 'Crop (Zoom)' },
-  { id: 'stretch', label: 'Stretch', name: 'Stretch' },
-  { id: '16-9', label: '16:9', name: '16:9' },
-  { id: '4-3', label: '4:3', name: '4:3' },
-  { id: 'orig', label: 'Orig', name: 'Original' },
-] as const;
-
-export type AspectMode = (typeof ASPECT_MODES)[number]['id'];
-const ASPECT_KEY = 'media_aspect_mode';
-
 /**
  * Minimum playback advance, in SECONDS, between persisted resume points.
  *
@@ -189,17 +177,13 @@ export function PlayerPage() {
       return false;
     }
   });
-  const [aspectMode, setAspectMode] = useState<AspectMode>(() => {
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem(ASPECT_KEY);
-      if (saved && ASPECT_MODES.some((m) => m.id === saved)) {
-        return saved as AspectMode;
-      }
+      localStorage.removeItem('media_aspect_mode');
     } catch {
       // Ignore localStorage errors
     }
-    return 'fit';
-  });
+  }, []);
   const [isPipActive, setIsPipActive] = useState(false);
   const [isNerdStatsOpen, setIsNerdStatsOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
@@ -619,6 +603,21 @@ export function PlayerPage() {
           hls = instance;
           usingHlsJsRef.current = true;
           let mediaRecoveryAttempts = 0;
+          const knownDuration = info?.duration ?? 0;
+          const resolveInitialStartPosition = (): number => {
+            const pendingSeek = pendingQualityRestoreRef.current?.seekTime;
+            if (typeof pendingSeek === 'number' && pendingSeek > 0) {
+              return pendingSeek;
+            }
+            const resumeAt = resumePositionRef.current;
+            if (
+              resumeAt > RESUME_MIN_SECONDS &&
+              (knownDuration <= 0 || resumeAt < knownDuration * RESUME_TAIL_RATIO)
+            ) {
+              return resumeAt;
+            }
+            return -1;
+          };
 
           if (HlsCtor.Events.MANIFEST_PARSED) {
             instance.on(HlsCtor.Events.MANIFEST_PARSED, (_event, data) => {
@@ -636,7 +635,7 @@ export function PlayerPage() {
                   instance.nextLoadLevel = 0;
                 }
               }
-              instance.startLoad();
+              instance.startLoad(resolveInitialStartPosition());
             });
           }
 
@@ -658,7 +657,7 @@ export function PlayerPage() {
           instance.attachMedia(video);
           instance.loadSource(src);
           if (!HlsCtor.Events.MANIFEST_PARSED) {
-            instance.startLoad();
+            instance.startLoad(resolveInitialStartPosition());
           }
         })
         .catch(() => {
@@ -940,22 +939,6 @@ export function PlayerPage() {
     });
   };
 
-  const nextAspect = useCallback(() => {
-    setAspectMode((prev) => {
-      const curIdx = ASPECT_MODES.findIndex((m) => m.id === prev);
-      const nextIdx = (curIdx + 1) % ASPECT_MODES.length;
-      const nextMode = ASPECT_MODES[nextIdx];
-      try {
-        localStorage.setItem(ASPECT_KEY, nextMode.id);
-      } catch {
-        // Ignore localStorage errors
-      }
-      showHud(`Aspect: ${nextMode.name}`);
-      return nextMode.id;
-    });
-    resetControlsTimer();
-  }, [resetControlsTimer, showHud]);
-
   const togglePip = useCallback(async () => {
     try {
       if (document.pictureInPictureElement) {
@@ -1005,7 +988,7 @@ export function PlayerPage() {
     if (!target) return;
     if (
       target.closest(
-        '#controls, .player-controls-overlay, .sub-modal, .quality-modal, .nerd-stats-hud, #nerdStatsBtn, #qualityBtn, .watch-back, #full, #restartBtn, #center, #skipBackBtn, #skipForwardBtn, #shortcutsBtn, #ccMergedPill, #aspectBtn, #pipBtn, button, input, select, label, a',
+        '#controls, .player-controls-overlay, .sub-modal, .quality-modal, .nerd-stats-hud, #nerdStatsBtn, #qualityBtn, .watch-back, #full, #restartBtn, #center, #skipBackBtn, #skipForwardBtn, #shortcutsBtn, #ccMergedPill, #pipBtn, button, input, select, label, a',
       )
     ) {
       return;
@@ -1023,7 +1006,7 @@ export function PlayerPage() {
     if (!target) return;
     if (
       target.closest(
-        '#controls, .player-controls-overlay, .sub-modal, .quality-modal, .nerd-stats-hud, #nerdStatsBtn, #qualityBtn, .watch-back, #full, #restartBtn, #center, #skipBackBtn, #skipForwardBtn, #shortcutsBtn, #ccMergedPill, #aspectBtn, #pipBtn, button, input, select, label, a',
+        '#controls, .player-controls-overlay, .sub-modal, .quality-modal, .nerd-stats-hud, #nerdStatsBtn, #qualityBtn, .watch-back, #full, #restartBtn, #center, #skipBackBtn, #skipForwardBtn, #shortcutsBtn, #ccMergedPill, #pipBtn, button, input, select, label, a',
       )
     ) {
       return;
@@ -1241,13 +1224,6 @@ export function PlayerPage() {
         return;
       }
 
-      // Aspect ratio
-      if (e.key === 'a' || e.key === 'A') {
-        e.preventDefault();
-        nextAspect();
-        return;
-      }
-
       // Stats for nerds
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
@@ -1357,7 +1333,6 @@ export function PlayerPage() {
     toggleMute,
     toggleFullscreen,
     togglePip,
-    nextAspect,
     toggleCC,
     resetControlsTimer,
     showHud,
@@ -1478,7 +1453,7 @@ export function PlayerPage() {
         <video
           id="video"
           ref={attachVideo}
-          className={`aspect-video w-full bg-black cursor-pointer aspect-${aspectMode}`}
+          className="aspect-video w-full bg-black cursor-pointer"
           playsInline
           preload="metadata"
           data-filename={decoded}
@@ -1849,20 +1824,6 @@ export function PlayerPage() {
                   ⚙
                 </button>
               </span>
-
-              {/* Aspect Ratio */}
-              <button
-                id="aspectBtn"
-                type="button"
-                onClick={nextAspect}
-                title="Aspect ratio (a)"
-                aria-label="Aspect ratio"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95"
-              >
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                  <path d="M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z" />
-                </svg>
-              </button>
 
               {/* Picture-in-Picture */}
               <button

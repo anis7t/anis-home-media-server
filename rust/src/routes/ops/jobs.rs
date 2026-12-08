@@ -66,7 +66,7 @@ pub fn percent_decode(input: &str) -> String {
         out.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&out).replace('+', " ")
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 async fn enqueue_job_inner(
@@ -683,4 +683,20 @@ pub async fn transcode_dashboard_handler(
         "active_jobs": active_jobs,
         "recent_jobs": recent_jobs,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::percent_decode;
+
+    #[test]
+    fn percent_decode_preserves_literal_plus_in_url_path_segments() {
+        let decoded =
+            percent_decode("The%20Odyssey%20(2026)%20(2160p%20UHD%20BluRay%20HDR10+%20r00t).mkv");
+        assert_eq!(
+            decoded,
+            "The Odyssey (2026) (2160p UHD BluRay HDR10+ r00t).mkv"
+        );
+        assert_eq!(percent_decode("HDR10%2B.mkv"), "HDR10+.mkv");
+    }
 }

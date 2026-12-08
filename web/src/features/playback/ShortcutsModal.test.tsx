@@ -24,7 +24,7 @@ describe('ShortcutsModal', () => {
     // Check specific shortcut labels
     expect(screen.getByText('Play / Pause')).toBeDefined();
     expect(screen.getByText('Stats for Nerds')).toBeDefined();
-    expect(screen.getByText('Aspect Ratio')).toBeDefined();
+    expect(screen.queryByText('Aspect Ratio')).toBeNull();
     expect(screen.getByText('Fullscreen')).toBeDefined();
 
     // Close button

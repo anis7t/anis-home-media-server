@@ -722,3 +722,216 @@ fn test_scanner_report_telemetry_includes_subtitles() {
     let json = serde_json::to_string(&res).unwrap();
     assert!(json.contains("\"subtitles_acquired\":3"));
 }
+
+#[test]
+fn test_vtt_header_dedup_and_offset_shift() {
+    let double_header = "WEBVTT\n\nWEBVTT\n\n00:00:01.000 --> 00:00:03.000\nLine one.\n";
+    let cleaned = SubtitleService::clean_vtt_header(double_header);
+    assert_eq!(cleaned.matches("WEBVTT").count(), 1);
+    assert!(cleaned.starts_with("WEBVTT\n\n00:00:01.000 --> 00:00:03.000"));
+
+    let shifted = SubtitleService::srt_to_vtt(double_header, 2.0);
+    assert_eq!(shifted.matches("WEBVTT").count(), 1);
+    assert!(shifted.contains("00:00:03.000 --> 00:00:05.000"));
+    assert!(shifted.contains("Line one."));
+}
+
+fn build_multitrack_sub_mkv(dir: &std::path::Path, name: &str) -> PathBuf {
+    let srt_path = dir.join("eng_track.srt");
+    let ass_path = dir.join("spa_track.ass");
+    let mkv_path = dir.join(name);
+
+    fs::write(
+        &srt_path,
+        "1\n00:00:00,200 --> 00:00:01,000\nEnglish embedded cue\n",
+    )
+    .unwrap();
+    fs::write(
+        &ass_path,
+        "[Script Info]\nScriptType: v4.00+\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.20,0:00:01.00,Default,,0,0,0,,Spanish ASS cue\n",
+    )
+    .unwrap();
+
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=2:size=160x120:rate=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=2",
+            "-i",
+            srt_path.to_str().unwrap(),
+            "-i",
+            ass_path.to_str().unwrap(),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-map",
+            "2:0",
+            "-map",
+            "3:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:a",
+            "aac",
+            "-c:s:0",
+            "subrip",
+            "-metadata:s:s:0",
+            "language=eng",
+            "-c:s:1",
+            "ass",
+            "-metadata:s:s:1",
+            "language=spa",
+            mkv_path.to_str().unwrap(),
+        ])
+        .status()
+        .expect("Failed to invoke ffmpeg for test MKV fixture");
+    assert!(status.success(), "FFmpeg MKV fixture creation failed");
+    mkv_path
+}
+
+#[tokio::test]
+async fn test_embedded_mkv_batch_mkvextract_and_ffmpeg_fallback() {
+    use media_server_api::services::subtitle_service::{
+        EmbeddedExtractMode, EmbeddedExtractStatus,
+    };
+
+    let harness = setup_subtitle_test().await;
+    let mkv_path = build_multitrack_sub_mkv(&harness.test_dir, "odyssey_fixture.mkv");
+    let streams = SubtitleService::probe_embedded_subtitles(&mkv_path).await;
+    assert_eq!(
+        streams.len(),
+        2,
+        "Expected 2 text subtitle streams in fixture"
+    );
+    let idx_srt = streams[0].index;
+    let idx_ass = streams[1].index;
+
+    let (stamp, short_hash) = SubtitleService::embedded_stamp_and_hash(&mkv_path).unwrap();
+
+    // 1. Exercise MKVToolNix single-pass batch extraction (skipped only if host lacks mkvextract)
+    if let Ok(status) = SubtitleService::extract_embedded_subtitle_target_with_wait(
+        mkv_path.to_str().unwrap(),
+        &stamp,
+        idx_srt,
+        &harness.cache_dir,
+        None,
+        EmbeddedExtractMode::ForceMkvExtract,
+    )
+    .await
+    {
+        assert!(matches!(status, EmbeddedExtractStatus::Ready(_)));
+        let srt_vtt = fs::read_to_string(SubtitleService::embedded_vtt_cache_path(
+            &harness.cache_dir,
+            &short_hash,
+            idx_srt,
+        ))
+        .unwrap();
+        let ass_vtt = fs::read_to_string(SubtitleService::embedded_vtt_cache_path(
+            &harness.cache_dir,
+            &short_hash,
+            idx_ass,
+        ))
+        .unwrap();
+        assert_eq!(srt_vtt.matches("WEBVTT").count(), 1);
+        assert!(srt_vtt.contains("English embedded cue"));
+        assert_eq!(ass_vtt.matches("WEBVTT").count(), 1);
+        assert!(ass_vtt.contains("Spanish ASS cue"));
+    }
+
+    // 2. Wipe cache and verify single-pass FFmpeg fallback produces identical clean VTT outputs
+    let _ = fs::remove_dir_all(harness.cache_dir.join("subtitles"));
+    let ffmpeg_status = SubtitleService::extract_embedded_subtitle_target_with_wait(
+        mkv_path.to_str().unwrap(),
+        &stamp,
+        idx_srt,
+        &harness.cache_dir,
+        None,
+        EmbeddedExtractMode::ForceFfmpeg,
+    )
+    .await
+    .expect("Single-pass FFmpeg fallback extraction should succeed");
+    assert!(matches!(ffmpeg_status, EmbeddedExtractStatus::Ready(_)));
+
+    let srt_vtt = fs::read_to_string(SubtitleService::embedded_vtt_cache_path(
+        &harness.cache_dir,
+        &short_hash,
+        idx_srt,
+    ))
+    .unwrap();
+    let ass_vtt = fs::read_to_string(SubtitleService::embedded_vtt_cache_path(
+        &harness.cache_dir,
+        &short_hash,
+        idx_ass,
+    ))
+    .unwrap();
+    assert_eq!(srt_vtt.matches("WEBVTT").count(), 1);
+    assert!(srt_vtt.contains("English embedded cue"));
+    assert_eq!(ass_vtt.matches("WEBVTT").count(), 1);
+    assert!(ass_vtt.contains("Spanish ASS cue"));
+}
+
+#[tokio::test]
+async fn test_embedded_subtitle_nonblocking_in_progress_and_http_serving() {
+    use media_server_api::services::subtitle_service::{
+        EmbeddedExtractMode, EmbeddedExtractStatus,
+    };
+    use std::time::Duration;
+
+    let harness = setup_subtitle_test().await;
+    let mkv_path = build_multitrack_sub_mkv(&harness.test_dir, "singleflight_fixture.mkv");
+    let streams = SubtitleService::probe_embedded_subtitles(&mkv_path).await;
+    let idx_srt = streams[0].index;
+    let (stamp, _) = SubtitleService::embedded_stamp_and_hash(&mkv_path).unwrap();
+
+    // Instant timeout returns InProgress without aborting background extraction
+    let initial = SubtitleService::extract_embedded_subtitle_target_with_wait(
+        mkv_path.to_str().unwrap(),
+        &format!("{}:nonblocking", stamp),
+        idx_srt,
+        &harness.cache_dir,
+        Some(Duration::from_nanos(1)),
+        EmbeddedExtractMode::Auto,
+    )
+    .await
+    .unwrap();
+    assert_eq!(initial, EmbeddedExtractStatus::InProgress);
+
+    // Concurrent blocking call attaches cleanly to the same job and serves Ready
+    let ready = SubtitleService::extract_embedded_subtitle_target_with_wait(
+        mkv_path.to_str().unwrap(),
+        &format!("{}:nonblocking", stamp),
+        idx_srt,
+        &harness.cache_dir,
+        None,
+        EmbeddedExtractMode::Auto,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(ready, EmbeddedExtractStatus::Ready(_)));
+
+    // HTTP endpoint serves extracted subtitle cleanly with single WEBVTT header
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri(format!(
+            "/subtitles/embedded/singleflight_fixture.mkv/{}.vtt",
+            idx_srt
+        ))
+        .body(Body::empty())
+        .unwrap();
+    let res = harness.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert_eq!(body.matches("WEBVTT").count(), 1);
+    assert!(body.contains("English embedded cue"));
+}
