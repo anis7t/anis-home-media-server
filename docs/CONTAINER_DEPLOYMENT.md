@@ -59,6 +59,37 @@ For ongoing Docker, CI, and Kubernetes builds:
 - `.github/workflows/ci.yml` (`backend` job) and `scripts/phase0/phase0-regression.ps1` install `mkvtoolnix` alongside `ffmpeg` so Linux CI and containerized regression suites exercise both `mkvextract` and the FFmpeg fallback path.
 - Ensure `/cache/subtitles/embedded` remains writable (covered by the existing `/cache` mount and `UID/GID 10001` permissions) for `.part` staging and cached `.vtt` tracks.
 
+## Container Runtime Alignment (2026-12-08 — PR #28 / `412d72d`)
+
+All Docker (`Dockerfile`), Compose (`compose.yaml`), and Kubernetes/Helm container deployments are aligned with `main` (`412d72d`):
+
+- **Runtime Toolchain Parity:**
+  - Debian Bookworm `runtime` stage installs `mkvtoolnix` (`v74.0.0`) alongside `ffmpeg` (`5.1.9`) so containerized deployments use the same single-pass `mkvextract` (`SRT` -> `WebVTT`) + FFmpeg `-vn -an -dn` fallback, `clean_vtt_header()` deduplication, single-flight batch registry (`EMBEDDED_BATCH_JOBS`), and `202 Accepted` (`Retry-After: 5`) polling as the Windows host (`MKVToolNix v103.0.0`).
+- **HLS Fast-Path Seek Previews (`/cache/hls` -> `/cache/previews`):**
+  - `PreviewService::ensure_thumbnail_target_with_hls()` inspects cached HLS quality directories (`/cache/hls/<hash>/<tier>/` ordered `720p -> 1080p -> 1440p -> 2160p`) before touching `/media` source containers, extracting frames with `-an -sn -dn`, `.kill_on_drop(true)`, and `TempFileGuard` cleanup.
+  - Web SPA (`PlayerSeekbar.tsx`) pairs this with `80ms` hover debouncing (`PREVIEW_DEBOUNCE_MS = 80`) and `AbortController` `Blob` caching (`MAX_PREVIEW_BLOB_CACHE = 64`), matching the Flutter client's `80ms` debounce.
+- **MSE Chunk Yield (`0.96`), `elst` & 2-Pass `tfdt` Repair (`repair-hls` CLI):**
+  - `ChunkTranscodeService::chunk_output_ok()` enforces `MIN_FULL_CHUNK_DURATION = 30.0` and `MIN_FULL_CHUNK_YIELD_RATIO = 0.96` so partial/truncated chunks are rejected and re-encoded.
+  - Fresh chunks strip duplicate chunk-offset `elst` empty edits (`repair_init_chunk_elst()`) and enforce a `(chunk_start_time - 0.5).max(0.0)` timestamp floor in `stamp_chunk_segments_tfdt()`.
+  - When upgrading existing persistent `/cache` volumes from pre-`412d72d` builds, run the one-shot idempotent repair CLI while the API container is stopped (or before rollout):
+
+~~~powershell
+# Docker Compose persistent volume upgrade
+docker compose run --rm api repair-hls
+
+# Kubernetes / Helm pod upgrade (against mounted /cache PVC)
+kubectl exec deploy/media-server -- /usr/local/bin/media-server-api repair-hls
+~~~
+
+  - `repair-hls` runs `repair_all_hls_caches()` (`repair_all_init_chunk_elsts()` + 2-pass monotonic `repair_cached_video_tfdt()` for both unstamped audio/video tracks and legacy `12288`-mis-stamped segments + playlist rebuild).
+- **Literal `+` Preservation in Transcode URLs & Android APK Updates (`v1.4.15`):**
+  - `routes::ops::jobs::percent_decode()` preserves literal `+` in URL path segments (e.g., `HDR10+`) for `/api/transcode/start/*` and `/api/transcode/jobs/*`.
+  - Production APK `v1.4.15` (`versionCode: 161`) is published on the host at `updates/production/`; containerized deployments wishing to serve APK updates must mount that directory and set `MEDIA_SERVER_UPDATES_DIR` (images exclude binary `.apk` artifacts by default).
+- **Verified Docker Alignment (`2026-12-08`):**
+  - Built `docker build --target runtime -t media-server:ci-aligned .` (`mkvextract v74.0.0`, `ffmpeg 5.1.9`).
+  - Executed isolated Compose smoke test (`-p media-server-smoke`, `MEDIA_DOCKER_HTTP_PORT=18000`, disposable `.docker/smoke-media` MKV with embedded SRT): `/readyz` returned `200`, `/api/subtitles/smoke_test.mkv` returned `200 OK` (`embedded_2.vtt`), and `/seek-preview/smoke_test.mkv/thumb_00000.jpg` returned `200` (`7,633` bytes), followed by full `down -v` cleanup.
+  - GitHub Actions PR [#28](https://github.com/anis7t/anis-home-media-server/pull/28) passed `Container Image & Helm Contract` (`3m 58s`) alongside Rust, React, Flutter, and Gitleaks checks.
+
 ## Kubernetes with Helm
 
 The chart is at deploy/helm/media-server. Setup steps, secret keys, image
