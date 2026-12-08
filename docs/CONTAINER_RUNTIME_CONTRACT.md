@@ -5,7 +5,7 @@ This document defines the runtime, security, configuration, and release contract
 ## 1. Image & Process Identity
 
 - **Target architectures:** `linux/amd64` (baseline for Phase 1 and AWS `t3.*` EC2 pilot; `linux/arm64` deferred until Graviton FFmpeg/native checks are validated).
-- **Base runtime:** `debian:bookworm-slim` with `ca-certificates`, `curl`, `ffmpeg`, `libssl3`, `procps`.
+- **Base runtime:** `debian:bookworm-slim` with `ca-certificates`, `curl`, `ffmpeg`, `libssl3`, `mkvtoolnix`, `procps`.
 - **Non-root UID/GID:** `10001:10001` (`media-server:media-server`).
 - **Root filesystem:** Supports `readOnlyRootFilesystem: true` when `/media`, `/cache`, and `/tmp` are mounted writable. `/app` and `/usr/local/bin/media-server-api` are read-only at runtime.
 - **Listening port:** `8000/tcp` (`RUST_HOST=0.0.0.0`, `RUST_PORT=8000`).
@@ -13,6 +13,7 @@ This document defines the runtime, security, configuration, and release contract
   - `GET /health` / `GET /api/health` / `GET /livez`: process liveness (`200 OK` while HTTP loop is responsive).
   - `GET /readyz` / `GET /ready`: dependency & drain readiness (`200 OK` when PostgreSQL responds; `503 Service Unavailable` immediately during `SIGTERM` shutdown drain or database outage).
 - **Ordered Migrations CLI:** `media-server-api migrate` applies embedded SQLx migrations (`rust/migrations/`) once under an advisory lock (`compose.yaml` `migrate` service & Helm `migrate` `initContainer`) before API pods start.
+- **HLS Cache Repair CLI:** `media-server-api repair-hls` normalizes duplicate chunk-offset `elst` empty edits on `init_chunk_*.mp4`, performs 2-pass monotonic `tfdt` repair on cached `.m4s` segments (`MEDIA_SERVER_CACHE_DIR`), and rebuilds `playlist.m3u8` / `master.m3u8` files idempotently.
 - **Shutdown:** `STOPSIGNAL SIGTERM` flips `/readyz` to `503` immediately and drains up to **240 seconds** so active FFmpeg chunk workers are cleanly terminated via `terminate_ffmpeg_process()` + `kill_on_drop(true)`.
 - **Replica invariant:** **`replicaCount = 1` (`Recreate` strategy)** until Roadmap Phase 5 separates background daemons ([`rust/src/main.rs`](../rust/src/main.rs)) — Phase 3 startup DDL isolation (`MEDIA_SERVER_RUN_MIGRATIONS=false`) is already in place.
 
@@ -21,7 +22,7 @@ This document defines the runtime, security, configuration, and release contract
 | Container Path | Purpose | Mode | Notes |
 |---|---|---|---|
 | `/app` | Server working dir + React SPA (`web/dist`) | Read-only | Baked into image; never store `.env` or secrets here |
-| `/cache` | Disposable HLS segments & seek-preview thumbnails | Read-write | Local scratch / EBS volume; safe to purge/rebuild |
+| `/cache` | Disposable HLS segments (`/cache/hls`), seek-preview thumbnails (`/cache/previews`), & embedded VTT tracks (`/cache/subtitles/embedded`) | Read-write | Local scratch / EBS volume; safe to purge/rebuild or upgrade in-place via `repair-hls` |
 | `/tmp` | GPU/worker logs (`MEDIA_SERVER_GPU_LOG_DIR=/tmp/gpu-logs`) & temp files | Read-write | Must be writable under `readOnlyRootFilesystem: true` |
 | `/media` | Local media root (`LocalFs` mode) or unused when S3 mode is active | Read-write (`LocalFs`) | Never mount `D:\Flicks` into local pilots |
 
