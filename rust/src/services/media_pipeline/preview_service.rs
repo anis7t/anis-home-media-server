@@ -5,6 +5,17 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static PREVIEW_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+struct TempFileGuard(PathBuf);
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
 
 pub struct PreviewService;
 
@@ -266,6 +277,171 @@ impl PreviewService {
         interval: f64,
         preview_dir: &Path,
     ) -> Result<PathBuf, AppError> {
+        Self::ensure_thumbnail_target_with_hls(
+            target_input,
+            index,
+            duration,
+            interval,
+            preview_dir,
+            None,
+        )
+        .await
+    }
+
+    /// Resolve a cached HLS segment (`init + .m4s` or `.ts`) covering `timestamp`
+    /// under `hls_dir` (preferring fastest-decoding quality tiers `720p -> 1080p -> 1440p -> 2160p`).
+    pub fn resolve_cached_hls_segment(
+        hls_dir: &Path,
+        timestamp: f64,
+    ) -> Option<(PathBuf, Option<PathBuf>)> {
+        if !hls_dir.is_dir() {
+            return None;
+        }
+
+        for sub in ["720p", "1080p", "1440p", "2160p", ""] {
+            let q_dir = if sub.is_empty() {
+                hls_dir.to_path_buf()
+            } else {
+                hls_dir.join(sub)
+            };
+            let pl_path = q_dir.join("playlist.m3u8");
+            let Ok(content) = fs::read_to_string(&pl_path) else {
+                continue;
+            };
+
+            let mut active_map: Option<String> = None;
+            let mut pending_dur: Option<f64> = None;
+            let mut cum = 0.0f64;
+            let mut last_valid: Option<(PathBuf, Option<PathBuf>)> = None;
+
+            for raw_line in content.lines() {
+                let line = raw_line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                if let Some(rest) = line.strip_prefix("#EXT-X-MAP:") {
+                    if let Some(uri_part) = rest.split("URI=\"").nth(1) {
+                        if let Some(uri) = uri_part.split('"').next() {
+                            active_map = Some(uri.to_string());
+                        }
+                    }
+                    continue;
+                }
+                if let Some(rest) = line.strip_prefix("#EXTINF:") {
+                    let num_str = rest.split(',').next().unwrap_or("4.0").trim();
+                    pending_dur = num_str.parse::<f64>().ok();
+                    continue;
+                }
+                if line.starts_with('#') {
+                    continue;
+                }
+
+                let dur = pending_dur.take().unwrap_or(4.0);
+                let seg_path = q_dir.join(line);
+                let init_path = if line.ends_with(".m4s") {
+                    let map_name = active_map.as_deref().unwrap_or("init_chunk_0.mp4");
+                    let ip = q_dir.join(map_name);
+                    if !ip.is_file() {
+                        cum += dur;
+                        continue;
+                    }
+                    Some(ip)
+                } else {
+                    None
+                };
+
+                if seg_path.is_file() {
+                    let pair = (seg_path, init_path);
+                    if timestamp < cum + dur {
+                        return Some(pair);
+                    }
+                    last_valid = Some(pair);
+                }
+                cum += dur;
+            }
+
+            if let Some(last) = last_valid {
+                if timestamp <= cum + 2.0 {
+                    return Some(last);
+                }
+            }
+        }
+
+        None
+    }
+
+    async fn try_extract_from_cached_hls(
+        hls_dir: &Path,
+        timestamp: f64,
+        preview_dir: &Path,
+        index: u64,
+        temp_target: &Path,
+        nonce: u64,
+    ) -> bool {
+        let Some((seg_path, init_opt)) = Self::resolve_cached_hls_segment(hls_dir, timestamp)
+        else {
+            return false;
+        };
+
+        let _temp_mp4_guard: Option<TempFileGuard>;
+        let input_path = if let Some(init_path) = init_opt {
+            let Ok(init_bytes) = tokio::fs::read(&init_path).await else {
+                return false;
+            };
+            let Ok(seg_bytes) = tokio::fs::read(&seg_path).await else {
+                return false;
+            };
+            let combined = preview_dir.join(format!(
+                "thumb_{:05}.{}.{}.hls.mp4",
+                index,
+                std::process::id(),
+                nonce
+            ));
+            let mut buf = Vec::with_capacity(init_bytes.len() + seg_bytes.len());
+            buf.extend_from_slice(&init_bytes);
+            buf.extend_from_slice(&seg_bytes);
+            if tokio::fs::write(&combined, &buf).await.is_err() {
+                return false;
+            }
+            _temp_mp4_guard = Some(TempFileGuard(combined.clone()));
+            combined
+        } else {
+            _temp_mp4_guard = None;
+            seg_path
+        };
+
+        let mut cmd = tokio::process::Command::new("ffmpeg");
+        cmd.arg("-hide_banner")
+            .arg("-loglevel")
+            .arg("error")
+            .arg("-i")
+            .arg(&input_path)
+            .arg("-an")
+            .arg("-sn")
+            .arg("-dn")
+            .arg("-frames:v")
+            .arg("1")
+            .arg("-vf")
+            .arg("scale=320:-2")
+            .arg("-q:v")
+            .arg("5")
+            .arg("-y")
+            .arg(temp_target)
+            .kill_on_drop(true);
+
+        matches!(cmd.output().await, Ok(out) if out.status.success() && temp_target.is_file())
+    }
+
+    /// Extract and cache a seek preview thumbnail, accelerating from cached SSD HLS segments
+    /// when available and falling back cleanly to the source video container.
+    pub async fn ensure_thumbnail_target_with_hls(
+        target_input: &str,
+        index: u64,
+        duration: f64,
+        interval: f64,
+        preview_dir: &Path,
+        hls_dir: Option<&Path>,
+    ) -> Result<PathBuf, AppError> {
         fs::create_dir_all(preview_dir)
             .map_err(|e| AppError::Internal(format!("Failed to create preview dir: {}", e)))?;
 
@@ -277,7 +453,31 @@ impl PreviewService {
         }
 
         let timestamp = (index as f64 * interval).min((duration - 0.05).max(0.0));
-        let temp_target = preview_dir.join(format!("thumb_{:05}.part.jpg", index));
+        let nonce = PREVIEW_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let temp_target = preview_dir.join(format!(
+            "thumb_{:05}.{}.{}.part.jpg",
+            index,
+            std::process::id(),
+            nonce
+        ));
+        let _temp_jpg_guard = TempFileGuard(temp_target.clone());
+
+        if let Some(hls_base) = hls_dir {
+            if Self::try_extract_from_cached_hls(
+                hls_base,
+                timestamp,
+                preview_dir,
+                index,
+                &temp_target,
+                nonce,
+            )
+            .await
+                && fs::rename(&temp_target, &target).is_ok()
+            {
+                return Ok(target);
+            }
+            let _ = fs::remove_file(&temp_target);
+        }
 
         let output = tokio::process::Command::new("ffmpeg")
             .arg("-hide_banner")
@@ -287,6 +487,9 @@ impl PreviewService {
             .arg(format!("{:.3}", timestamp))
             .arg("-i")
             .arg(target_input)
+            .arg("-an")
+            .arg("-sn")
+            .arg("-dn")
             .arg("-frames:v")
             .arg("1")
             .arg("-vf")
@@ -295,6 +498,7 @@ impl PreviewService {
             .arg("5")
             .arg("-y")
             .arg(&temp_target)
+            .kill_on_drop(true)
             .output()
             .await
             .map_err(|e| AppError::Internal(format!("Failed to execute ffmpeg: {}", e)))?;

@@ -27,6 +27,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db::run_migrations(&pool).await?;
         return Ok(());
     }
+    if command.as_deref() == Some("repair-hls") {
+        tracing::info!(
+            "Repairing cached HLS fMP4 tfdt timestamps and per-chunk init maps in {}",
+            config.cache_dir.display()
+        );
+        let (dirs, segs, playlists) =
+            media_server_api::services::chunk_transcode::ChunkTranscodeService::repair_all_hls_caches(
+                &config.cache_dir,
+            )?;
+        tracing::info!(
+            "HLS repair completed: dirs_checked={}, segments_repaired={}, playlists_updated={}",
+            dirs,
+            segs,
+            playlists
+        );
+        return Ok(());
+    }
 
     tracing::info!(
         "Starting Anis' Home Media Server Rust API Foundation v{}",

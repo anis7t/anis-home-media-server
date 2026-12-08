@@ -1,5 +1,6 @@
 use crate::error::AppError;
 use crate::models::preview::SeekPreviewMetaResponse;
+use crate::services::hls_service::HlsService;
 use crate::services::path_resolver::ResolvedMedia;
 use crate::services::preview_service::PreviewService;
 use axum::{
@@ -86,12 +87,21 @@ pub async fn get_preview_thumb_handler(
 
     let clamped_index = index.min(meta.count.saturating_sub(1));
     let preview_dir = media.preview_dir(&state.media_roots, &state.cache_dir);
-    let target = PreviewService::ensure_thumbnail_target(
+    let hls_dir = match &media {
+        ResolvedMedia::Local(video_path) => Some(HlsService::find_hls_dir(
+            video_path,
+            &state.media_roots,
+            &state.cache_dir,
+        )),
+        ResolvedMedia::S3(_) => None,
+    };
+    let target = PreviewService::ensure_thumbnail_target_with_hls(
         &target_input,
         clamped_index,
         meta.duration,
         meta.interval,
         &preview_dir,
+        hls_dir.as_deref(),
     )
     .await?;
 

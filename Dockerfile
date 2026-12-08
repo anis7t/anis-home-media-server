@@ -15,11 +15,12 @@ WORKDIR /src
 COPY rust/ ./rust/
 RUN cargo build --locked --release --manifest-path rust/Cargo.toml --bin media-server-api
 
-# Runtime includes software FFmpeg, TLS certificates, health-check tooling,
-# and procps for terminating FFmpeg subprocesses on Linux.
+# Runtime includes software FFmpeg, MKVToolNix (fast Matroska subtitle demux),
+# TLS certificates, health-check tooling, and procps for terminating FFmpeg
+# subprocesses on Linux.
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg libssl3 procps \
+    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg libssl3 mkvtoolnix procps \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home --home-dir /var/lib/media-server media-server \
     && install -d -o media-server -g media-server /app /media /cache /tmp

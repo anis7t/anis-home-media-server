@@ -18,7 +18,6 @@ const SHORTCUTS: ShortcutItem[] = [
   { key: 'F', desc: 'Toggle cinema fullscreen mode', category: 'View' },
   { key: 'C', desc: 'Toggle active subtitles on or off', category: 'Subtitles' },
   { key: '< / >', desc: 'Adjust playback speed (0.75×, 1×, 1.25×, 1.5×, 2×)', category: 'Playback' },
-  { key: 'A', desc: 'Cycle aspect ratios (Contain, 16:9, 4:3, Fill Crop, Original)', category: 'View' },
   { key: 'R', desc: 'Cycle hardware CSS screen rotation by 90°', category: 'View' },
   { key: 'P / I', desc: 'Detach video into floating Picture-in-Picture window', category: 'View' },
   { key: 'N', desc: 'Toggle Technical Telemetry HUD (Stats for Nerds)', category: 'Telemetry' },

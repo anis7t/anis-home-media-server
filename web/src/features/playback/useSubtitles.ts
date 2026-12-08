@@ -228,6 +228,7 @@ export function useSubtitles(
   const [prefs, setPrefs] = useState<SubtitlePrefs>(loadSavedPrefs);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [extractingTrackSrc, setExtractingTrackSrc] = useState<string | null>(null);
   const initializedRef = useRef(false);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -322,6 +323,7 @@ export function useSubtitles(
 
   // Asynchronously fetch the active subtitle track into an in-memory Blob URL so
   // <video> does not block readyState waiting on slow 26 GB embedded MKV extractions.
+  // Retries gracefully on HTTP 202 / 503 while background extraction completes.
   useEffect(() => {
     if (activeTrackIndex < 0) return;
     const targetTrack = tracks[activeTrackIndex];
@@ -331,27 +333,78 @@ export function useSubtitles(
     }
 
     const controller = new AbortController();
-    void fetch(targetTrack.src, { signal: controller.signal })
-      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then((vttText) => {
-        if (controller.signal.aborted) return;
-        let localUrl: string;
-        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined') {
-          const blob = new Blob([vttText], { type: 'text/vtt; charset=utf-8' });
-          localUrl = URL.createObjectURL(blob);
-          createdBlobUrlsRef.current.add(localUrl);
-        } else {
-          localUrl = `data:text/vtt;charset=utf-8,${encodeURIComponent(vttText)}`;
-        }
-        resolvedSrcsRef.current = { ...resolvedSrcsRef.current, [targetTrack.src]: localUrl };
-        setResolvedSrcs((prev) => ({ ...prev, [targetTrack.src]: localUrl }));
-      })
-      .catch(() => {
-        // Ignore abort or transient subtitle fetch errors; playback continues unblocked
-      });
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let announcedExtraction = false;
+    const maxAttempts = 120;
 
-    return () => controller.abort();
+    const attemptFetch = (attempt: number) => {
+      if (controller.signal.aborted) return;
+      void fetch(targetTrack.src, { signal: controller.signal })
+        .then(async (res) => {
+          if (controller.signal.aborted) return;
+          if (res.status === 202 || res.status === 503) {
+            if (attempt >= maxAttempts) {
+              setExtractingTrackSrc((cur) => (cur === targetTrack.src ? null : cur));
+              return;
+            }
+            setExtractingTrackSrc(targetTrack.src);
+            if (!announcedExtraction) {
+              announcedExtraction = true;
+              onShowHudRef.current?.('Extracting embedded subtitles...');
+            }
+            const rawRetry = res.headers?.get?.('Retry-After');
+            const parsedSec = rawRetry ? Number.parseInt(rawRetry, 10) : NaN;
+            const delayMs =
+              Number.isFinite(parsedSec) && parsedSec > 0
+                ? Math.min(Math.max(parsedSec * 1000, 1000), 15000)
+                : 5000;
+            retryTimer = setTimeout(() => {
+              attemptFetch(attempt + 1);
+            }, delayMs);
+            return;
+          }
+
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+
+          const vttText = await res.text();
+          if (controller.signal.aborted) return;
+          let localUrl: string;
+          if (
+            typeof URL !== 'undefined' &&
+            typeof URL.createObjectURL === 'function' &&
+            typeof Blob !== 'undefined'
+          ) {
+            const blob = new Blob([vttText], { type: 'text/vtt; charset=utf-8' });
+            localUrl = URL.createObjectURL(blob);
+            createdBlobUrlsRef.current.add(localUrl);
+          } else {
+            localUrl = `data:text/vtt;charset=utf-8,${encodeURIComponent(vttText)}`;
+          }
+          resolvedSrcsRef.current = { ...resolvedSrcsRef.current, [targetTrack.src]: localUrl };
+          setExtractingTrackSrc((cur) => (cur === targetTrack.src ? null : cur));
+          setResolvedSrcs((prev) => ({ ...prev, [targetTrack.src]: localUrl }));
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setExtractingTrackSrc((cur) => (cur === targetTrack.src ? null : cur));
+          }
+        });
+    };
+
+    attemptFetch(0);
+
+    return () => {
+      controller.abort();
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [activeTrackIndex, tracks, syncTrackModes]);
+
+  const activeTrackSrc = activeTrackIndex >= 0 ? tracks[activeTrackIndex]?.src : undefined;
+  const isExtracting = Boolean(
+    activeTrackSrc && extractingTrackSrc === activeTrackSrc && !resolvedSrcs[activeTrackSrc]
+  );
 
   useEffect(() => {
     syncTrackModes(activeTrackIndex);
@@ -568,6 +621,7 @@ export function useSubtitles(
     prefs,
     isSettingsOpen,
     isUploading,
+    isExtracting,
     setIsSettingsOpen,
     selectTrack,
     toggleCC,

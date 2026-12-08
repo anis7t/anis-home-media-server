@@ -165,4 +165,97 @@ describe('PlayerSeekbar component', () => {
     expect(handleSeek).toHaveBeenCalledWith(60);
     expect(handleScrub).toHaveBeenCalledWith(false);
   });
+
+  it('debounces rapid seekbar hover sweeps and aborts superseded in-flight thumbnail fetches', async () => {
+    const abortedUrls: string[] = [];
+    const requestedUrls: string[] = [];
+    let pendingReject: ((reason?: unknown) => void) | null = null;
+
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/seek-preview-meta/')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            duration: 100,
+            interval: 10,
+            count: 10,
+            base_url: '/seek-preview/SweepMovie.mkv',
+          }),
+        });
+      }
+      requestedUrls.push(url);
+      if (url.endsWith('thumb_00005.jpg')) {
+        return new Promise((_resolve, reject) => {
+          pendingReject = reject;
+          init?.signal?.addEventListener('abort', () => {
+            abortedUrls.push(url);
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        blob: async () => new Blob(['fake-jpeg'], { type: 'image/jpeg' }),
+      });
+    });
+
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn(() => 'blob:mock-preview'),
+      revokeObjectURL: vi.fn(),
+    });
+
+    render(
+      <PlayerSeekbar
+        filename="SweepMovie.mkv"
+        duration={100}
+        currentTime={0}
+        onSeek={vi.fn()}
+        canPreview={true}
+      />
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/seek-preview-meta/SweepMovie.mkv'),
+        expect.anything()
+      );
+    });
+
+    const track = document.getElementById('seekTrack')!;
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 28,
+      right: 1000,
+      bottom: 28,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    // Rapid hover sweep across multiple positions within <80ms should fire only the settled thumb_00005
+    fireEvent.mouseMove(track, { clientX: 100 });
+    fireEvent.mouseMove(track, { clientX: 200 });
+    fireEvent.mouseMove(track, { clientX: 300 });
+    fireEvent.mouseMove(track, { clientX: 550 });
+
+    expect(requestedUrls).toEqual([]);
+
+    await waitFor(() => {
+      expect(requestedUrls).toEqual(['/seek-preview/SweepMovie.mkv/thumb_00005.jpg']);
+    }, { timeout: 500 });
+
+    // Moving to a new position aborts the pending thumb_00005 fetch and fetches thumb_00008
+    fireEvent.mouseMove(track, { clientX: 850 });
+    await waitFor(() => {
+      expect(abortedUrls).toContain('/seek-preview/SweepMovie.mkv/thumb_00005.jpg');
+      expect(requestedUrls).toContain('/seek-preview/SweepMovie.mkv/thumb_00008.jpg');
+    }, { timeout: 500 });
+
+    expect(pendingReject).toBeTruthy();
+    const img = document.querySelector('#seekPreview img.seek-preview-image');
+    expect(img?.getAttribute('src')).toBe('blob:mock-preview');
+  });
 });

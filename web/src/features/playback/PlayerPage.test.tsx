@@ -396,7 +396,7 @@ describe('PlayerPage extended controls & telemetry', () => {
     expect(document.getElementById('speed')).toBeInTheDocument();
     expect(document.getElementById('qualityBtn')).toBeInTheDocument();
     expect(document.getElementById('ccMergedPill')).toBeInTheDocument();
-    expect(document.getElementById('aspectBtn')).toBeInTheDocument();
+    expect(document.getElementById('aspectBtn')).toBeNull();
     expect(document.getElementById('rotateBtn')).toBeNull();
     expect(document.getElementById('volumePercent')).toBeInTheDocument();
     expect(document.getElementById('pipBtn')).toBeInTheDocument();
@@ -405,25 +405,25 @@ describe('PlayerPage extended controls & telemetry', () => {
     expect(document.getElementById('full')).toBeInTheDocument();
   });
 
-  it('cycles aspect ratio modes and displays HUD toast', async () => {
+  it('removes broken aspect ratio control, clears legacy localStorage key, and ignores "a" key', async () => {
+    const removeItem = vi.fn();
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(),
+      removeItem,
+    });
     setupStandardPlayer();
     await waitFor(() => expect(screen.getByTestId('player')).toBeInTheDocument());
 
-    const aspectBtn = document.getElementById('aspectBtn')!;
     const video = document.getElementById('video')!;
+    expect(document.getElementById('aspectBtn')).toBeNull();
+    expect(video.className).not.toContain('aspect-16-9');
+    expect(video.className).not.toContain('aspect-fit');
+    expect(removeItem).toHaveBeenCalledWith('media_aspect_mode');
 
-    // Initial aspect is fit
-    expect(video.className).toContain('aspect-fit');
-
-    // Click aspectBtn -> crop
-    fireEvent.click(aspectBtn);
-    expect(video.className).toContain('aspect-crop');
-    expect(document.getElementById('playerHud')?.textContent).toBe('Aspect: Crop (Zoom)');
-
-    // Press 'a' key -> stretch
     fireEvent.keyDown(window, { key: 'a' });
-    expect(video.className).toContain('aspect-stretch');
-    expect(document.getElementById('playerHud')?.textContent).toBe('Aspect: Stretch');
+    expect(video.className).not.toMatch(/\baspect-(fit|crop|stretch|16-9|4-3|orig)\b/);
+    expect(document.getElementById('playerHud')?.textContent ?? '').not.toContain('Aspect:');
   });
 
   it('updates volume percentage indicator and progressive fill slider', async () => {
@@ -1007,6 +1007,122 @@ describe('PlayerPage mixed-codec HLS ABR isolation & error recovery', () => {
     } finally {
       canPlaySpy.mockRestore();
     }
+  });
+
+  it('passes active playback position to hls.js startLoad when switching to 1440p', async () => {
+    mockHlsHandlers.clear();
+    mockStartLoad.mockClear();
+    mockLoadSource.mockClear();
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/media-info/')) {
+        return jsonResponse({
+          direct_play: false,
+          needs_transcode: true,
+          is_transcode_ready: true,
+          container: 'mkv',
+          video_codec: 'hevc',
+          audio_codec: 'dts',
+          duration: 3600,
+          quality_ladder: [
+            { quality: '1440p', label: '1440p', width: 2560, height: 1440, bitrate: 8000000, is_direct: false, is_ready: true, hls_url: '/hls/test.mkv/1440p/playlist.m3u8' },
+            { quality: '1080p', label: '1080p', width: 1920, height: 1080, bitrate: 4500000, is_direct: false, is_ready: true, hls_url: '/hls/test.mkv/1080p/playlist.m3u8' },
+          ],
+        });
+      }
+      if (url.startsWith('/api/movie/')) return jsonResponse({ movie: null });
+      if (url.startsWith('/api/seek-preview-meta/')) return jsonResponse({ duration: 3600, interval: 10, count: 360, base_url: '/seek-preview/test.mkv' });
+      if (url.startsWith('/api/subtitles/')) return jsonResponse({ tracks: [] });
+      if (url.startsWith('/api/progress?')) return jsonResponse({ position: 0, duration: 3600 });
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    const { container } = renderPlayer();
+    await waitFor(() => expect(mockHlsHandlers.has('hlsManifestParsed')).toBe(true));
+
+    // Initial load at 0 starts with -1
+    mockHlsHandlers.get('hlsManifestParsed')!('hlsManifestParsed', { levels: [] });
+    expect(mockStartLoad).toHaveBeenLastCalledWith(-1);
+
+    // Advance video currentTime to 65s and switch to 1440p
+    const video = container.querySelector('video')!;
+    Object.defineProperty(video, 'currentTime', { value: 65, writable: true, configurable: true });
+
+    mockStartLoad.mockClear();
+    mockHlsHandlers.clear();
+    fireEvent.click(container.querySelector('#qualityBtn')!);
+    fireEvent.click(await screen.findByTestId('quality-opt-1440p'));
+
+    await waitFor(() => expect(mockHlsHandlers.has('hlsManifestParsed')).toBe(true));
+    expect(mockLoadSource).toHaveBeenLastCalledWith(expect.stringContaining('/1440p/playlist.m3u8'));
+    mockHlsHandlers.get('hlsManifestParsed')!('hlsManifestParsed', { levels: [] });
+    expect(mockStartLoad).toHaveBeenLastCalledWith(65);
+  });
+
+  it('retries embedded subtitle fetch on 202 Accepted with Retry-After and populates track src', async () => {
+    let embeddedAttempts = 0;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/media-info/')) {
+        return jsonResponse({
+          direct_play: true,
+          needs_transcode: false,
+          container: 'mp4',
+          video_codec: 'h264',
+          audio_codec: 'aac',
+          duration: 120,
+          quality_ladder: [],
+        });
+      }
+      if (url.startsWith('/api/movie/')) return jsonResponse({ movie: null });
+      if (url.startsWith('/api/seek-preview-meta/')) {
+        return jsonResponse({ duration: 120, interval: 10, count: 12, base_url: '/seek-preview/test.mp4' });
+      }
+      if (url.startsWith('/api/subtitles/')) {
+        return jsonResponse({
+          tracks: [
+            {
+              id: 'embed:3',
+              name: 'embedded_3.vtt',
+              src: '/subtitles/embedded/odyssey.mkv/3.vtt',
+              lang: 'en',
+              label: 'English (Embedded)',
+              default: true,
+            },
+          ],
+        });
+      }
+      if (url === '/subtitles/embedded/odyssey.mkv/3.vtt') {
+        embeddedAttempts += 1;
+        if (embeddedAttempts === 1) {
+          return new Response(JSON.stringify({ status: 'extracting', retry_after: 1 }), {
+            status: 202,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '1' },
+          });
+        }
+        return new Response('WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nSing in me, Muse.\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/vtt' },
+        });
+      }
+      if (url.startsWith('/api/progress?')) return jsonResponse({ position: 0, duration: 120 });
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    const { container } = renderPlayer();
+
+    await waitFor(() => expect(embeddedAttempts).toBe(1));
+    await waitFor(
+      () => {
+        const track = container.querySelector('track');
+        expect(track).toBeTruthy();
+        expect(track?.getAttribute('src')).toBeTruthy();
+      },
+      { timeout: 3000 },
+    );
+    expect(embeddedAttempts).toBe(2);
   });
 });
  

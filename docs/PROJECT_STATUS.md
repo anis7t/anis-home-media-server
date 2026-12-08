@@ -1,8 +1,32 @@
 # Project Status, Completed Work, Bugs & Hosting Requirements
 
-Last reviewed: 2026-12-07
+Last reviewed: 2026-12-08
 Repository: `anis7t/media-server`
 Working branch: `main`
+
+---
+
+## 2026-12-08 — Hybrid MKVToolNix Subtitles, HLS Fast-Path Seek Previews, & MSE Timeline / Chunk Yield Hardening
+
+- **Single-Pass Hybrid MKV Subtitle Extraction (`MoritzBunkus.MKVToolNix` + FFmpeg):**
+  - Installed `MKVToolNix` v`103.0.0` on Windows host (`C:\Program Files\MKVToolNix`), wired into service deployment (`scripts/install_rust_service.ps1`, `scripts/deploy_dual_gpu_service.ps1`, NSSM `PATH`), `.github/workflows/ci.yml`, `Dockerfile` (`runtime` stage `mkvtoolnix`), `scripts/phase0/phase0-regression.ps1`, and documentation (`docs/WINDOWS_SETUP.md`, `docs/CONTAINER_DEPLOYMENT.md`, `docs/TESTING.md`).
+  - Updated `rust/src/services/media_pipeline/subtitle_service.rs`, `rust/src/routes/media_pipeline/subtitles.rs`, `rust/src/services/catalog/scanner/engine.rs`, and `web/src/features/playback/useSubtitles.ts` with single-pass `mkvextract` + FFmpeg fallback, `clean_vtt_header()` deduplication, non-blocking `202 Accepted` (`Retry-After: 5`) polling, single-flight batch registry, and `proactive_subtitle_sweep`.
+  - Removed `#aspectBtn` / `aspectMode` / `'a'` shortcut and CSS `aspect-*` overrides across `PlayerPage.tsx`, `web/src/index.css`, `ShortcutsModal.tsx`, and `ManualPage.tsx`.
+- **Fast Debounced Web Seek Previews (`PlayerSeekbar.tsx`, `preview_service.rs`, `preview.rs`):**
+  - Added `80ms` hover debounce (`PREVIEW_DEBOUNCE_MS = 80`) and `AbortController` `fetch()` -> `Blob` URL LRU cache (`MAX_PREVIEW_BLOB_CACHE = 64`) in `web/src/features/playback/PlayerSeekbar.tsx` (matching mobile's `80ms` debounce).
+  - Added cached SSD HLS segment fast-path (`resolve_cached_hls_segment`, `try_extract_from_cached_hls`, `ensure_thumbnail_target_with_hls`, `-an -sn -dn`, `.kill_on_drop(true)`, `TempFileGuard`) in `PreviewService` & `preview.rs`, cutting uncached *The Odyssey* preview extraction from `2,480–4,162 ms` (26 GB HDD MKV) to `627.5 ms` (`thumb_00777.jpg`).
+- **MSE Chunk Timeline & Yield Integrity (`chunk_transcode.rs`, `jobs.rs`):**
+  - Tightened `chunk_output_ok` (`MIN_FULL_CHUNK_DURATION = 30.0`, `MIN_FULL_CHUNK_YIELD_RATIO = 0.96`) so truncated chunks are rejected and re-encoded.
+  - Added `repair_init_chunk_elst` / `repair_all_init_chunk_elsts` to strip duplicate chunk-offset empty edits (`media_time == -1`) on `init_chunk_{cid}.mp4`, tightened `stamp_chunk_segments_tfdt`'s threshold to `(chunk_start_time - 0.5).max(0.0)`, and generalized `repair_cached_video_tfdt` into a 2-pass monotonic repair covering both unstamped audio/video tracks and legacy `12288`-mis-stamped video segments.
+  - Fixed `percent_decode` in `rust/src/routes/ops/jobs.rs` so literal `+` in URL path segments (e.g. `HDR10+`) is preserved rather than decoded into space (`404` fix on `/api/transcode/start/*`).
+  - Rebuilt and re-transcoded *The Odyssey*'s `28` truncated chunks across `720p`/`1080p`/`1440p`/`2160p` (`173/173` chunks complete per tier, `0` truncated) and ran `media-server-api repair-hls` across all `41` cached HLS directories (`32,598` segments/init maps repaired).
+- **Verification:**
+  - Android/Fire TV Production Release (`v1.4.15`, `versionCode: 161`, `102,530,020` bytes, SHA-256 `a1831698d8e40c5cd71d0718babbcb4dcf13dac5a2542dfd7b5f40845e1531e7`) published to `updates/production/` + `updates/version_registry.json`, shipping Android security hardening (`4f7f7a3`) and local LAN cast (`1a20550`).
+  - Rust: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `160/160` unit tests + `276/276` integration tests against `media_server_test`, `--release` binary deployed (`16,932,352` bytes).
+  - React: `tsc -b`, `oxlint`, `46` test files (`348/348` tests), `vite build`.
+  - Flutter: `flutter analyze` (`0` issues), `.\scripts\run_flutter_tests.ps1` (`452` passed, `13` gated live tests skipped).
+  - Live *The Odyssey* Playwright E2E + Contracts: continuous MSE `buffered` intervals at `66s`/`128s`/`185s`/`785s` (`chunk_1..chunk_14`), exact subtitle cue sync, `1` debounced preview request on seekbar hover sweep, and `23/23` `scripts/probe_android_api.py` checks passed.
+  - Docker Runtime Alignment: `docker build --target runtime -t media-server:ci-aligned .` (`mkvextract v74.0.0`, `ffmpeg 5.1.9`), isolated `docker compose -p media-server-smoke` (`postgres` + `migrate` + `api` on port `18000`) passed `/readyz` (`200`), `/api/subtitles/smoke_test.mkv` (`200`), and `/seek-preview/smoke_test.mkv/thumb_00000.jpg` (`200`).
 
 ---
 

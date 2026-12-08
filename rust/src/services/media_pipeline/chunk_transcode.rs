@@ -14,6 +14,8 @@ pub const SEGMENT_TARGET_DURATION: f64 = 4.0;
 pub const SEGMENTS_PER_CHUNK_STRIDE: usize = 32;
 pub const MIN_PLANNABLE_CHUNK_SECONDS: f64 = 1e-3;
 pub const MIN_CHUNK_YIELD_RATIO: f64 = 0.5;
+pub const MIN_FULL_CHUNK_DURATION: f64 = 30.0;
+pub const MIN_FULL_CHUNK_YIELD_RATIO: f64 = 0.96;
 pub const MIN_COVERAGE_RATIO: f64 = 0.98;
 pub const HLS_LAYOUT_MARKER: &str = ".seg_layout";
 pub const HLS_LAYOUT_STRIDE: &str = "stride32";
@@ -246,15 +248,458 @@ impl ChunkTranscodeService {
             return false;
         }
 
-        produced >= expected * MIN_CHUNK_YIELD_RATIO
+        let min_ratio = if expected >= MIN_FULL_CHUNK_DURATION {
+            MIN_FULL_CHUNK_YIELD_RATIO
+        } else {
+            MIN_CHUNK_YIELD_RATIO
+        };
+
+        produced >= expected * min_ratio
+    }
+
+    /// Parse per-track `(track_id -> mdhd timescale)` from an fMP4 initialization segment.
+    ///
+    /// Walks `moov -> trak -> (tkhd track_id, mdia -> mdhd timescale)` supporting both
+    /// version 0 (32-bit) and version 1 (64-bit) full-boxes, as well as extended 64-bit box sizes.
+    pub fn read_track_timescales(init_path: &Path) -> HashMap<u32, u64> {
+        let mut map = HashMap::new();
+        let Ok(data) = fs::read(init_path) else {
+            return map;
+        };
+
+        fn next_box(data: &[u8], pos: usize, end: usize) -> Option<(&[u8; 4], usize, usize)> {
+            if pos + 8 > end {
+                return None;
+            }
+            let size32 =
+                u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]])
+                    as usize;
+            let btype: &[u8; 4] = data[pos + 4..pos + 8].try_into().ok()?;
+            let (header_len, total_len) = if size32 == 1 {
+                if pos + 16 > end {
+                    return None;
+                }
+                let size64 = u64::from_be_bytes([
+                    data[pos + 8],
+                    data[pos + 9],
+                    data[pos + 10],
+                    data[pos + 11],
+                    data[pos + 12],
+                    data[pos + 13],
+                    data[pos + 14],
+                    data[pos + 15],
+                ]) as usize;
+                (16, size64)
+            } else if size32 == 0 {
+                (8, end - pos)
+            } else {
+                (8, size32)
+            };
+            if total_len < header_len || pos + total_len > end {
+                return None;
+            }
+            Some((btype, pos + header_len, pos + total_len))
+        }
+
+        let mut pos = 0;
+        while let Some((btype, content_start, box_end)) = next_box(&data, pos, data.len()) {
+            if btype == b"moov" {
+                let mut mpos = content_start;
+                while let Some((mtype, mstart, mend)) = next_box(&data, mpos, box_end) {
+                    if mtype == b"trak" {
+                        let mut track_id: Option<u32> = None;
+                        let mut timescale: Option<u64> = None;
+                        let mut tpos = mstart;
+                        while let Some((ttype, tstart, tend)) = next_box(&data, tpos, mend) {
+                            if ttype == b"tkhd" && tstart + 4 <= tend {
+                                let ver = data[tstart];
+                                if ver == 0 && tstart + 16 <= tend {
+                                    track_id = Some(u32::from_be_bytes([
+                                        data[tstart + 12],
+                                        data[tstart + 13],
+                                        data[tstart + 14],
+                                        data[tstart + 15],
+                                    ]));
+                                } else if ver == 1 && tstart + 24 <= tend {
+                                    track_id = Some(u32::from_be_bytes([
+                                        data[tstart + 20],
+                                        data[tstart + 21],
+                                        data[tstart + 22],
+                                        data[tstart + 23],
+                                    ]));
+                                }
+                            } else if ttype == b"mdia" {
+                                let mut dpos = tstart;
+                                while let Some((dtype, dstart, dend)) = next_box(&data, dpos, tend)
+                                {
+                                    if dtype == b"mdhd" && dstart + 4 <= dend {
+                                        let ver = data[dstart];
+                                        if ver == 0 && dstart + 16 <= dend {
+                                            let ts = u32::from_be_bytes([
+                                                data[dstart + 12],
+                                                data[dstart + 13],
+                                                data[dstart + 14],
+                                                data[dstart + 15],
+                                            ])
+                                                as u64;
+                                            if ts > 0 {
+                                                timescale = Some(ts);
+                                            }
+                                        } else if ver == 1 && dstart + 24 <= dend {
+                                            let ts = u32::from_be_bytes([
+                                                data[dstart + 20],
+                                                data[dstart + 21],
+                                                data[dstart + 22],
+                                                data[dstart + 23],
+                                            ])
+                                                as u64;
+                                            if ts > 0 {
+                                                timescale = Some(ts);
+                                            }
+                                        }
+                                    }
+                                    dpos = dend;
+                                }
+                            }
+                            tpos = tend;
+                        }
+                        if let (Some(tid), Some(ts)) = (track_id, timescale) {
+                            map.insert(tid, ts);
+                        }
+                    }
+                    mpos = mend;
+                }
+            }
+            pos = box_end;
+        }
+
+        map
+    }
+
+    fn resolve_chunk_timescales(hls_dir: &Path, chunk_id: usize) -> HashMap<u32, u64> {
+        let candidates = [
+            hls_dir.join(format!("init_chunk_{}.mp4", chunk_id)),
+            hls_dir.join("init_chunk_0.mp4"),
+            hls_dir.join("init.mp4"),
+        ];
+        for cand in &candidates {
+            if cand.is_file() {
+                let map = Self::read_track_timescales(cand);
+                if !map.is_empty() {
+                    return map;
+                }
+            }
+        }
+        HashMap::new()
+    }
+
+    fn parse_traf_bounds(data: &[u8], pos: usize) -> Option<(usize, usize)> {
+        let rel = data[pos..].windows(4).position(|w| w == b"traf")?;
+        let traf_pos = pos + rel;
+        let traf_end = if traf_pos >= 4 {
+            let size = u32::from_be_bytes([
+                data[traf_pos - 4],
+                data[traf_pos - 3],
+                data[traf_pos - 2],
+                data[traf_pos - 1],
+            ]) as usize;
+            if size >= 8 && (traf_pos - 4) + size <= data.len() {
+                (traf_pos - 4) + size
+            } else {
+                data.len()
+            }
+        } else {
+            data.len()
+        };
+        Some((traf_pos, traf_end))
+    }
+
+    fn parse_traf_track_tfdt(
+        data: &[u8],
+        traf_pos: usize,
+        traf_end: usize,
+    ) -> Option<(u32, usize, u8, u64)> {
+        let tfhd_pos = traf_pos
+            + data[traf_pos..traf_end]
+                .windows(4)
+                .position(|w| w == b"tfhd")?;
+        let tfdt_pos = traf_pos
+            + data[traf_pos..traf_end]
+                .windows(4)
+                .position(|w| w == b"tfdt")?;
+        if tfhd_pos + 12 > traf_end || tfdt_pos + 12 > traf_end {
+            return None;
+        }
+        let track_id = u32::from_be_bytes([
+            data[tfhd_pos + 8],
+            data[tfhd_pos + 9],
+            data[tfhd_pos + 10],
+            data[tfhd_pos + 11],
+        ]);
+        let version = data[tfdt_pos + 4];
+        let val = if version == 1 && tfdt_pos + 16 <= traf_end {
+            u64::from_be_bytes([
+                data[tfdt_pos + 8],
+                data[tfdt_pos + 9],
+                data[tfdt_pos + 10],
+                data[tfdt_pos + 11],
+                data[tfdt_pos + 12],
+                data[tfdt_pos + 13],
+                data[tfdt_pos + 14],
+                data[tfdt_pos + 15],
+            ])
+        } else if version == 0 && tfdt_pos + 12 <= traf_end {
+            u32::from_be_bytes([
+                data[tfdt_pos + 8],
+                data[tfdt_pos + 9],
+                data[tfdt_pos + 10],
+                data[tfdt_pos + 11],
+            ]) as u64
+        } else {
+            return None;
+        };
+        Some((track_id, tfdt_pos, version, val))
+    }
+
+    fn write_tfdt_value(data: &mut [u8], tfdt_pos: usize, version: u8, value: u64) -> bool {
+        if version == 1 {
+            data[tfdt_pos + 8..tfdt_pos + 16].copy_from_slice(&value.to_be_bytes());
+            true
+        } else if version == 0 {
+            if let Ok(val32) = u32::try_from(value) {
+                data[tfdt_pos + 8..tfdt_pos + 12].copy_from_slice(&val32.to_be_bytes());
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    }
+
+    /// Strip duplicate `chunk_start_time` empty-edit `elst` delays from an fMP4
+    /// initialization segment (`init_chunk_{chunk_id}.mp4`).
+    ///
+    /// Passing `-output_ts_offset <chunk.start_time>` to FFmpeg causes the fMP4 muxer
+    /// to emit an `elst` empty-edit (`media_time = -1`) equal to `chunk.start_time`,
+    /// which stacks on top of stamped segment `tfdt` offsets in `ffprobe` and Chrome MSE.
+    pub fn repair_init_chunk_elst(
+        hls_dir: &Path,
+        chunk_id: usize,
+        chunk_start_time: f64,
+    ) -> Result<bool, std::io::Error> {
+        if chunk_id == 0 || chunk_start_time <= 0.0 {
+            return Ok(false);
+        }
+        let init_path = hls_dir.join(format!("init_chunk_{}.mp4", chunk_id));
+        if !init_path.is_file() {
+            return Ok(false);
+        }
+        let mut data = fs::read(&init_path)?;
+
+        fn next_box_bounds(data: &[u8], pos: usize, end: usize) -> Option<([u8; 4], usize, usize)> {
+            if pos + 8 > end {
+                return None;
+            }
+            let size32 =
+                u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]])
+                    as usize;
+            let btype: [u8; 4] = data[pos + 4..pos + 8].try_into().ok()?;
+            let (header_len, total_len) = if size32 == 1 {
+                if pos + 16 > end {
+                    return None;
+                }
+                let size64 = u64::from_be_bytes([
+                    data[pos + 8],
+                    data[pos + 9],
+                    data[pos + 10],
+                    data[pos + 11],
+                    data[pos + 12],
+                    data[pos + 13],
+                    data[pos + 14],
+                    data[pos + 15],
+                ]) as usize;
+                (16, size64)
+            } else if size32 == 0 {
+                (8, end - pos)
+            } else {
+                (8, size32)
+            };
+            if total_len < header_len || pos + total_len > end {
+                return None;
+            }
+            Some((btype, pos + header_len, pos + total_len))
+        }
+
+        let mut mvhd_timescale: Option<u64> = None;
+        let mut elst_ranges: Vec<(usize, usize)> = Vec::new();
+
+        let mut pos = 0;
+        while let Some((btype, cstart, bend)) = next_box_bounds(&data, pos, data.len()) {
+            if &btype == b"moov" {
+                let mut mpos = cstart;
+                while let Some((mtype, mstart, mend)) = next_box_bounds(&data, mpos, bend) {
+                    if &mtype == b"mvhd" && mstart + 4 <= mend {
+                        let ver = data[mstart];
+                        if ver == 0 && mstart + 16 <= mend {
+                            mvhd_timescale = Some(u32::from_be_bytes([
+                                data[mstart + 12],
+                                data[mstart + 13],
+                                data[mstart + 14],
+                                data[mstart + 15],
+                            ]) as u64);
+                        } else if ver == 1 && mstart + 24 <= mend {
+                            mvhd_timescale = Some(u32::from_be_bytes([
+                                data[mstart + 20],
+                                data[mstart + 21],
+                                data[mstart + 22],
+                                data[mstart + 23],
+                            ]) as u64);
+                        }
+                    } else if &mtype == b"trak" {
+                        let mut tpos = mstart;
+                        while let Some((ttype, tstart, tend)) = next_box_bounds(&data, tpos, mend) {
+                            if &ttype == b"edts" {
+                                let mut epos = tstart;
+                                while let Some((etype, estart, eend)) =
+                                    next_box_bounds(&data, epos, tend)
+                                {
+                                    if &etype == b"elst" {
+                                        elst_ranges.push((estart, eend));
+                                    }
+                                    epos = eend;
+                                }
+                            }
+                            tpos = tend;
+                        }
+                    }
+                    mpos = mend;
+                }
+            }
+            pos = bend;
+        }
+
+        let Some(mvhd_ts) = mvhd_timescale.filter(|&ts| ts > 0) else {
+            return Ok(false);
+        };
+        let offset_ticks = (chunk_start_time * mvhd_ts as f64).round() as u64;
+        let min_suspect = offset_ticks / 2;
+        if offset_ticks == 0 || min_suspect == 0 {
+            return Ok(false);
+        }
+
+        let mut modified = false;
+        for (estart, eend) in elst_ranges {
+            if estart + 8 > eend {
+                continue;
+            }
+            let ver = data[estart];
+            let entry_count = u32::from_be_bytes([
+                data[estart + 4],
+                data[estart + 5],
+                data[estart + 6],
+                data[estart + 7],
+            ]) as usize;
+
+            let mut cur = estart + 8;
+            for _ in 0..entry_count {
+                if ver == 0 {
+                    if cur + 12 > eend {
+                        break;
+                    }
+                    let seg_dur = u32::from_be_bytes([
+                        data[cur],
+                        data[cur + 1],
+                        data[cur + 2],
+                        data[cur + 3],
+                    ]) as u64;
+                    let media_time = i32::from_be_bytes([
+                        data[cur + 4],
+                        data[cur + 5],
+                        data[cur + 6],
+                        data[cur + 7],
+                    ]);
+                    if media_time == -1 && seg_dur >= min_suspect {
+                        let new_dur = seg_dur.saturating_sub(offset_ticks) as u32;
+                        data[cur..cur + 4].copy_from_slice(&new_dur.to_be_bytes());
+                        modified = true;
+                    }
+                    cur += 12;
+                } else if ver == 1 {
+                    if cur + 20 > eend {
+                        break;
+                    }
+                    let seg_dur = u64::from_be_bytes([
+                        data[cur],
+                        data[cur + 1],
+                        data[cur + 2],
+                        data[cur + 3],
+                        data[cur + 4],
+                        data[cur + 5],
+                        data[cur + 6],
+                        data[cur + 7],
+                    ]);
+                    let media_time = i64::from_be_bytes([
+                        data[cur + 8],
+                        data[cur + 9],
+                        data[cur + 10],
+                        data[cur + 11],
+                        data[cur + 12],
+                        data[cur + 13],
+                        data[cur + 14],
+                        data[cur + 15],
+                    ]);
+                    if media_time == -1 && seg_dur >= min_suspect {
+                        let new_dur = seg_dur.saturating_sub(offset_ticks);
+                        data[cur..cur + 8].copy_from_slice(&new_dur.to_be_bytes());
+                        modified = true;
+                    }
+                    cur += 20;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        if modified {
+            fs::write(&init_path, &data)?;
+        }
+        Ok(modified)
+    }
+
+    /// Normalize empty-edit `elst` boxes across all cached `init_chunk_{id}.mp4` files in `hls_dir`.
+    pub fn repair_all_init_chunk_elsts(hls_dir: &Path) -> Result<usize, std::io::Error> {
+        let Ok(rd) = fs::read_dir(hls_dir) else {
+            return Ok(0);
+        };
+        let mut repaired = 0usize;
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(id_str) = name
+                .strip_prefix("init_chunk_")
+                .and_then(|s| s.strip_suffix(".mp4"))
+            {
+                if let Ok(chunk_id) = id_str.parse::<usize>() {
+                    if chunk_id >= 1 {
+                        let chunk_start = chunk_id as f64 * DEFAULT_CHUNK_DURATION;
+                        if Self::repair_init_chunk_elst(hls_dir, chunk_id, chunk_start)? {
+                            repaired += 1;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(repaired)
     }
 
     /// Stamps monotonic timeline offsets into the `tfdt` (Track Fragment Decode Time) box
-    /// of each fragmented MP4 (.m4s) segment produced by a chunk worker.
+    /// of each fragmented MP4 (.m4s) segment produced by a chunk worker, and clears any
+    /// duplicate `chunk_start_time` `elst` offset from the chunk's init segment.
     ///
     /// FFmpeg's `hls` muxer starts `tfdt` from 0 for each independent chunk process.
-    /// By stamping the true `chunk.start_time * timescale` offset into each segment's `tfdt` box,
-    /// all fragments across all chunks form a single, continuous, monotonic timeline sharing `init_chunk_0.mp4`.
+    /// By stamping the true `chunk.start_time * timescale` offset (using each track's actual
+    /// `mdhd` timescale from the chunk init segment) into each segment's `tfdt` box,
+    /// all fragments across all chunks form a continuous, monotonic timeline.
     pub fn stamp_chunk_segments_tfdt(
         hls_dir: &Path,
         chunk_id: usize,
@@ -265,10 +710,11 @@ impl ChunkTranscodeService {
             return Ok(0);
         }
 
-        let video_timescale = 12288u64;
-        let audio_timescale = 48000u64;
-        let video_offset = (chunk_start_time * video_timescale as f64).round() as u64;
-        let audio_offset = (chunk_start_time * audio_timescale as f64).round() as u64;
+        let _ = Self::repair_init_chunk_elst(hls_dir, chunk_id, chunk_start_time);
+
+        let timescales = Self::resolve_chunk_timescales(hls_dir, chunk_id);
+        let default_video_timescale = 12288u64;
+        let default_audio_timescale = 48000u64;
 
         let mut stamped_count = 0;
 
@@ -287,80 +733,31 @@ impl ChunkTranscodeService {
             let mut modified = false;
 
             while pos + 8 < data.len() {
-                let traf_pos = match data[pos..].windows(4).position(|w| w == b"traf") {
-                    Some(p) => pos + p,
-                    None => break,
+                let Some((traf_pos, traf_end)) = Self::parse_traf_bounds(&data, pos) else {
+                    break;
                 };
-
-                let tfhd_pos = match data[traf_pos..].windows(4).position(|w| w == b"tfhd") {
-                    Some(p) => traf_pos + p,
-                    None => {
-                        pos = traf_pos + 4;
-                        continue;
-                    }
-                };
-
-                let tfdt_pos = match data[traf_pos..].windows(4).position(|w| w == b"tfdt") {
-                    Some(p) => traf_pos + p,
-                    None => {
-                        pos = traf_pos + 4;
-                        continue;
-                    }
-                };
-
-                if tfhd_pos + 12 <= data.len() && tfdt_pos + 16 <= data.len() {
-                    let track_id = u32::from_be_bytes([
-                        data[tfhd_pos + 8],
-                        data[tfhd_pos + 9],
-                        data[tfhd_pos + 10],
-                        data[tfhd_pos + 11],
-                    ]);
-
-                    let (offset, timescale) = if track_id == 1 {
-                        (video_offset, video_timescale)
-                    } else {
-                        (audio_offset, audio_timescale)
-                    };
-
-                    let version = data[tfdt_pos + 4];
-                    let min_expected = (chunk_start_time * timescale as f64 * 0.9) as u64;
-
-                    if version == 1 && tfdt_pos + 20 <= data.len() {
-                        let cur_base = u64::from_be_bytes([
-                            data[tfdt_pos + 8],
-                            data[tfdt_pos + 9],
-                            data[tfdt_pos + 10],
-                            data[tfdt_pos + 11],
-                            data[tfdt_pos + 12],
-                            data[tfdt_pos + 13],
-                            data[tfdt_pos + 14],
-                            data[tfdt_pos + 15],
-                        ]);
-
-                        if cur_base < min_expected {
-                            let new_base = cur_base + offset;
-                            data[tfdt_pos + 8..tfdt_pos + 16]
-                                .copy_from_slice(&new_base.to_be_bytes());
-                            modified = true;
-                        }
-                    } else if version == 0 && tfdt_pos + 16 <= data.len() {
-                        let cur_base = u32::from_be_bytes([
-                            data[tfdt_pos + 8],
-                            data[tfdt_pos + 9],
-                            data[tfdt_pos + 10],
-                            data[tfdt_pos + 11],
-                        ]) as u64;
-
-                        if cur_base < min_expected {
-                            let new_base = (cur_base + offset) as u32;
-                            data[tfdt_pos + 8..tfdt_pos + 12]
-                                .copy_from_slice(&new_base.to_be_bytes());
-                            modified = true;
-                        }
+                if let Some((track_id, tfdt_pos, version, cur_base)) =
+                    Self::parse_traf_track_tfdt(&data, traf_pos, traf_end)
+                {
+                    let timescale =
+                        timescales
+                            .get(&track_id)
+                            .copied()
+                            .unwrap_or(if track_id == 1 {
+                                default_video_timescale
+                            } else {
+                                default_audio_timescale
+                            });
+                    let offset = (chunk_start_time * timescale as f64).round() as u64;
+                    let min_expected =
+                        ((chunk_start_time - 0.5).max(0.0) * timescale as f64) as u64;
+                    if cur_base < min_expected
+                        && Self::write_tfdt_value(&mut data, tfdt_pos, version, cur_base + offset)
+                    {
+                        modified = true;
                     }
                 }
-
-                pos = traf_pos + 4;
+                pos = traf_end.max(traf_pos + 4);
             }
 
             if modified {
@@ -372,8 +769,182 @@ impl ChunkTranscodeService {
         Ok(stamped_count)
     }
 
+    /// Repair existing fMP4 segments in a cached HLS directory whose `track_id == 1` video `tfdt`
+    /// was previously stamped with hardcoded `12288` instead of the track's true `mdhd` timescale.
+    ///
+    /// Uses the co-located audio track's `tfdt / audio_timescale` inside each segment to verify with
+    /// certainty that video was shifted by `chunk_start_time * 12288` rather than `true_timescale`,
+    /// preventing double-stamping and keeping the operation idempotent.
+    pub fn repair_cached_video_tfdt(hls_dir: &Path) -> Result<usize, std::io::Error> {
+        let mut repaired = 0;
+        let read_dir = match fs::read_dir(hls_dir) {
+            Ok(rd) => rd,
+            Err(_) => return Ok(0),
+        };
+
+        let mut seg_files: Vec<(usize, std::path::PathBuf)> = Vec::new();
+        for entry in read_dir.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(num_str) = name
+                .strip_prefix("segment_")
+                .and_then(|s| s.strip_suffix(".m4s"))
+            {
+                if let Ok(seg_idx) = num_str.parse::<usize>() {
+                    if seg_idx >= SEGMENTS_PER_CHUNK_STRIDE {
+                        seg_files.push((seg_idx, entry.path()));
+                    }
+                }
+            }
+        }
+        seg_files.sort_by_key(|(idx, _)| *idx);
+
+        let mut chunk_timescales_cache: HashMap<usize, HashMap<u32, u64>> = HashMap::new();
+
+        for (seg_idx, seg_path) in seg_files {
+            let chunk_id = seg_idx / SEGMENTS_PER_CHUNK_STRIDE;
+            let chunk_start_time = chunk_id as f64 * DEFAULT_CHUNK_DURATION;
+            let timescales = chunk_timescales_cache
+                .entry(chunk_id)
+                .or_insert_with(|| Self::resolve_chunk_timescales(hls_dir, chunk_id));
+
+            let Some(&video_ts) = timescales.get(&1) else {
+                continue;
+            };
+            if video_ts == 0 {
+                continue;
+            }
+            let audio_track_ts: HashMap<u32, u64> = timescales
+                .iter()
+                .filter(|(&tid, &ts)| tid != 1 && ts > 0)
+                .map(|(&tid, &ts)| (tid, ts))
+                .collect();
+            let default_audio_ts = audio_track_ts.values().copied().next().unwrap_or(48000);
+
+            let mut data = match fs::read(&seg_path) {
+                Ok(d) => d,
+                Err(_) => continue,
+            };
+
+            let mut modified = false;
+
+            // Pass 1: repair any completely unstamped non-video (audio) tracks first so
+            // sibling audio timestamps are reliably on the monotonic chunk timeline.
+            let mut audio_sec_opt: Option<f64> = None;
+            let mut scan_pos = 0;
+            while scan_pos + 8 < data.len() {
+                let Some((traf_pos, traf_end)) = Self::parse_traf_bounds(&data, scan_pos) else {
+                    break;
+                };
+                if let Some((tid, tfdt_pos, version, raw_ts)) =
+                    Self::parse_traf_track_tfdt(&data, traf_pos, traf_end)
+                {
+                    if tid != 1 {
+                        let a_ts = audio_track_ts
+                            .get(&tid)
+                            .copied()
+                            .unwrap_or(default_audio_ts);
+                        let min_a = ((chunk_start_time - 0.5).max(0.0) * a_ts as f64) as u64;
+                        let effective_ts = if raw_ts < min_a {
+                            let a_off = (chunk_start_time * a_ts as f64).round() as u64;
+                            let fixed_ts = raw_ts + a_off;
+                            if Self::write_tfdt_value(&mut data, tfdt_pos, version, fixed_ts) {
+                                modified = true;
+                            }
+                            fixed_ts
+                        } else {
+                            raw_ts
+                        };
+                        if audio_sec_opt.is_none() {
+                            audio_sec_opt = Some(effective_ts as f64 / a_ts as f64);
+                        }
+                    }
+                }
+                scan_pos = traf_end.max(traf_pos + 4);
+            }
+
+            // Pass 2: repair video track (both legacy 12288-mis-stamped and unstamped segments).
+            let wrong_offset = (chunk_start_time * 12288.0).round() as u64;
+            let true_offset = (chunk_start_time * video_ts as f64).round() as u64;
+            let min_video_expected = ((chunk_start_time - 0.5).max(0.0) * video_ts as f64) as u64;
+
+            let mut pos = 0;
+            while pos + 8 < data.len() {
+                let Some((traf_pos, traf_end)) = Self::parse_traf_bounds(&data, pos) else {
+                    break;
+                };
+                if let Some((tid, tfdt_pos, version, cur_base)) =
+                    Self::parse_traf_track_tfdt(&data, traf_pos, traf_end)
+                {
+                    if tid == 1 {
+                        let cur_sec = cur_base as f64 / video_ts as f64;
+                        let mut candidates: Vec<u64> = Vec::with_capacity(2);
+                        if cur_base < min_video_expected {
+                            candidates.push(cur_base + true_offset);
+                        }
+                        if video_ts != 12288 && cur_base >= wrong_offset {
+                            candidates.push(cur_base - wrong_offset + true_offset);
+                        }
+
+                        let chosen = match audio_sec_opt {
+                            Some(a_sec) => {
+                                if (a_sec - cur_sec).abs() > 5.0 {
+                                    candidates
+                                        .into_iter()
+                                        .filter(|&cand| {
+                                            let cand_sec = cand as f64 / video_ts as f64;
+                                            let new_diff = (a_sec - cand_sec).abs();
+                                            let old_diff = (a_sec - cur_sec).abs();
+                                            new_diff < 3.0 && new_diff + 1.0 < old_diff
+                                        })
+                                        .min_by(|&a, &b| {
+                                            let da = (a_sec - a as f64 / video_ts as f64).abs();
+                                            let db = (a_sec - b as f64 / video_ts as f64).abs();
+                                            da.total_cmp(&db)
+                                        })
+                                } else {
+                                    None
+                                }
+                            }
+                            None => {
+                                if cur_base < min_video_expected {
+                                    if video_ts != 12288
+                                        && cur_base >= wrong_offset
+                                        && (cur_base - wrong_offset) < (65 * video_ts)
+                                    {
+                                        Some(cur_base - wrong_offset + true_offset)
+                                    } else {
+                                        Some(cur_base + true_offset)
+                                    }
+                                } else {
+                                    None
+                                }
+                            }
+                        };
+
+                        if let Some(new_base) = chosen {
+                            if new_base != cur_base
+                                && Self::write_tfdt_value(&mut data, tfdt_pos, version, new_base)
+                            {
+                                modified = true;
+                            }
+                        }
+                    }
+                }
+                pos = traf_end.max(traf_pos + 4);
+            }
+
+            if modified {
+                fs::write(&seg_path, &data)?;
+                repaired += 1;
+            }
+        }
+
+        Ok(repaired)
+    }
+
     /// Reconstruct master `playlist.m3u8` from contiguous segment files on disk.
-    /// For fragmented MP4 (fMP4), uses monotonic timestamps with a single unified initialization map.
+    /// For fragmented MP4 (fMP4), uses monotonic timestamps and emits `#EXT-X-MAP`
+    /// at the start and whenever a subsequent chunk's init segment differs from the active one.
     pub fn update_master_playlist(
         hls_dir: &Path,
         playlist_path: &Path,
@@ -437,6 +1008,30 @@ impl ChunkTranscodeService {
         let durations_map = Self::parse_chunk_segment_durations(hls_dir, None);
         let mut total_sec = 0.0;
         let mut current_chunk_id: Option<usize> = None;
+        let mut active_init_bytes: Option<Vec<u8>> = None;
+
+        let resolve_chunk_init = |chunk_id: usize| -> (String, Option<Vec<u8>>) {
+            let chunk_init = format!("init_chunk_{}.mp4", chunk_id);
+            let chunk_init_path = hls_dir.join(&chunk_init);
+            if chunk_init_path.is_file() {
+                if let Ok(bytes) = fs::read(&chunk_init_path) {
+                    if !bytes.is_empty() {
+                        return (chunk_init, Some(bytes));
+                    }
+                }
+            }
+            let init_path = hls_dir.join("init.mp4");
+            if init_path.is_file() {
+                if let Ok(bytes) = fs::read(&init_path) {
+                    if !bytes.is_empty() {
+                        return ("init.mp4".to_string(), Some(bytes));
+                    }
+                }
+            }
+            let fallback_path = hls_dir.join("init_chunk_0.mp4");
+            let fallback_bytes = fs::read(&fallback_path).ok().filter(|b| !b.is_empty());
+            ("init_chunk_0.mp4".to_string(), fallback_bytes)
+        };
 
         for seg_name in disk_segs {
             let dur = *durations_map
@@ -453,23 +1048,24 @@ impl ChunkTranscodeService {
                     if current_chunk_id.is_some() && !is_fmp4 {
                         lines.push("#EXT-X-DISCONTINUITY".to_string());
                     }
-                    if is_fmp4 && current_chunk_id.is_none() {
-                        let init_uri = if hls_dir.join("init.mp4").is_file() {
-                            "init.mp4".to_string()
-                        } else {
-                            "init_chunk_0.mp4".to_string()
+                    if is_fmp4 {
+                        let (init_uri, init_bytes) = resolve_chunk_init(chunk_id);
+                        let should_emit = match (&active_init_bytes, &init_bytes) {
+                            (None, _) => true,
+                            (Some(prev), Some(curr)) => prev != curr,
+                            (Some(_), None) => false,
                         };
-                        lines.push(format!("#EXT-X-MAP:URI=\"{}\"", init_uri));
+                        if should_emit {
+                            lines.push(format!("#EXT-X-MAP:URI=\"{}\"", init_uri));
+                            active_init_bytes = init_bytes;
+                        }
                     }
                     current_chunk_id = Some(chunk_id);
                 }
             } else if is_fmp4 && current_chunk_id.is_none() {
-                let init_uri = if hls_dir.join("init.mp4").is_file() {
-                    "init.mp4".to_string()
-                } else {
-                    "init_chunk_0.mp4".to_string()
-                };
+                let (init_uri, init_bytes) = resolve_chunk_init(0);
                 lines.push(format!("#EXT-X-MAP:URI=\"{}\"", init_uri));
+                active_init_bytes = init_bytes;
                 current_chunk_id = Some(0);
             }
 
@@ -521,6 +1117,63 @@ impl ChunkTranscodeService {
         );
         let progress_file = hls_dir.join("hls.progress");
         fs::write(progress_file, content)
+    }
+
+    /// Repair all cached HLS directories under `cache_dir/hls`:
+    /// 1) Fixes `track_id == 1` `tfdt` boxes stamped with hardcoded `12288` on non-`12288` streams.
+    /// 2) Rebuilds `playlist.m3u8` so heterogeneous per-chunk `init_chunk_*.mp4` files emit `#EXT-X-MAP`.
+    ///
+    /// Returns `(dirs_checked, segments_repaired, playlists_updated)`.
+    pub fn repair_all_hls_caches(cache_dir: &Path) -> std::io::Result<(usize, usize, usize)> {
+        let hls_root = cache_dir.join("hls");
+        if !hls_root.is_dir() {
+            return Ok((0, 0, 0));
+        }
+
+        let mut dirs_checked = 0usize;
+        let mut segments_repaired = 0usize;
+        let mut playlists_updated = 0usize;
+
+        for entry in fs::read_dir(&hls_root)?.flatten() {
+            let base_dir = entry.path();
+            if !base_dir.is_dir() {
+                continue;
+            }
+
+            let mut candidate_dirs = Vec::new();
+            if base_dir.join("playlist.m3u8").is_file() {
+                candidate_dirs.push(base_dir.clone());
+            }
+            for (label, _, _, _, _) in HlsService::STANDARD_QUALITIES {
+                let q_dir = base_dir.join(label);
+                if q_dir.is_dir() && q_dir.join("playlist.m3u8").is_file() {
+                    candidate_dirs.push(q_dir);
+                }
+            }
+
+            for dir in candidate_dirs {
+                dirs_checked += 1;
+                let pl_path = dir.join("playlist.m3u8");
+                let is_complete = fs::read_to_string(&pl_path)
+                    .map(|c| c.contains("#EXT-X-ENDLIST"))
+                    .unwrap_or(false);
+
+                let init_fixed = Self::repair_all_init_chunk_elsts(&dir)?;
+                let fixed = Self::repair_cached_video_tfdt(&dir)?;
+                segments_repaired += init_fixed + fixed;
+
+                let encoded = Self::update_master_playlist(&dir, &pl_path, 0.0, is_complete)?;
+                if encoded > 0.0 {
+                    playlists_updated += 1;
+                }
+            }
+
+            if base_dir.join("master.m3u8").is_file() {
+                let _ = HlsService::update_master_playlist_file(&base_dir);
+            }
+        }
+
+        Ok((dirs_checked, segments_repaired, playlists_updated))
     }
 }
 

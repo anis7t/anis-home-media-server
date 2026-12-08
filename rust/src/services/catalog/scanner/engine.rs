@@ -725,6 +725,7 @@ impl ScannerEngine {
         };
 
         let mut acquired = 0;
+        let mut embedded_warmup_paths = Vec::new();
         let total = rows.len();
         debug!(
             "Proactive subtitle sweep: checking {} existing movies for missing English subtitles",
@@ -735,6 +736,7 @@ impl ScannerEngine {
             let Ok(video_path) = PathResolver::resolve_media_path(&filename, roots) else {
                 continue;
             };
+            embedded_warmup_paths.push(video_path.clone());
 
             // Fast-path: check if English subtitles already exist
             if SubtitleService::has_english_subtitles(&video_path, &filename, roots, cache_dir)
@@ -758,6 +760,13 @@ impl ScannerEngine {
 
             // Polite delay between consecutive OpenSubtitles calls (Option A: 500ms)
             tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+
+        if !embedded_warmup_paths.is_empty() {
+            SubtitleService::spawn_embedded_warmup_queue(
+                embedded_warmup_paths,
+                cache_dir.to_path_buf(),
+            );
         }
 
         if acquired > 0 {

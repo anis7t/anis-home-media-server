@@ -362,3 +362,87 @@ async fn test_preview_traversal_denied() {
     );
     harness.teardown().await;
 }
+
+#[tokio::test]
+async fn test_preview_extracts_fast_from_cached_hls_segment() {
+    let temp = std::env::temp_dir().join(format!(
+        "rust_prev_hls_fast_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let hls_base = temp.join("hls_cache");
+    let q720 = hls_base.join("720p");
+    let prev_dir = temp.join("previews");
+    fs::create_dir_all(&q720).unwrap();
+
+    // Generate a 2-second synthetic fMP4 HLS fixture into q720
+    let status = std::process::Command::new("ffmpeg")
+        .current_dir(&q720)
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=2:size=320x180:rate=24",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-f",
+            "hls",
+            "-hls_time",
+            "1",
+            "-hls_list_size",
+            "0",
+            "-hls_flags",
+            "independent_segments",
+            "-hls_segment_type",
+            "fmp4",
+            "-hls_fmp4_init_filename",
+            "init_chunk_0.mp4",
+            "-hls_segment_filename",
+            "segment_%06d.m4s",
+            "playlist.m3u8",
+        ])
+        .status()
+        .expect("ffmpeg fixture failed");
+    assert!(status.success());
+
+    // Source input intentionally nonexistent so only the cached HLS fast-path can succeed
+    let thumb = PreviewService::ensure_thumbnail_target_with_hls(
+        temp.join("nonexistent_source.mkv").to_str().unwrap(),
+        0,
+        2.0,
+        1.0,
+        &prev_dir,
+        Some(&hls_base),
+    )
+    .await
+    .expect("HLS segment fast-path should extract preview frame without touching source");
+
+    assert!(thumb.is_file());
+    let bytes = fs::read(&thumb).unwrap();
+    // JPEG magic bytes FF D8
+    assert!(bytes.len() > 100 && bytes[0] == 0xFF && bytes[1] == 0xD8);
+    // Ensure temporary .part / .hls.mp4 artifacts were cleaned up
+    let leftovers: Vec<_> = fs::read_dir(&prev_dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name().to_string_lossy().contains(".part")
+                || e.file_name().to_string_lossy().contains(".hls.")
+        })
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "Found leftover preview temp files: {:?}",
+        leftovers
+    );
+
+    let _ = fs::remove_dir_all(&temp);
+}

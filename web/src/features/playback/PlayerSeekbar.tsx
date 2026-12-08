@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+const PREVIEW_DEBOUNCE_MS = 80;
+const MAX_PREVIEW_BLOB_CACHE = 64;
+
 interface PreviewMeta {
   duration: number;
   interval: number;
@@ -60,6 +63,41 @@ export function PlayerSeekbar({
   const [previewImgUrl, setPreviewImgUrl] = useState('');
   const [previewImgLoaded, setPreviewImgLoaded] = useState(false);
   const [previewImgError, setPreviewImgError] = useState(false);
+  const previewDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const blobCacheRef = useRef<Map<string, string>>(new Map());
+  const requestedUrlRef = useRef<string>('');
+
+  const cancelPendingPreviewFetch = useCallback(() => {
+    if (previewDebounceRef.current) {
+      clearTimeout(previewDebounceRef.current);
+      previewDebounceRef.current = null;
+    }
+    if (previewAbortRef.current) {
+      previewAbortRef.current.abort();
+      previewAbortRef.current = null;
+    }
+  }, []);
+
+  const clearBlobCache = useCallback(() => {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      blobCacheRef.current.forEach((blobUrl) => {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // Ignore revoke errors
+        }
+      });
+    }
+    blobCacheRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingPreviewFetch();
+      clearBlobCache();
+    };
+  }, [filename, cancelPendingPreviewFetch, clearBlobCache]);
 
   // Load seek preview metadata only when canPreview is true
   useEffect(() => {
@@ -106,10 +144,12 @@ export function PlayerSeekbar({
     return Math.max(0, Math.min(100, (currentTime / duration) * 100));
   }, [scrubPct, currentTime, duration]);
 
-  // Update preview thumbnail when hoverSeconds changes
+  // Update preview thumbnail when hoverSeconds changes (80ms debounce + abortable fetch)
   const updateThumbnail = useCallback(
     (targetSec: number) => {
       if (!previewMeta || !previewMeta.count || !previewMeta.interval || !filename || !canPreview) {
+        cancelPendingPreviewFetch();
+        requestedUrlRef.current = '';
         setPreviewImgUrl('');
         setPreviewImgLoaded(false);
         setPreviewImgError(false);
@@ -124,14 +164,75 @@ export function PlayerSeekbar({
       const encoded = filename.split('/').map(encodeURIComponent).join('/');
       const url = `/seek-preview/${encoded}/${thumbName}`;
 
-      setPreviewImgUrl((prev) => {
-        if (prev === url) return prev;
+      if (requestedUrlRef.current === url) {
+        return;
+      }
+      requestedUrlRef.current = url;
+      cancelPendingPreviewFetch();
+
+      const cached = blobCacheRef.current.get(url);
+      if (cached) {
         setPreviewImgLoaded(false);
         setPreviewImgError(false);
-        return url;
-      });
+        setPreviewImgUrl(cached);
+        return;
+      }
+
+      setPreviewImgLoaded(false);
+      setPreviewImgError(false);
+
+      previewDebounceRef.current = setTimeout(() => {
+        previewDebounceRef.current = null;
+        if (typeof fetch !== 'function') {
+          setPreviewImgUrl(url);
+          return;
+        }
+        const controller = new AbortController();
+        previewAbortRef.current = controller;
+
+        void fetch(url, { signal: controller.signal })
+          .then(async (res) => {
+            if (controller.signal.aborted) return;
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+            if (
+              typeof res.blob === 'function' &&
+              typeof URL !== 'undefined' &&
+              typeof URL.createObjectURL === 'function'
+            ) {
+              const blob = await res.blob();
+              if (controller.signal.aborted) return;
+              const blobUrl = URL.createObjectURL(blob);
+              if (blobCacheRef.current.size >= MAX_PREVIEW_BLOB_CACHE) {
+                const oldestKey = blobCacheRef.current.keys().next().value;
+                if (oldestKey !== undefined) {
+                  const evicted = blobCacheRef.current.get(oldestKey);
+                  blobCacheRef.current.delete(oldestKey);
+                  if (evicted && typeof URL.revokeObjectURL === 'function') {
+                    try {
+                      URL.revokeObjectURL(evicted);
+                    } catch {
+                      // Ignore revoke errors
+                    }
+                  }
+                }
+              }
+              blobCacheRef.current.set(url, blobUrl);
+              setPreviewImgUrl(blobUrl);
+            } else {
+              setPreviewImgUrl(url);
+            }
+          })
+          .catch((err) => {
+            if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+              return;
+            }
+            setPreviewImgError(true);
+          });
+      }, PREVIEW_DEBOUNCE_MS);
     },
-    [previewMeta, filename, canPreview],
+    [previewMeta, filename, canPreview, cancelPendingPreviewFetch],
   );
 
   const calculateHover = useCallback(
@@ -175,6 +276,8 @@ export function PlayerSeekbar({
 
   const handleMouseLeave = () => {
     if (!isScrubbing) {
+      cancelPendingPreviewFetch();
+      requestedUrlRef.current = '';
       setHoverActive(false);
       onHoverChange?.(false);
     }
@@ -212,6 +315,8 @@ export function PlayerSeekbar({
   };
 
   const commitSeek = (pctVal: number) => {
+    cancelPendingPreviewFetch();
+    requestedUrlRef.current = '';
     setIsScrubbing(false);
     setHoverActive(false);
     onScrubbingChange?.(false);
@@ -316,6 +421,8 @@ export function PlayerSeekbar({
         }}
         onPointerLeave={() => {
           if (!isScrubbing) {
+            cancelPendingPreviewFetch();
+            requestedUrlRef.current = '';
             setHoverActive(false);
             onHoverChange?.(false);
           }
