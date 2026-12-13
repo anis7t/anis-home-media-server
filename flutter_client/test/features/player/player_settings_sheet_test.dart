@@ -74,46 +74,47 @@ void main() {
       );
     }
 
-    testWidgets('renders root menu and drills down to Aspect Ratio with back navigation', (
-      tester,
-    ) async {
-      BoxFit? pickedFit;
-      await tester.pumpWidget(
-        buildSheet(onFitSelected: (fit) => pickedFit = fit),
-      );
+    testWidgets(
+      'renders root menu and drills down to Aspect Ratio with back navigation',
+      (tester) async {
+        BoxFit? pickedFit;
+        await tester.pumpWidget(
+          buildSheet(onFitSelected: (fit) => pickedFit = fit),
+        );
 
-      expect(find.text('Player Settings'), findsOneWidget);
-      expect(find.text('Aspect Ratio'), findsOneWidget);
-      expect(find.text('Audio Tracks'), findsOneWidget);
-      expect(find.text('Subtitles'), findsOneWidget);
-      expect(find.text('Decoder Mode'), findsOneWidget);
-      expect(find.text('Media Info'), findsOneWidget);
+        expect(find.text('Player Settings'), findsOneWidget);
+        expect(find.text('Aspect Ratio'), findsOneWidget);
+        expect(find.text('Audio Tracks'), findsOneWidget);
+        expect(find.text('Subtitles'), findsOneWidget);
+        expect(find.text('Decoder Mode'), findsOneWidget);
+        expect(find.text('Media Info'), findsOneWidget);
 
-      // Drill down to Aspect Ratio
-      await tester.tap(find.text('Aspect Ratio'));
-      await tester.pumpAndSettle();
+        // Drill down to Aspect Ratio
+        await tester.tap(find.text('Aspect Ratio'));
+        await tester.pumpAndSettle();
 
-      // Breadcrumb & options visible
-      expect(find.text('Settings'), findsOneWidget);
-      expect(find.text('Fit'), findsOneWidget);
-      expect(find.text('Fill / Crop'), findsOneWidget);
-      expect(find.text('Stretch'), findsOneWidget);
+        // Breadcrumb & options visible
+        expect(find.text('Settings'), findsOneWidget);
+        expect(find.text('Fit'), findsOneWidget);
+        expect(find.text('Fill / Crop'), findsOneWidget);
+        expect(find.text('Stretch'), findsOneWidget);
 
-      // Select Fill / Crop
-      await tester.tap(find.text('Fill / Crop'));
-      await tester.pump();
-      expect(pickedFit, BoxFit.cover);
+        // Select Fill / Crop
+        await tester.tap(find.text('Fill / Crop'));
+        await tester.pump();
+        expect(pickedFit, BoxFit.cover);
 
-      // Select Stretch
-      await tester.tap(find.text('Stretch'));
-      await tester.pump();
-      expect(pickedFit, BoxFit.fill);
+        // Select Stretch
+        await tester.tap(find.text('Stretch'));
+        await tester.pump();
+        expect(pickedFit, BoxFit.fill);
 
-      // Navigate back via header back button
-      await tester.tap(find.byTooltip('Back to Settings'));
-      await tester.pumpAndSettle();
-      expect(find.text('Player Settings'), findsOneWidget);
-    });
+        // Navigate back via header back button
+        await tester.tap(find.byTooltip('Back to Settings'));
+        await tester.pumpAndSettle();
+        expect(find.text('Player Settings'), findsOneWidget);
+      },
+    );
 
     testWidgets('Escape key returns from submenu to root', (tester) async {
       await tester.pumpWidget(buildSheet());
@@ -131,76 +132,80 @@ void main() {
       expect(find.text('Player Settings'), findsOneWidget);
     });
 
-    testWidgets('Audio Tracks, Subtitles (Tracks/Size/Position), Decoder Mode, and Media Info drill-downs work', (
-      tester,
-    ) async {
-      PlayerAudioTrack? pickedAudio;
-      PlayerSubtitleTrack? pickedSub;
-      DecoderMode? pickedDecoder;
+    testWidgets(
+      'Audio Tracks, Subtitles (Tracks/Size/Position), Decoder Mode, and Media Info drill-downs work',
+      (tester) async {
+        PlayerAudioTrack? pickedAudio;
+        PlayerSubtitleTrack? pickedSub;
+        DecoderMode? pickedDecoder;
 
-      await tester.pumpWidget(
-        buildSheet(
-          onAudioTrackSelected: (t) => pickedAudio = t,
-          onSubtitleTrackSelected: (t) => pickedSub = t,
-          onDecoderModeSelected: (m) => pickedDecoder = m,
-        ),
-      );
+        await tester.pumpWidget(
+          buildSheet(
+            onAudioTrackSelected: (t) => pickedAudio = t,
+            onSubtitleTrackSelected: (t) => pickedSub = t,
+            onDecoderModeSelected: (m) => pickedDecoder = m,
+          ),
+        );
 
-      // 1. Audio Tracks
-      await tester.tap(find.text('Audio Tracks'));
-      await tester.pumpAndSettle();
-      expect(find.text('5.1(side) • EAC3'), findsOneWidget);
-      expect(find.text('stereo • AAC'), findsOneWidget);
-      await tester.tap(find.text('Japanese'));
-      await tester.pump();
-      expect(pickedAudio?.id, '2');
+        // 1. Audio Tracks
+        await tester.tap(find.text('Audio Tracks'));
+        await tester.pumpAndSettle();
+        expect(find.text('5.1(side) • EAC3'), findsOneWidget);
+        expect(find.text('stereo • AAC'), findsOneWidget);
+        await tester.tap(find.text('Japanese'));
+        await tester.pump();
+        expect(pickedAudio?.id, '2');
 
-      await tester.tap(find.byTooltip('Back to Settings'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Back to Settings'));
+        await tester.pumpAndSettle();
 
-      // 2. Subtitles (Tracks, Size, Position)
-      await tester.tap(find.text('Subtitles'));
-      await tester.pumpAndSettle();
-      expect(find.text('Tracks'), findsOneWidget);
-      expect(find.text('Size'), findsOneWidget);
-      expect(find.text('Position'), findsOneWidget);
-      expect(find.text('English (Local)'), findsOneWidget);
-      expect(find.text('Local'), findsOneWidget);
+        // 2. Subtitles (Tracks, Size, Position)
+        await tester.tap(find.text('Subtitles'));
+        await tester.pumpAndSettle();
+        expect(find.text('Tracks'), findsOneWidget);
+        expect(find.text('Size'), findsOneWidget);
+        expect(find.text('Position'), findsOneWidget);
+        expect(find.text('English (Local)'), findsOneWidget);
+        expect(find.text('Local'), findsOneWidget);
 
-      await tester.tap(find.text('English (Local)'));
-      await tester.pump();
-      expect(pickedSub?.isExternal, isTrue);
+        await tester.tap(find.text('English (Local)'));
+        await tester.pump();
+        expect(pickedSub?.isExternal, isTrue);
 
-      await tester.tap(find.text('Size'));
-      await tester.pump();
-      expect(find.text(SubtitleFontSize.large.label), findsOneWidget);
+        await tester.tap(find.text('Size'));
+        await tester.pump();
+        expect(find.text(SubtitleFontSize.large.label), findsOneWidget);
 
-      await tester.tap(find.text('Position'));
-      await tester.pump();
-      expect(find.text(SubtitleVerticalPosition.raised.label), findsOneWidget);
+        await tester.tap(find.text('Position'));
+        await tester.pump();
+        expect(
+          find.text(SubtitleVerticalPosition.raised.label),
+          findsOneWidget,
+        );
 
-      await tester.tap(find.byTooltip('Back to Settings'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Back to Settings'));
+        await tester.pumpAndSettle();
 
-      // 3. Decoder Mode
-      await tester.tap(find.text('Decoder Mode'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('HW-COMPAT'));
-      await tester.pump();
-      expect(pickedDecoder, DecoderMode.hardwareCopy);
+        // 3. Decoder Mode
+        await tester.tap(find.text('Decoder Mode'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('HW-COMPAT'));
+        await tester.pump();
+        expect(pickedDecoder, DecoderMode.hardwareCopy);
 
-      await tester.tap(find.byTooltip('Back to Settings'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Back to Settings'));
+        await tester.pumpAndSettle();
 
-      // 4. Media Info
-      await tester.tap(find.text('Media Info'));
-      await tester.pumpAndSettle();
-      expect(find.text('Dune Part Two (2024)'), findsOneWidget);
-      expect(find.text('Dune.Part.Two.2024.2160p.mkv'), findsOneWidget);
-      expect(find.text('3840×2160'), findsOneWidget);
-      expect(find.text('4K UHD'), findsOneWidget);
-      expect(find.text('15:00 / 2:46:00'), findsOneWidget);
-    });
+        // 4. Media Info
+        await tester.tap(find.text('Media Info'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dune Part Two (2024)'), findsOneWidget);
+        expect(find.text('Dune.Part.Two.2024.2160p.mkv'), findsOneWidget);
+        expect(find.text('3840×2160'), findsOneWidget);
+        expect(find.text('4K UHD'), findsOneWidget);
+        expect(find.text('15:00 / 2:46:00'), findsOneWidget);
+      },
+    );
 
     testWidgets('renders with zero overflow on narrow 320dp phone width', (
       tester,

@@ -99,11 +99,8 @@ class QualityOption {
   }
 
   /// Short badge label for buttons (e.g. "HD", "DIRECT", "FHD", "2K QHD", "4K UHD").
-  String get shortBadge => compactBadgeFor(
-    quality,
-    isDirect: isDirect,
-    isAuto: quality == 'auto',
-  );
+  String get shortBadge =>
+      compactBadgeFor(quality, isDirect: isDirect, isAuto: quality == 'auto');
 
   /// Resolution dimensions string e.g. "1920×1080".
   String get dimensionsLabel => width > 0 && height > 0 ? '$width×$height' : '';

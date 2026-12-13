@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:media_kit/media_kit.dart';
 
 const String localOrigin = 'http://127.0.0.1:8000';
 const String wanOrigin = 'https://media.anisparvez.in';
 const String testDeviceId = 'dev_poc_val_7402a1';
-const String libmpvPath = 'E:/MediaServer/flutter_client/build/windows/x64/runner/Release/libmpv-2.dll';
+const String libmpvPath =
+    'E:/MediaServer/flutter_client/build/windows/x64/runner/Release/libmpv-2.dll';
 
 void log(String tag, String msg) {
   final now = DateTime.now().toIso8601String().substring(11, 23);
@@ -21,7 +23,9 @@ Future<void> main() async {
   print('===============================================================\n');
 
   if (!File(libmpvPath).existsSync()) {
-    print('ERROR: libmpv-2.dll not found at $libmpvPath. Please run flutter build windows first.');
+    print(
+      'ERROR: libmpv-2.dll not found at $libmpvPath. Please run flutter build windows first.',
+    );
     exit(1);
   }
 
@@ -38,7 +42,8 @@ Future<void> main() async {
   print('STAGE 2A: DIRECT MP4 PLAYBACK (Batman Knightfall Part 1 2026)');
   print('---------------------------------------------------------------');
   {
-    const filename = 'Batman Knightfall Part 1 2026 1080p WEBRip x264 AAC5 1-[YTS GG - YTS BZ].mp4';
+    const filename =
+        'Batman Knightfall Part 1 2026 1080p WEBRip x264 AAC5 1-[YTS GG - YTS BZ].mp4';
     final url = '$localOrigin/media/${Uri.encodeComponent(filename)}';
 
     final player = Player();
@@ -63,11 +68,15 @@ Future<void> main() async {
     // Let it play for 4 seconds
     await Future.delayed(const Duration(seconds: 4));
 
-    log('STAGE 2A', 'Playing: ${player.state.playing}, Position: ${player.state.position.inSeconds}s, Duration: ${player.state.duration.inSeconds}s');
+    log(
+      'STAGE 2A',
+      'Playing: ${player.state.playing}, Position: ${player.state.position.inSeconds}s, Duration: ${player.state.duration.inSeconds}s',
+    );
     log('STAGE 2A', 'Dimensions: ${finalWidth}x$finalHeight');
     log('STAGE 2A', 'Position samples recorded: ${positions.length}');
 
-    final pass = player.state.playing &&
+    final pass =
+        player.state.playing &&
         player.state.duration.inSeconds > 0 &&
         positions.isNotEmpty &&
         positions.last > Duration.zero;
@@ -94,8 +103,10 @@ Future<void> main() async {
   print('STAGE 2B: HLS STREAMING & DISCONTINUITIES (Spider-Man 2026)');
   print('---------------------------------------------------------------');
   {
-    const filename = 'Spider-Man- Brand New Day 2026.1080p.HQ Pre.Multi.AAC 2.0.x264.mkv';
-    final url = '$localOrigin/hls/${Uri.encodeComponent(filename)}/playlist.m3u8';
+    const filename =
+        'Spider-Man- Brand New Day 2026.1080p.HQ Pre.Multi.AAC 2.0.x264.mkv';
+    final url =
+        '$localOrigin/hls/${Uri.encodeComponent(filename)}/playlist.m3u8';
 
     final player = Player();
     final positions = <Duration>[];
@@ -123,10 +134,14 @@ Future<void> main() async {
     // Play for 5 seconds to cross chunk segments
     await Future.delayed(const Duration(seconds: 5));
 
-    log('STAGE 2B', 'Playing: ${player.state.playing}, Position: ${player.state.position.inSeconds}s, Duration: ${player.state.duration.inSeconds}s');
+    log(
+      'STAGE 2B',
+      'Playing: ${player.state.playing}, Position: ${player.state.position.inSeconds}s, Duration: ${player.state.duration.inSeconds}s',
+    );
     log('STAGE 2B', 'Dimensions: ${finalWidth}x$finalHeight');
 
-    final pass = player.state.playing &&
+    final pass =
+        player.state.playing &&
         player.state.duration.inSeconds > 0 &&
         positions.isNotEmpty &&
         positions.last > Duration.zero;
@@ -154,7 +169,8 @@ Future<void> main() async {
   print('STAGE 2C: SEEKING & RESUME POSITION CONVERGENCE');
   print('---------------------------------------------------------------');
   {
-    const filename = 'Batman Knightfall Part 1 2026 1080p WEBRip x264 AAC5 1-[YTS GG - YTS BZ].mp4';
+    const filename =
+        'Batman Knightfall Part 1 2026 1080p WEBRip x264 AAC5 1-[YTS GG - YTS BZ].mp4';
     final url = '$localOrigin/media/${Uri.encodeComponent(filename)}';
 
     final player = Player();
@@ -169,7 +185,10 @@ Future<void> main() async {
     await player.seek(Duration.zero);
     await Future.delayed(const Duration(milliseconds: 800));
     final seekZeroPos = player.state.position;
-    log('STAGE 2C', 'Reported position after Seek(0:00): ${seekZeroPos.inMilliseconds} ms');
+    log(
+      'STAGE 2C',
+      'Reported position after Seek(0:00): ${seekZeroPos.inMilliseconds} ms',
+    );
 
     // Test 2: Seek to mid-stream (300s)
     log('STAGE 2C', 'Testing Seek to 300s (mid-stream)...');
@@ -178,24 +197,40 @@ Future<void> main() async {
     await Future.delayed(const Duration(milliseconds: 1000));
     final midSeekPos = player.state.position;
     final midDelta = (midSeekPos - midTarget).abs();
-    log('STAGE 2C', 'Reported position after Seek(300s): ${midSeekPos.inSeconds}s (Delta: ${midDelta.inMilliseconds} ms)');
+    log(
+      'STAGE 2C',
+      'Reported position after Seek(300s): ${midSeekPos.inSeconds}s (Delta: ${midDelta.inMilliseconds} ms)',
+    );
 
     // Test 3: Resume Convergence Flow
     const resumeTarget = Duration(seconds: 750);
-    log('STAGE 2C', 'Testing Resume Flow: Stopping player and reopening with startPosition: 750s...');
+    log(
+      'STAGE 2C',
+      'Testing Resume Flow: Stopping player and reopening with startPosition: 750s...',
+    );
     await player.stop();
     await Future.delayed(const Duration(milliseconds: 300));
 
     await player.open(
-      Media(url, httpHeaders: {'X-Device-Id': testDeviceId}, start: resumeTarget),
+      Media(
+        url,
+        httpHeaders: {'X-Device-Id': testDeviceId},
+        start: resumeTarget,
+      ),
       play: true,
     );
     await Future.delayed(const Duration(seconds: 2));
 
     final resumedPos = player.state.position;
     final resumeDelta = (resumedPos - resumeTarget).abs();
-    log('STAGE 2C', 'Reported position after Resume(750s): ${resumedPos.inSeconds}s (${resumedPos.inMilliseconds} ms)');
-    log('STAGE 2C', 'Observed Convergence Delta: ${resumeDelta.inMilliseconds} ms');
+    log(
+      'STAGE 2C',
+      'Reported position after Resume(750s): ${resumedPos.inSeconds}s (${resumedPos.inMilliseconds} ms)',
+    );
+    log(
+      'STAGE 2C',
+      'Observed Convergence Delta: ${resumeDelta.inMilliseconds} ms',
+    );
 
     final seekZeroPass = seekZeroPos.inSeconds == 0;
     final midSeekPass = midDelta.inSeconds <= 2;
@@ -228,10 +263,13 @@ Future<void> main() async {
   print('---------------------------------------------------------------');
   {
     // Part 1: Subtitle loading and track switching (Lust Stories 3)
-    const subMovie = 'Lust Stories 3 2026.1080p.NF.WEB-DL.Multi.DD+ 5.1.x264-KIN.mkv';
+    const subMovie =
+        'Lust Stories 3 2026.1080p.NF.WEB-DL.Multi.DD+ 5.1.x264-KIN.mkv';
     const subFile = 'lust_stories_3_en_1.srt';
-    final subUrl = '$localOrigin/subtitles/${Uri.encodeComponent(subMovie)}/${Uri.encodeComponent(subFile)}';
-    final movieUrl = '$localOrigin/hls/${Uri.encodeComponent(subMovie)}/playlist.m3u8';
+    final subUrl =
+        '$localOrigin/subtitles/${Uri.encodeComponent(subMovie)}/${Uri.encodeComponent(subFile)}';
+    final movieUrl =
+        '$localOrigin/hls/${Uri.encodeComponent(subMovie)}/playlist.m3u8';
 
     final player = Player();
 
@@ -243,17 +281,28 @@ Future<void> main() async {
     await Future.delayed(const Duration(seconds: 2));
 
     try {
-      await player.setSubtitleTrack(SubtitleTrack.uri(subUrl, title: 'External WebVTT'));
-      log('STAGE 2D', 'External subtitle track attached successfully via SubtitleTrack.uri');
+      await player.setSubtitleTrack(
+        SubtitleTrack.uri(subUrl, title: 'External WebVTT'),
+      );
+      log(
+        'STAGE 2D',
+        'External subtitle track attached successfully via SubtitleTrack.uri',
+      );
     } catch (e) {
       log('STAGE 2D', 'Note on subtitle track: $e');
     }
     await Future.delayed(const Duration(seconds: 1));
 
     final discoveredTracks = player.state.tracks.subtitle;
-    log('STAGE 2D', 'Discovered native subtitle tracks: ${discoveredTracks.length}');
+    log(
+      'STAGE 2D',
+      'Discovered native subtitle tracks: ${discoveredTracks.length}',
+    );
     for (final t in discoveredTracks) {
-      log('STAGE 2D', '  -> Track id: "${t.id}", title: "${t.title}", lang: "${t.language}", uri: "${t.uri}"');
+      log(
+        'STAGE 2D',
+        '  -> Track id: "${t.id}", title: "${t.title}", lang: "${t.language}", uri: "${t.uri}"',
+      );
     }
 
     // Switch to off, then auto, then track
@@ -272,8 +321,10 @@ Future<void> main() async {
     await player.dispose();
 
     // Part 2: Difficult formats (I Want Your Sex: HEVC 10-bit + E-AC-3 5.1)
-    const hevcMovie = 'I.Want.Your.Sex.2026.1080p.WEBRip.10Bit.DDP5.1.x265-NeoNoir.mkv';
-    final hevcUrl = '$localOrigin/hls/${Uri.encodeComponent(hevcMovie)}/playlist.m3u8';
+    const hevcMovie =
+        'I.Want.Your.Sex.2026.1080p.WEBRip.10Bit.DDP5.1.x265-NeoNoir.mkv';
+    final hevcUrl =
+        '$localOrigin/hls/${Uri.encodeComponent(hevcMovie)}/playlist.m3u8';
 
     final hevcPlayer = Player();
     int? hevcWidth;
@@ -293,10 +344,13 @@ Future<void> main() async {
     );
     await Future.delayed(const Duration(seconds: 4));
 
-    log('STAGE 2D', 'HEVC Playing: ${hevcPlayer.state.playing}, Position: ${hevcPlayer.state.position.inSeconds}s, Dimensions: ${hevcWidth}x$hevcHeight');
+    log(
+      'STAGE 2D',
+      'HEVC Playing: ${hevcPlayer.state.playing}, Position: ${hevcPlayer.state.position.inSeconds}s, Dimensions: ${hevcWidth}x$hevcHeight',
+    );
 
-    final hevcPass = hevcPlayer.state.playing &&
-        hevcPlayer.state.position.inSeconds > 0;
+    final hevcPass =
+        hevcPlayer.state.playing && hevcPlayer.state.position.inSeconds > 0;
 
     results['Stage 2D: Difficult Codecs (HEVC 10-Bit, E-AC-3)'] = {
       'status': hevcPass ? 'PASS' : 'FAIL',
@@ -317,12 +371,17 @@ Future<void> main() async {
   print('STAGE 2E: SEEK-PREVIEW FEASIBILITY (Decoupled Frame Sandbox)');
   print('---------------------------------------------------------------');
   {
-    const filename = 'Batman Knightfall Part 1 2026 1080p WEBRip x264 AAC5 1-[YTS GG - YTS BZ].mp4';
+    const filename =
+        'Batman Knightfall Part 1 2026 1080p WEBRip x264 AAC5 1-[YTS GG - YTS BZ].mp4';
     final encoded = Uri.encodeComponent(filename);
-    final dio = Dio(BaseOptions(baseUrl: localOrigin, headers: {'X-Device-Id': testDeviceId}));
+    final dio = Dio(
+      BaseOptions(baseUrl: localOrigin, headers: {'X-Device-Id': testDeviceId}),
+    );
 
     log('STAGE 2E', 'Fetching seek-preview metadata for $filename...');
-    final metaRes = await dio.get<Map<String, dynamic>>('/api/seek-preview-meta/$encoded');
+    final metaRes = await dio.get<Map<String, dynamic>>(
+      '/api/seek-preview-meta/$encoded',
+    );
     final meta = metaRes.data!;
     final int count = (meta['count'] as num).toInt();
     final int interval = (meta['interval'] as num).toInt();
@@ -340,12 +399,18 @@ Future<void> main() async {
         options: Options(responseType: ResponseType.bytes),
       );
       sw.stop();
-      log('STAGE 2E', 'Frame $idx (${idx * interval}s): HTTP ${thumbRes.statusCode}, ${thumbRes.data!.length} bytes, retrieved in ${sw.elapsedMilliseconds} ms');
+      log(
+        'STAGE 2E',
+        'Frame $idx (${idx * interval}s): HTTP ${thumbRes.statusCode}, ${thumbRes.data!.length} bytes, retrieved in ${sw.elapsedMilliseconds} ms',
+      );
       frameResults[idx] = thumbRes.data!.length;
     }
 
     // Rapid scrubbing simulation (5 requests fired rapidly)
-    log('STAGE 2E', 'Simulating rapid scrubbing sequence (5 requests in rapid burst)...');
+    log(
+      'STAGE 2E',
+      'Simulating rapid scrubbing sequence (5 requests in rapid burst)...',
+    );
     final burstSw = Stopwatch()..start();
     final burstIndices = [5, 10, 15, 20, 25];
     final burstFutures = burstIndices.map((idx) {
@@ -358,9 +423,13 @@ Future<void> main() async {
     final burstResponses = await Future.wait(burstFutures);
     burstSw.stop();
 
-    log('STAGE 2E', 'Rapid burst completed: 5/5 frames retrieved in ${burstSw.elapsedMilliseconds} ms (avg ${burstSw.elapsedMilliseconds ~/ 5} ms/frame)');
+    log(
+      'STAGE 2E',
+      'Rapid burst completed: 5/5 frames retrieved in ${burstSw.elapsedMilliseconds} ms (avg ${burstSw.elapsedMilliseconds ~/ 5} ms/frame)',
+    );
 
-    final previewPass = metaRes.statusCode == 200 &&
+    final previewPass =
+        metaRes.statusCode == 200 &&
         frameResults.length == sampleIndices.length &&
         burstResponses.every((r) => r.statusCode == 200);
 
@@ -381,17 +450,23 @@ Future<void> main() async {
   print('STAGE 2F: REMOTE WAN VALIDATION (https://media.anisparvez.in)');
   print('---------------------------------------------------------------');
   {
-    const filename = 'Batman Knightfall Part 1 2026 1080p WEBRip x264 AAC5 1-[YTS GG - YTS BZ].mp4';
+    const filename =
+        'Batman Knightfall Part 1 2026 1080p WEBRip x264 AAC5 1-[YTS GG - YTS BZ].mp4';
     final wanUrl = '$wanOrigin/media/${Uri.encodeComponent(filename)}';
 
-    log('STAGE 2F', 'Testing WAN connectivity and direct stream via Cloudflare tunnel: $wanUrl');
+    log(
+      'STAGE 2F',
+      'Testing WAN connectivity and direct stream via Cloudflare tunnel: $wanUrl',
+    );
 
-    final dio = Dio(BaseOptions(
-      baseUrl: wanOrigin,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 15),
-      headers: {'X-Device-Id': testDeviceId},
-    ));
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: wanOrigin,
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 15),
+        headers: {'X-Device-Id': testDeviceId},
+      ),
+    );
 
     bool wanHttpPass = false;
     int wanLatencyMs = 0;
@@ -406,8 +481,12 @@ Future<void> main() async {
       );
       sw.stop();
       wanLatencyMs = sw.elapsedMilliseconds;
-      wanHttpPass = res.statusCode == 206 && res.headers.value('content-range') != null;
-      log('STAGE 2F', 'WAN HTTP Range request: HTTP ${res.statusCode}, TTFB: $wanLatencyMs ms, Content-Range: ${res.headers.value('content-range')}');
+      wanHttpPass =
+          res.statusCode == 206 && res.headers.value('content-range') != null;
+      log(
+        'STAGE 2F',
+        'WAN HTTP Range request: HTTP ${res.statusCode}, TTFB: $wanLatencyMs ms, Content-Range: ${res.headers.value('content-range')}',
+      );
     } catch (e) {
       log('STAGE 2F', 'WAN HTTP Range request failed: $e');
     }
@@ -433,10 +512,14 @@ Future<void> main() async {
     }
     sw.stop();
 
-    log('STAGE 2F', 'WAN Player Playing: ${wanPlayer.state.playing}, Position: ${wanPlayer.state.position.inSeconds}s, Duration: ${wanPlayer.state.duration.inSeconds}s');
+    log(
+      'STAGE 2F',
+      'WAN Player Playing: ${wanPlayer.state.playing}, Position: ${wanPlayer.state.position.inSeconds}s, Duration: ${wanPlayer.state.duration.inSeconds}s',
+    );
     log('STAGE 2F', 'WAN Position samples: ${positions.length}');
 
-    final wanPlayerPass = wanPlayer.state.playing &&
+    final wanPlayerPass =
+        wanPlayer.state.playing &&
         (wanPlayer.state.position.inSeconds > 0 || positions.isNotEmpty);
 
     results['Stage 2F: Remote WAN Playback (Cloudflare)'] = {

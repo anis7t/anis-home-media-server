@@ -533,24 +533,22 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                                       SizedBox(
                                         width: 80,
                                         child: SliderTheme(
-                                          data: SliderTheme.of(context)
-                                              .copyWith(
-                                                trackHeight: 3,
-                                                thumbShape:
-                                                    const RoundSliderThumbShape(
-                                                      enabledThumbRadius: 6,
-                                                    ),
-                                                overlayShape:
-                                                    const RoundSliderOverlayShape(
-                                                      overlayRadius: 12,
-                                                    ),
-                                                activeTrackColor: const Color(
-                                                  0xFFFF334B,
+                                          data: SliderTheme.of(context).copyWith(
+                                            trackHeight: 3,
+                                            thumbShape:
+                                                const RoundSliderThumbShape(
+                                                  enabledThumbRadius: 6,
                                                 ),
-                                                inactiveTrackColor:
-                                                    Colors.white24,
-                                                thumbColor: Colors.white,
-                                              ),
+                                            overlayShape:
+                                                const RoundSliderOverlayShape(
+                                                  overlayRadius: 12,
+                                                ),
+                                            activeTrackColor: const Color(
+                                              0xFFFF334B,
+                                            ),
+                                            inactiveTrackColor: Colors.white24,
+                                            thumbColor: Colors.white,
+                                          ),
                                           child: Slider(
                                             value: widget.volume.clamp(
                                               0.0,
