@@ -212,21 +212,39 @@ void main() {
       },
     );
 
-    testWidgets('TV mode hides Cast button and Fullscreen toggle button', (
-      tester,
-    ) async {
-      await tester.pumpWidget(createTvPlayerApp());
-      controller.emitState(PlayerPlaybackState.playing);
-      await tester.pumpAndSettle();
+    testWidgets(
+      'TV mode hides Cast button and shows Settings and rightmost Fullscreen toggle',
+      (tester) async {
+        await tester.pumpWidget(createTvPlayerApp());
+        controller.emitState(PlayerPlaybackState.playing);
+        await tester.pumpAndSettle();
 
-      // Cast button must be absent on TV
-      expect(find.byIcon(Icons.cast_rounded), findsNothing);
-      expect(find.byIcon(Icons.cast_connected_rounded), findsNothing);
+        // Cast button must be absent on TV
+        expect(find.byIcon(Icons.cast_rounded), findsNothing);
+        expect(find.byIcon(Icons.cast_connected_rounded), findsNothing);
 
-      // Fullscreen button must be absent on TV
-      expect(find.byTooltip('Fullscreen (f)'), findsNothing);
-      expect(find.byTooltip('Exit Fullscreen (f)'), findsNothing);
-    });
+        // Settings (Gear) and Fullscreen button must be visible on TV
+        final settingsFinder = find.byTooltip('Settings');
+        final fsFinder = find.byTooltip('Fullscreen (f)');
+        expect(settingsFinder, findsOneWidget);
+        expect(fsFinder, findsOneWidget);
+        expect(
+          tester.getTopLeft(settingsFinder).dx,
+          lessThan(tester.getTopLeft(fsFinder).dx),
+        );
+
+        // Toggling fullscreen on TV keeps borderless TV scaffold and updates button state
+        await tester.tap(fsFinder);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit Fullscreen (f)'), findsOneWidget);
+        expect(find.byType(AspectRatio), findsNothing);
+
+        // Back key with controls visible still exits player on TV even when fullscreen toggled
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(controller.stopCalled, isTrue);
+      },
+    );
 
     testWidgets(
       'TV remote Back key when controls are hidden reveals controls and keeps playback active',

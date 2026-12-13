@@ -35,8 +35,8 @@ import '../widgets/player_error_card.dart';
 import '../widgets/player_hud_toast.dart';
 import '../widgets/player_key_dispatcher.dart';
 import '../widgets/player_loading_indicator.dart';
+import '../widgets/player_settings_sheet.dart';
 import '../widgets/player_surface.dart';
-import '../widgets/decoder_selector_sheet.dart';
 import '../widgets/quality_selector_sheet.dart';
 import '../widgets/track_selector_sheet.dart';
 
@@ -218,7 +218,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   // 10-foot TV navigation state
   TvPlayerFocusZone _tvFocusZone = TvPlayerFocusZone.timeline;
   int _tvFocusedControlIndex = 1; // Default to Play/Pause
-  static const int _tvControlCount = 9;
+  static const int _tvControlCount = 7;
 
   @override
   void initState() {
@@ -841,7 +841,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     if (_selectedQuality == '2160p' || _selectedQuality == '4k') {
       return (_playbackMode == PlaybackMode.directPlay && _isNative4k)
           ? '4K DIRECT'
-          : '4K';
+          : '4K UHD';
     }
     if (_selectedQuality == 'auto') {
       return _playbackMode == PlaybackMode.directPlay ? 'DIRECT' : 'HD';
@@ -850,7 +850,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         .where((q) => q.quality == _selectedQuality)
         .firstOrNull;
     if (match != null) return match.shortBadge;
-    return _selectedQuality.toUpperCase();
+    return QualityOption.compactBadgeFor(_selectedQuality);
   }
 
   void _openQualitySheet() {
@@ -940,20 +940,71 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
   }
 
-  void _openDecoderSheet() {
+  void _openSettingsSheet() {
     _onUserInteraction();
-    DecoderSelectorSheet.show(
+    final combinedSubtitles = <PlayerSubtitleTrack>[];
+    final seen = <String>{};
+    for (final t in _trackInfo.subtitleTracks) {
+      if (seen.add(t.id)) combinedSubtitles.add(t);
+    }
+    for (final s in _sidecarSubtitles) {
+      if (seen.add(s.id)) combinedSubtitles.add(s);
+    }
+
+    PlayerSettingsSheet.show(
       context: context,
-      currentMode: _controller.decoderMode,
-      onModeSelected: _handleDecoderModeSelected,
+      currentFit: _videoFit,
+      onFitSelected: _setAspectRatio,
+      audioTracks: _trackInfo.audioTracks,
+      currentAudioTrack: _trackInfo.currentAudioTrack,
+      onAudioTrackSelected: (track) async {
+        await _controller.setAudioTrack(track);
+        if (mounted) {
+          final label = track.title.isNotEmpty
+              ? track.title
+              : 'Audio ${track.id}';
+          _showHudToast(label, icon: Icons.audiotrack_rounded);
+        }
+      },
+      subtitleTracks: combinedSubtitles,
+      currentSubtitleTrack: _trackInfo.currentSubtitleTrack,
+      onSubtitleTrackSelected: (track) async {
+        await _controller.setSubtitleTrack(track);
+        if (mounted) {
+          final label = track.id == 'no' ? 'Subtitles Off' : track.title;
+          _showHudToast(label, icon: Icons.subtitles_rounded);
+        }
+      },
+      currentDecoderMode: _controller.decoderMode,
+      onDecoderModeSelected: _handleDecoderModeSelected,
+      title: widget.title,
+      filename: _resolveFilename(),
+      playbackMode: _playbackMode,
+      selectedQualityLabel: _selectedQualityBadge,
+      videoDimensions: _controller.dimensions,
+      position: _transportPosition,
+      duration: _transportDuration,
+      movieMeta: _movieMeta,
     );
+  }
+
+  void _setAspectRatio(BoxFit fit) {
+    _onUserInteraction();
+    setState(() => _videoFit = fit);
+    final label = fit == BoxFit.contain
+        ? 'Aspect: Fit (Original)'
+        : (fit == BoxFit.cover ? 'Aspect: Fill / Crop' : 'Aspect: Stretch');
+    _showHudToast(label, icon: Icons.aspect_ratio_rounded);
   }
 
   Future<void> _handleDecoderModeSelected(DecoderMode mode) async {
     if (_controller.decoderMode == mode) return;
     await _controller.setDecoderMode(mode);
     if (mounted) {
-      _showHudToast('Decoder: ${mode.label}', icon: Icons.memory_rounded);
+      _showHudToast(
+        'Decoder: ${mode.settingsBadge}',
+        icon: Icons.memory_rounded,
+      );
       setState(() {});
     }
   }
@@ -1023,25 +1074,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       await _controller.play();
       _resetAutoHideTimer();
     }
-  }
-
-  void _cycleAspectRatio() {
-    _onUserInteraction();
-    setState(() {
-      if (_videoFit == BoxFit.contain) {
-        _videoFit = BoxFit.cover;
-      } else if (_videoFit == BoxFit.cover) {
-        _videoFit = BoxFit.fill;
-      } else {
-        _videoFit = BoxFit.contain;
-      }
-    });
-    final label = _videoFit == BoxFit.contain
-        ? 'Aspect: Fit (Original)'
-        : (_videoFit == BoxFit.cover
-              ? 'Aspect: Crop to Fill'
-              : 'Aspect: Stretch');
-    _showHudToast(label, icon: Icons.aspect_ratio_rounded);
   }
 
   void _stepDpadScrub(int seconds) {
@@ -1267,10 +1299,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     setState(() {
       _isFullscreen = !_isFullscreen;
     });
-    if (_isFullscreen) {
-      await defaultEnterNativeFullscreen();
-    } else {
-      await defaultExitNativeFullscreen();
+    try {
+      if (_isFullscreen) {
+        await defaultEnterNativeFullscreen();
+      } else {
+        await defaultExitNativeFullscreen();
+      }
+    } catch (_) {}
+    if (mounted) {
+      _showHudToast(
+        _isFullscreen ? 'Fullscreen' : 'Exited Fullscreen',
+        icon: _isFullscreen
+            ? Icons.fullscreen_rounded
+            : Icons.fullscreen_exit_rounded,
+      );
     }
   }
 
@@ -1315,16 +1357,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         _openQualitySheet();
         break;
       case 5:
-        _openDecoderSheet();
+        _openSettingsSheet();
         break;
       case 6:
-        _openAudioTrackSheet();
-        break;
-      case 7:
-        _openSubtitleTrackSheet();
-        break;
-      case 8:
-        _cycleAspectRatio();
+        _toggleFullscreen();
         break;
     }
   }
@@ -1647,11 +1683,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
             position: _transportPosition,
             duration: _transportDuration,
             volume: _volume,
-            isFullscreen: isTv || _isFullscreen,
+            isFullscreen: _isFullscreen,
             onTogglePlay: _togglePlayPause,
             onVolumeChanged: _onVolumeChanged,
             onToggleMute: _toggleMute,
-            onToggleFullscreen: isTv ? null : () => _toggleFullscreen(),
+            onToggleFullscreen: () => _toggleFullscreen(),
             onBack: _handleBack,
             onUserInteraction: _onUserInteraction,
             onSeek: _onSeek,
@@ -1662,11 +1698,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
             onOpenSpeedSheet: _openPlaybackSpeedSheet,
             onOpenQualitySheet: _openQualitySheet,
             selectedQualityLabel: _selectedQualityBadge,
-            onOpenDecoderSheet: _openDecoderSheet,
-            decoderModeBadge: _controller.decoderMode.badge,
-            onOpenAudioSheet: _openAudioTrackSheet,
-            onOpenSubtitleSheet: _openSubtitleTrackSheet,
-            onToggleAspectRatio: _cycleAspectRatio,
+            onOpenSettingsSheet: _openSettingsSheet,
             onSurfaceTap: _onSurfaceTap,
             onDoubleTapRewind: () => _seekRelative(-10, fromDoubleTap: true),
             onDoubleTapForward: () => _seekRelative(10, fromDoubleTap: true),

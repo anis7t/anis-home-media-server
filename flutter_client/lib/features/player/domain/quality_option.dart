@@ -73,12 +73,37 @@ class QualityOption {
     'hls_url': hlsUrl,
   };
 
-  /// Short badge label for buttons (e.g. "HD", "SRC", "1080P", "720P").
-  String get shortBadge {
-    if (quality == 'auto') return 'HD';
-    if (isDirect || quality == 'source') return 'SRC';
-    return quality.toUpperCase();
+  /// Compact pill badge label for bottom-bar controls (e.g. "4K UHD", "2K QHD", "FHD", "HD", "DIRECT").
+  static String compactBadgeFor(
+    String quality, {
+    bool isDirect = false,
+    bool isAuto = false,
+  }) {
+    final normalized = quality.trim().toLowerCase();
+    if (isDirect || normalized == 'source') return 'DIRECT';
+    if (isAuto || normalized == 'auto') return 'HD';
+    switch (normalized) {
+      case '2160p':
+      case '4k':
+        return '4K UHD';
+      case '1440p':
+      case '2k':
+        return '2K QHD';
+      case '1080p':
+        return 'FHD';
+      case '720p':
+        return 'HD';
+      default:
+        return quality.toUpperCase();
+    }
   }
+
+  /// Short badge label for buttons (e.g. "HD", "DIRECT", "FHD", "2K QHD", "4K UHD").
+  String get shortBadge => compactBadgeFor(
+    quality,
+    isDirect: isDirect,
+    isAuto: quality == 'auto',
+  );
 
   /// Resolution dimensions string e.g. "1920×1080".
   String get dimensionsLabel => width > 0 && height > 0 ? '$width×$height' : '';

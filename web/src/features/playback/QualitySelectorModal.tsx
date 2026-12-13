@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { QualityOption } from '../../lib/api/types';
+import { formatQualityLabel } from './playbackLabels';
 
 export interface QualitySelectorModalProps {
   isOpen: boolean;
@@ -150,7 +151,7 @@ export function QualitySelectorModal({
                         <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
                       </svg>
                     )}
-                    {opt.label}
+                    {formatQualityLabel(opt)}
                   </span>
                   {opt.is_direct ? (
                     supportsDirectPlay ? (

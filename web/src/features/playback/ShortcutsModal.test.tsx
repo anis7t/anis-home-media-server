@@ -35,4 +35,16 @@ describe('ShortcutsModal', () => {
       expect(onClose).toHaveBeenCalledOnce();
     }
   });
+
+  it('prevents clicks inside the modal from bubbling to the player shell', () => {
+    const parentClick = vi.fn();
+    render(
+      <div onClick={parentClick}>
+        <ShortcutsModal isOpen={true} onClose={vi.fn()} />
+      </div>,
+    );
+
+    fireEvent.click(screen.getByTestId('shortcuts-modal'));
+    expect(parentClick).not.toHaveBeenCalled();
+  });
 });

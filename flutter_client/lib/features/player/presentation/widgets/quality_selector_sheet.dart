@@ -82,10 +82,19 @@ class QualitySelectorSheet extends StatelessWidget {
       }
       return 'Original (Direct Play)';
     }
-    if (option.label.isNotEmpty) return option.label;
-    if (option.quality == '2160p' || option.quality == '4k') {
-      return '2160p (4K HEVC Stream)';
+    switch (option.quality.trim().toLowerCase()) {
+      case '2160p':
+      case '4k':
+        return '2160p (4K UHD)';
+      case '1440p':
+      case '2k':
+        return '1440p (2K QHD)';
+      case '1080p':
+        return '1080p (FHD)';
+      case '720p':
+        return '720p (HD)';
     }
+    if (option.label.isNotEmpty) return option.label;
     return '${option.quality.toUpperCase()} Stream';
   }
 
@@ -249,16 +258,20 @@ class QualitySelectorSheet extends StatelessWidget {
                                       children: [
                                         Row(
                                           children: [
-                                            Text(
-                                              _formatOptionTitle(option),
-                                              style: TextStyle(
-                                                color: isSelected
-                                                    ? const Color(0xFFFF334B)
-                                                    : Colors.white,
-                                                fontSize: 14,
-                                                fontWeight: isSelected
-                                                    ? FontWeight.bold
-                                                    : FontWeight.w600,
+                                            Flexible(
+                                              child: Text(
+                                                _formatOptionTitle(option),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: isSelected
+                                                      ? const Color(0xFFFF334B)
+                                                      : Colors.white,
+                                                  fontSize: 14,
+                                                  fontWeight: isSelected
+                                                      ? FontWeight.bold
+                                                      : FontWeight.w600,
+                                                ),
                                               ),
                                             ),
                                             if (!option.isReady &&

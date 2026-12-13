@@ -511,8 +511,73 @@
   /* Player Shell & Controls Overlay */
   #shell {
     position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     user-select: none;
     -webkit-user-select: none;
+  }
+
+  #shell:fullscreen,
+  #shell:-webkit-full-screen {
+    width: 100vw;
+    height: 100vh;
+    aspect-ratio: auto;
+    border-radius: 0;
+    background: #000;
+  }
+
+  #shell:fullscreen #controls,
+  #shell:-webkit-full-screen #controls {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+  }
+
+  #video.aspect-fit {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  #video.aspect-fill {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  #video.aspect-stretch {
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+  }
+
+  #video.aspect-16-9 {
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+  }
+
+  #video.aspect-4-3 {
+    height: 100%;
+    width: auto;
+    max-width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: fill;
+  }
+
+  #shell:fullscreen #video.aspect-16-9,
+  #shell:-webkit-full-screen #video.aspect-16-9 {
+    width: min(100%, 177.7778vh);
+    height: min(100%, 56.25vw);
+    object-fit: fill;
+  }
+
+  #shell:fullscreen #video.aspect-4-3,
+  #shell:-webkit-full-screen #video.aspect-4-3 {
+    width: min(100%, 133.3333vh);
+    height: min(100%, 75vw);
+    object-fit: fill;
   }
 
   #shell .player-controls-overlay {
@@ -527,6 +592,93 @@
   #shell.show .player-controls-overlay {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  /* Multi-Level Gear Settings Popover (Popover API + CSS Anchor Positioning) */
+  .player-settings-trigger {
+    anchor-name: --player-settings-trigger;
+  }
+
+  .player-settings-popover {
+    background: rgba(14, 17, 26, 0.92);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 0.9rem;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    color: #f1f5f9;
+    padding: 0.375rem;
+    width: min(calc(100vw - 16px), 296px);
+    max-width: calc(100vw - 16px);
+    max-height: min(calc(100dvh - 84px), 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 120;
+  }
+
+  @supports (position-area: block-end) {
+    .player-settings-popover {
+      position: fixed;
+      position-anchor: --player-settings-trigger;
+      position-area: block-start span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      inset: auto;
+      margin: 0 0 0.625rem 0;
+    }
+  }
+
+  @supports not (position-area: block-end) {
+    .player-settings-popover {
+      position: fixed;
+      inset: auto;
+      margin: 0;
+      right: 0.75rem;
+      bottom: 4.5rem;
+    }
+  }
+
+  @supports not selector(:popover-open) {
+    .player-settings-popover:not(.is-open) {
+      display: none;
+    }
+    .player-settings-popover.is-open {
+      display: block;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports selector(:popover-open) {
+      .player-settings-popover {
+        opacity: 0;
+        translate: 0 0.25rem;
+        transition: opacity, translate, display, overlay;
+        transition-duration: 0.14s;
+        transition-behavior: allow-discrete;
+      }
+
+      .player-settings-popover:popover-open {
+        opacity: 1;
+        translate: 0 0;
+        transition-duration: 0.1s;
+        @starting-style {
+          opacity: 0;
+          translate: 0 0.25rem;
+        }
+      }
+    }
+  }
+
+  .player-settings-popover .player-settings-checkable::before {
+    content: '';
+    flex: none;
+    inline-size: 1rem;
+    text-align: center;
+    color: #ff4d58;
+    font-weight: 800;
+  }
+
+  .player-settings-popover .player-settings-checkable[aria-checked='true']::before {
+    content: '✓' / '';
   }
 
   /* Merged Subtitle Button & Settings Pill */
@@ -1085,29 +1237,32 @@
     letter-spacing: 0.2px;
   }
 
-  /* Button active states */
-  #pipBtn.active,
-  #nerdStatsBtn.active {
-    background: #e50914 !important;
-    color: #fff !important;
-    border-color: #e50914 !important;
-    box-shadow: 0 0 12px rgba(229, 9, 20, 0.6) !important;
-  }
-
   /* Mobile Controls Responsive Invariants (AGENTS.md & GEMINI.md) */
-  @media (max-width: 768px), (max-height: 500px) {
+  @media (max-width: 767px), (max-height: 500px) {
     #volume,
     #volumePercent,
-    #shortcutsBtn,
+    #restartBtn,
     #skipBackBtn,
     #skipForwardBtn {
       display: none !important;
     }
-    #restartBtn,
-    #mute,
-    #pipBtn,
-    #nerdStatsBtn {
-      display: inline-flex !important;
+  }
+
+  /* Coarse-pointer >=44x44px touch targets without overlapping adjacent controls */
+  @media (pointer: coarse) {
+    #controls .player-bar-btn {
+      position: relative;
+    }
+    #controls .player-bar-btn::after {
+      content: '';
+      position: absolute;
+      inset-block: -3px -6px;
+      inset-inline: -2px;
+    }
+  }
+  @media (pointer: coarse) and (min-width: 380px) {
+    #controls .player-bar-btn::after {
+      inset-inline: -4px;
     }
   }
 
