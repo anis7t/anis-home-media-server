@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:media_kit/media_kit.dart';
 
 const String lanOrigin = 'http://127.0.0.1:8000';
@@ -17,8 +18,7 @@ Future<void> main() async {
   print('\n=== HLS CHUNK BOUNDARY PLAYBACK RUNTIME TEST ===');
   const filename =
       'Spider-Man- Brand New Day 2026.1080p.HQ Pre.Multi.AAC 2.0.x264.mkv';
-  final url =
-      '$lanOrigin/hls/${Uri.encodeComponent(filename)}/playlist.m3u8';
+  final url = '$lanOrigin/hls/${Uri.encodeComponent(filename)}/playlist.m3u8';
 
   final player = Player();
 
@@ -44,14 +44,20 @@ Future<void> main() async {
         crossedBoundary = true;
         positionAtBoundary = p;
         timeAtBoundary = DateTime.now();
-        log('BOUNDARY', '>>> CROSSED 60.0s CHUNK BOUNDARY into chunk 1 at pos ${p.inMilliseconds}ms <<<');
+        log(
+          'BOUNDARY',
+          '>>> CROSSED 60.0s CHUNK BOUNDARY into chunk 1 at pos ${p.inMilliseconds}ms <<<',
+        );
       }
     }
   });
 
   // Start at 52 seconds (8s before the 60.0s boundary)
   const startSec = 52;
-  log('TEST', 'Opening HLS playlist at ${startSec}s (8s before 60.0s boundary)...');
+  log(
+    'TEST',
+    'Opening HLS playlist at ${startSec}s (8s before 60.0s boundary)...',
+  );
   log('TEST', 'URL: $url');
 
   final sw = Stopwatch()..start();
@@ -75,7 +81,10 @@ Future<void> main() async {
 
     if (sec != lastLoggedSec && sec >= startSec) {
       lastLoggedSec = sec;
-      log('PLAYBACK', 'Pos: ${sec}s (${currentPos.inMilliseconds}ms), Playing: ${player.state.playing}, Buffering: ${player.state.buffering}');
+      log(
+        'PLAYBACK',
+        'Pos: ${sec}s (${currentPos.inMilliseconds}ms), Playing: ${player.state.playing}, Buffering: ${player.state.buffering}',
+      );
     }
 
     // Stop once we have reached at least 68s (8s past boundary)
@@ -89,14 +98,27 @@ Future<void> main() async {
   log('SUMMARY', 'Test duration: ${sw.elapsedMilliseconds}ms');
   log('SUMMARY', 'Crossed 60s boundary: $crossedBoundary');
   if (crossedBoundary) {
-    log('SUMMARY', 'First position recorded >= 60s: ${positionAtBoundary?.inMilliseconds}ms at $timeAtBoundary');
+    log(
+      'SUMMARY',
+      'First position recorded >= 60s: ${positionAtBoundary?.inMilliseconds}ms at $timeAtBoundary',
+    );
   }
-  log('SUMMARY', 'Final position reached: ${player.state.position.inSeconds}s (${player.state.position.inMilliseconds}ms)');
+  log(
+    'SUMMARY',
+    'Final position reached: ${player.state.position.inSeconds}s (${player.state.position.inMilliseconds}ms)',
+  );
   log('SUMMARY', 'Total unique positions recorded: ${positions.length}');
-  log('SUMMARY', 'Buffering state changes during run: ${bufferingEvents.length}');
+  log(
+    'SUMMARY',
+    'Buffering state changes during run: ${bufferingEvents.length}',
+  );
 
-  final pass = crossedBoundary && player.state.position >= const Duration(seconds: 68);
-  log('VERDICT', 'HLS Chunk Boundary Transition Test: ${pass ? "PASS" : "FAIL"}');
+  final pass =
+      crossedBoundary && player.state.position >= const Duration(seconds: 68);
+  log(
+    'VERDICT',
+    'HLS Chunk Boundary Transition Test: ${pass ? "PASS" : "FAIL"}',
+  );
 
   await player.dispose();
 }

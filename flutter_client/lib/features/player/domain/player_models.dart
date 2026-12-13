@@ -167,6 +167,20 @@ extension DecoderModeX on DecoderMode {
     }
   }
 
+  /// Display badge used inside the player settings sheet.
+  String get settingsBadge {
+    switch (this) {
+      case DecoderMode.hardwareDirect:
+        return 'HW-DIRECT';
+      case DecoderMode.hardwareCopy:
+        return 'HW-COMPAT';
+      case DecoderMode.software:
+        return 'SW-CPU';
+      case DecoderMode.auto:
+        return 'AUTO';
+    }
+  }
+
   String get description {
     switch (this) {
       case DecoderMode.hardwareDirect:

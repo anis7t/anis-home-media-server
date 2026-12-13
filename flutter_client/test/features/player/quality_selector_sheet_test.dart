@@ -7,12 +7,21 @@ void main() {
   final sampleLadder = [
     const QualityOption(
       label: '4K UHD',
-      quality: '4k',
+      quality: '2160p',
       height: 2160,
       width: 3840,
       bitrate: 18000000,
       isDirect: false,
       isReady: false,
+    ),
+    const QualityOption(
+      label: '1440p QHD',
+      quality: '1440p',
+      height: 1440,
+      width: 2560,
+      bitrate: 10000000,
+      isDirect: false,
+      isReady: true,
     ),
     const QualityOption(
       label: '1080p FHD',
@@ -68,9 +77,10 @@ void main() {
       expect(find.text('Playback Quality'), findsOneWidget);
       expect(find.text('Auto (Adaptive Stream)'), findsOneWidget);
       expect(find.text('Original (Direct Play)'), findsOneWidget);
-      expect(find.text('1080p FHD'), findsOneWidget);
-      expect(find.text('720p HD'), findsOneWidget);
-      expect(find.text('4K UHD'), findsOneWidget);
+      expect(find.text('2160p (4K UHD)'), findsOneWidget);
+      expect(find.text('1440p (2K QHD)'), findsOneWidget);
+      expect(find.text('1080p (FHD)'), findsOneWidget);
+      expect(find.text('720p (HD)'), findsOneWidget);
     });
 
     testWidgets('omits Original Direct Play when supportsDirectPlay is false', (
@@ -87,7 +97,7 @@ void main() {
 
       expect(find.text('Auto (Adaptive Stream)'), findsOneWidget);
       expect(find.text('Original (Direct Play)'), findsNothing);
-      expect(find.text('1080p FHD'), findsOneWidget);
+      expect(find.text('1080p (FHD)'), findsOneWidget);
     });
 
     testWidgets('renders ON-DEMAND badge for non-ready tiers', (tester) async {
@@ -100,7 +110,7 @@ void main() {
         ),
       );
 
-      // 4K and 720p are isReady=false -> ON-DEMAND (2 widgets)
+      // 2160p and 720p are isReady=false -> ON-DEMAND (2 widgets)
       expect(find.text('ON-DEMAND'), findsNWidgets(2));
     });
 
@@ -115,7 +125,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('1080p FHD'));
+      await tester.tap(find.text('1080p (FHD)'));
       await tester.pump();
 
       expect(selected, isNotNull);

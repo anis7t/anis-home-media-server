@@ -5,6 +5,10 @@ import '../../domain/player_controller_interface.dart';
 import '../../domain/tv_player_focus.dart';
 
 /// Centralized keyboard, desktop shortcut, and 10-foot TV remote key event dispatcher.
+///
+/// Consolidated TV bottom bar focus indices (`tvControlCount == 7`):
+/// `0: Replay`, `1: Play/Pause`, `2: Mute`, `3: Speed`, `4: Quality`,
+/// `5: Settings (Gear)`, `6: Fullscreen`.
 class PlayerKeyDispatcher {
   /// Returns the accelerated seek step in seconds based on how many consecutive
   /// D-pad hold repeats have fired.  Mirrors the feel of VLC / Kodi:
@@ -246,6 +250,10 @@ class PlayerKeyDispatcher {
       }
       if (key == LogicalKeyboardKey.keyM) {
         onToggleMute();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyF) {
+        onToggleFullscreen();
         return true;
       }
       if (key == LogicalKeyboardKey.home || key == LogicalKeyboardKey.digit0) {

@@ -1,17 +1,17 @@
 {
-    "lastVersionCode":  161,
-    "channels":  {
-                     "production":  {
-                                        "version":  "1.4.15",
-                                        "versionCode":  161,
-                                        "publishedAt":  "2026-12-08T06:19:42.746337+00:00",
-                                        "sha256":  "a1831698d8e40c5cd71d0718babbcb4dcf13dac5a2542dfd7b5f40845e1531e7"
-                                    },
-                     "developer":  {
-                                       "version":  "1.2.18",
-                                       "versionCode":  138,
-                                       "publishedAt":  "2026-10-02T01:06:55.121623+00:00",
-                                       "sha256":  "17e89fdbdd183439a26e13dda10dc95e5e17112246803e198b3e13708f6598f9"
-                                   }
-                 }
+  "lastVersionCode": 162,
+  "channels": {
+    "production": {
+      "version": "1.4.16",
+      "versionCode": 162,
+      "publishedAt": "2026-12-13T15:11:58.185447+00:00",
+      "sha256": "1026eaa1741149f43729cf36bc9d52a555332c1d052fce7e1fb43b3c466d10c9"
+    },
+    "developer": {
+      "version": "1.2.18",
+      "versionCode": 138,
+      "publishedAt": "2026-10-02T01:06:55.121623+00:00",
+      "sha256": "17e89fdbdd183439a26e13dda10dc95e5e17112246803e198b3e13708f6598f9"
+    }
+  }
 }

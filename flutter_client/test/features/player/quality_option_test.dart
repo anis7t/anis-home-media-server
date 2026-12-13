@@ -24,14 +24,14 @@ void main() {
       expect(source.label, 'Original (1080p Direct)');
       expect(source.isDirect, isTrue);
       expect(source.isReady, isTrue);
-      expect(source.shortBadge, 'SRC');
+      expect(source.shortBadge, 'DIRECT');
       expect(source.dimensionsLabel, '1920×1080');
       expect(source.formattedBitrate, '8.0 Mbps');
     });
 
     test('QualityOption JSON serialization and deserialization', () {
       final json = {
-        'label': '1080p FHD',
+        'label': '1080p (FHD)',
         'quality': '1080p',
         'height': 1080,
         'width': 1920,
@@ -42,7 +42,7 @@ void main() {
       };
 
       final opt = QualityOption.fromJson(json);
-      expect(opt.label, '1080p FHD');
+      expect(opt.label, '1080p (FHD)');
       expect(opt.quality, '1080p');
       expect(opt.height, 1080);
       expect(opt.width, 1920);
@@ -50,12 +50,12 @@ void main() {
       expect(opt.isDirect, isFalse);
       expect(opt.isReady, isTrue);
       expect(opt.hlsUrl, '/hls/movie.mkv/1080p/playlist.m3u8');
-      expect(opt.shortBadge, '1080P');
+      expect(opt.shortBadge, 'FHD');
       expect(opt.dimensionsLabel, '1920×1080');
       expect(opt.formattedBitrate, '4.5 Mbps');
 
       final serialized = opt.toJson();
-      expect(serialized['label'], '1080p FHD');
+      expect(serialized['label'], '1080p (FHD)');
       expect(serialized['quality'], '1080p');
       expect(serialized['is_ready'], isTrue);
     });
@@ -71,6 +71,18 @@ void main() {
         isReady: false,
       );
       expect(kbpsOpt.formattedBitrate, '450 kbps');
+      expect(kbpsOpt.shortBadge, 'HD');
+
+      const qhdOpt = QualityOption(
+        label: '1440p',
+        quality: '1440p',
+        height: 1440,
+        width: 2560,
+        bitrate: 10000000,
+        isDirect: false,
+        isReady: true,
+      );
+      expect(qhdOpt.shortBadge, '2K QHD');
 
       const highMbpsOpt = QualityOption(
         label: '4K',
@@ -82,7 +94,7 @@ void main() {
         isReady: false,
       );
       expect(highMbpsOpt.formattedBitrate, '22 Mbps');
-      expect(highMbpsOpt.shortBadge, '4K');
+      expect(highMbpsOpt.shortBadge, '4K UHD');
     });
 
     test('QualityOption equality and hashing', () {

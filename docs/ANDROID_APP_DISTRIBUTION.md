@@ -1,6 +1,6 @@
 # Android App Distribution
 
-Last updated: 2026-10-05
+Last updated: 2026-12-13
 
 The server distributes one universal Android APK for Android phones, Android TV,
 and Fire TV. The public web entry point is:
@@ -14,14 +14,14 @@ installation flow.
 
 | Field | Value |
 |---|---|
-| Version | `1.2.19` |
-| Version code | `139` |
+| Version | `1.4.16` |
+| Version code | `162` |
 | Package | `in.anisparvez.media_server_client` |
 | Minimum Android SDK | `24` |
 | Target Android SDK | `36` |
-| APK size | `102,222,801` bytes (97.5 MB) |
-| SHA-256 | `b7cbcb036dd2066e844d0313d574729505e0630fbda7cc4b6dff974b3b885a77` |
-| Release notes | Production Android client release with mobile and Android TV support. |
+| APK size | `98,172,300` bytes (93.6 MB) |
+| SHA-256 | `1026eaa1741149f43729cf36bc9d52a555332c1d052fce7e1fb43b3c466d10c9` |
+| Release notes | Consolidate player controls and settings menus across mobile, TV, and web |
 
 The release metadata is stored in `updates/production/manifest.json` on the
 host. APK files and manifests under `updates/` are deployment artifacts and are
@@ -48,9 +48,9 @@ and writes the channel manifest atomically:
 ```powershell
 .\venv\Scripts\python.exe scripts\release_android.py `
   --channel production `
-  --version 1.2.20 `
-  --version-code 140 `
-  --notes "Production Android client release."
+  --version 1.4.16 `
+  --version-code 162 `
+  --notes "Consolidate player controls and settings menus across mobile, TV, and web"
 ```
 
 Do not publish a plain `flutter build apk --release` output manually. The
@@ -62,16 +62,21 @@ the configured release keystore. Never commit either file or its credentials.
 
 ## Deployment and troubleshooting
 
-The `/download` route is registered when the Flask application starts. After
-publishing an APK or changing the page, restart only the `MediaServer` service
-to reload the Waitress process:
+The `/download`, `/api/app/update`, and `/api/app/download` routes are served
+directly by the native Rust Axum service (`MediaServerRust` on port `8000`)
+behind `MediaServerCaddy`. `release_android.py` updates `updates/production/`
+atomically, so live manifest and APK downloads reflect the new release
+immediately without requiring a service restart.
+
+If you change Rust route handlers or the React `/download` SPA bundle, rebuild
+and restart `MediaServerRust`:
 
 ```powershell
-cmd /c scripts\restart_service.bat
+nssm restart MediaServerRust
 powershell -ExecutionPolicy Bypass -File .\scripts\service_status.ps1
 ```
 
-Cloudflared does not need to be restarted for an application-only change.
+`MediaServerCaddy` does not need to be restarted for an application-only change.
 
 Verify both the page and artifact endpoint after the restart:
 

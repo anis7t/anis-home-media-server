@@ -383,47 +383,192 @@ describe('PlayerPage extended controls & telemetry', () => {
     return renderPlayer();
   }
 
-  it('renders all Phase 3 controls buttons with correct DOM IDs', async () => {
+  it('renders consolidated non-wrapping bottom controls with zero top-right icons and Fullscreen rightmost', async () => {
     setupStandardPlayer();
     await waitFor(() => expect(screen.getByTestId('player')).toBeInTheDocument());
 
-    expect(document.getElementById('restartBtn')).toBeInTheDocument();
+    const controls = document.getElementById('controls')!;
+    expect(controls).toBeInTheDocument();
+    expect(controls.className).toContain('px-2.5');
+    expect(controls.className).toContain('pb-1.5');
+
+    // Zero top-right #full outside #controls; exactly one #full inside #controls
+    const allFullBtns = document.querySelectorAll('#full');
+    expect(allFullBtns).toHaveLength(1);
+    expect(controls.contains(allFullBtns[0])).toBe(true);
+
+    // Single non-wrapping row and mobile time row above seekbar
+    const controlsRow = screen.getByTestId('controls-row');
+    expect(controlsRow.className).toContain('flex-nowrap');
+    expect(screen.getByTestId('mobile-time-row')).toBeInTheDocument();
+
+    // Desktop-only buttons keep DOM IDs with hidden md:inline-flex
+    expect(document.getElementById('restartBtn')?.className).toContain('md:inline-flex');
+    expect(document.getElementById('skipBackBtn')?.className).toContain('md:inline-flex');
+    expect(document.getElementById('skipForwardBtn')?.className).toContain('md:inline-flex');
     expect(document.getElementById('play')).toBeInTheDocument();
-    expect(document.getElementById('skipBackBtn')).toBeInTheDocument();
-    expect(document.getElementById('skipForwardBtn')).toBeInTheDocument();
     expect(document.getElementById('mute')).toBeInTheDocument();
-    expect(document.getElementById('volume')).toBeInTheDocument();
+    expect(document.getElementById('volume')?.className).toContain('hidden');
+    expect(document.getElementById('volumePercent')?.className).toContain('hidden');
     expect(document.getElementById('speed')).toBeInTheDocument();
     expect(document.getElementById('qualityBtn')).toBeInTheDocument();
-    expect(document.getElementById('ccMergedPill')).toBeInTheDocument();
+    expect(document.getElementById('castBtn')).toBeInTheDocument();
+    expect(document.getElementById('settingsBtn')).toBeInTheDocument();
+    expect(document.getElementById('full')).toBeInTheDocument();
+
+    // Removed standalone bottom-bar controls moved into Gear
+    expect(document.getElementById('ccMergedPill')).toBeNull();
+    expect(document.getElementById('pipBtn')).toBeNull();
+    expect(document.getElementById('nerdStatsBtn')).toBeNull();
+    expect(document.getElementById('shortcutsBtn')).toBeNull();
     expect(document.getElementById('aspectBtn')).toBeNull();
     expect(document.getElementById('rotateBtn')).toBeNull();
-    expect(document.getElementById('volumePercent')).toBeInTheDocument();
-    expect(document.getElementById('pipBtn')).toBeInTheDocument();
-    expect(document.getElementById('nerdStatsBtn')).toBeInTheDocument();
-    expect(document.getElementById('shortcutsBtn')).toBeInTheDocument();
-    expect(document.getElementById('full')).toBeInTheDocument();
+
+    // Fullscreen (#full) is strictly rightmost in the bottom control bar, after #settingsBtn, after #castBtn
+    const rowButtons = Array.from(controlsRow.querySelectorAll('button')).filter(
+      (btn) => !btn.closest('#playerSettingsMenu'),
+    );
+    expect(rowButtons[rowButtons.length - 1]?.id).toBe('full');
+    expect(rowButtons[rowButtons.length - 2]?.id).toBe('settingsBtn');
+    expect(rowButtons[rowButtons.length - 3]?.id).toBe('castBtn');
   });
 
-  it('removes broken aspect ratio control, clears legacy localStorage key, and ignores "a" key', async () => {
+  it('defaults Aspect Ratio to Fit, allows switching via Gear menu, and persists media_aspect_mode', async () => {
+    const store = new Map<string, string>([['media_aspect_mode', '16:9']]);
+    const setItem = vi.fn((k: string, v: string) => store.set(k, v));
     const removeItem = vi.fn();
     vi.stubGlobal('localStorage', {
-      getItem: vi.fn(() => null),
-      setItem: vi.fn(),
+      getItem: vi.fn((k: string) => store.get(k) ?? null),
+      setItem,
       removeItem,
     });
+
     setupStandardPlayer();
     await waitFor(() => expect(screen.getByTestId('player')).toBeInTheDocument());
 
     const video = document.getElementById('video')!;
-    expect(document.getElementById('aspectBtn')).toBeNull();
-    expect(video.className).not.toContain('aspect-16-9');
-    expect(video.className).not.toContain('aspect-fit');
-    expect(removeItem).toHaveBeenCalledWith('media_aspect_mode');
+    // Restores saved aspect mode on mount without clearing it
+    expect(removeItem).not.toHaveBeenCalledWith('media_aspect_mode');
+    expect(video.className).toContain('aspect-16-9');
+    expect(video).toHaveAttribute('data-aspect-mode', '16:9');
 
-    fireEvent.keyDown(window, { key: 'a' });
-    expect(video.className).not.toMatch(/\baspect-(fit|crop|stretch|16-9|4-3|orig)\b/);
-    expect(document.getElementById('playerHud')?.textContent ?? '').not.toContain('Aspect:');
+    // Open Gear -> Aspect Ratio -> select Fit
+    fireEvent.click(document.getElementById('settingsBtn')!);
+    fireEvent.click(screen.getByTestId('settings-root-aspect'));
+    fireEvent.click(screen.getByTestId('settings-aspect-fit'));
+
+    expect(setItem).toHaveBeenCalledWith('media_aspect_mode', 'fit');
+    expect(video.className).toContain('aspect-fit');
+    expect(video).toHaveAttribute('data-aspect-mode', 'fit');
+    expect(document.getElementById('playerHud')?.textContent).toBe('Aspect: Fit');
+  });
+
+  it('safely falls back if Web Audio Channel Mode fails on CORS or unsupported AudioContext', async () => {
+    class ThrowingAudioContext {
+      constructor() {
+        throw new Error('CORS MediaElementAudioSource error');
+      }
+    }
+    vi.stubGlobal('AudioContext', ThrowingAudioContext);
+
+    setupStandardPlayer();
+    await waitFor(() => expect(screen.getByTestId('player')).toBeInTheDocument());
+
+    fireEvent.click(document.getElementById('settingsBtn')!);
+    fireEvent.click(screen.getByTestId('settings-root-audio'));
+    fireEvent.click(screen.getByTestId('settings-audio-channel-mono'));
+
+    expect(document.getElementById('playerHud')?.textContent).toBe(
+      'Channel mode unavailable for this stream',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('lazily attaches Web Audio Channel Mode (Stereo/Mono) and exposes HLS multi-audio tracks', async () => {
+    const connectSpy = vi.fn();
+    const disconnectSpy = vi.fn();
+    const createdNodes: Array<{ channelCount: number; channelCountMode: string }> = [];
+    const ctxConstructed = vi.fn();
+
+    class MockAudioContext {
+      state = 'running';
+      destination = {};
+      constructor() {
+        ctxConstructed();
+      }
+      resume = vi.fn().mockResolvedValue(undefined);
+      close = vi.fn().mockResolvedValue(undefined);
+      createMediaElementSource = vi.fn(() => ({
+        connect: connectSpy,
+        disconnect: disconnectSpy,
+      }));
+      createGain = vi.fn(() => {
+        const node = {
+          channelCount: 2,
+          channelCountMode: 'max',
+          channelInterpretation: 'speakers',
+          connect: connectSpy,
+          disconnect: disconnectSpy,
+        };
+        createdNodes.push(node);
+        return node;
+      });
+    }
+    vi.stubGlobal('AudioContext', MockAudioContext);
+
+    setupStandardPlayer();
+    await waitFor(() => expect(screen.getByTestId('player')).toBeInTheDocument());
+
+    // Lazy: AudioContext is NOT constructed on mount
+    expect(ctxConstructed).not.toHaveBeenCalled();
+
+    fireEvent.click(document.getElementById('settingsBtn')!);
+    fireEvent.click(screen.getByTestId('settings-root-audio'));
+    fireEvent.click(screen.getByTestId('settings-audio-channel-stereo'));
+
+    expect(ctxConstructed).toHaveBeenCalledTimes(1);
+    expect(createdNodes[0]?.channelCount).toBe(2);
+    expect(createdNodes[0]?.channelCountMode).toBe('explicit');
+    expect(document.getElementById('playerHud')?.textContent).toBe('Channel: Stereo');
+
+    fireEvent.click(document.getElementById('settingsBtn')!);
+    fireEvent.click(screen.getByTestId('settings-root-audio'));
+    fireEvent.click(screen.getByTestId('settings-audio-channel-mono'));
+
+    // Reuses single AudioContext + MediaElementAudioSourceNode
+    expect(ctxConstructed).toHaveBeenCalledTimes(1);
+    expect(createdNodes[0]?.channelCount).toBe(1);
+    expect(document.getElementById('playerHud')?.textContent).toBe('Channel: Mono');
+  });
+
+  it('does not toggle video play/pause when clicking Gear or dismissing open settings menu via shell', async () => {
+    setupStandardPlayer();
+    await waitFor(() => expect(screen.getByTestId('player')).toBeInTheDocument());
+
+    vi.useFakeTimers();
+    try {
+      const video = document.getElementById('video') as HTMLVideoElement;
+      const playSpy = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+      const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {});
+      playSpy.mockClear();
+      pauseSpy.mockClear();
+
+      const settingsBtn = document.getElementById('settingsBtn')!;
+      fireEvent.pointerDown(settingsBtn);
+      fireEvent.click(settingsBtn);
+      expect(screen.getByTestId('player-settings-menu')).toHaveAttribute('data-open', 'true');
+
+      // Click shell backdrop to dismiss open settings menu
+      const shell = document.getElementById('shell')!;
+      fireEvent.pointerDown(shell);
+      fireEvent.click(shell);
+
+      vi.advanceTimersByTime(350);
+      expect(playSpy).not.toHaveBeenCalled();
+      expect(pauseSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('updates volume percentage indicator and progressive fill slider', async () => {
@@ -459,17 +604,17 @@ describe('PlayerPage extended controls & telemetry', () => {
     expect(screen.getByText("← Anis' Home Media Server")).toBeInTheDocument();
   });
 
-  it('toggles Nerd Stats HUD on button click and keyboard shortcut', async () => {
+  it('toggles Nerd Stats HUD via Gear Playback Tools and keyboard shortcut', async () => {
     setupStandardPlayer();
     await waitFor(() => expect(screen.getByTestId('player')).toBeInTheDocument());
 
-    const nerdBtn = document.getElementById('nerdStatsBtn')!;
     expect(document.getElementById('nerdStatsHud')).toBeNull();
 
-    // Open via button
-    fireEvent.click(nerdBtn);
+    // Open via Gear -> Playback Tools -> Stats for Nerds
+    fireEvent.click(document.getElementById('settingsBtn')!);
+    fireEvent.click(screen.getByTestId('settings-root-tools'));
+    fireEvent.click(screen.getByTestId('settings-tool-nerd-stats'));
     expect(document.getElementById('nerdStatsHud')).toBeInTheDocument();
-    expect(nerdBtn.className).toContain('active');
 
     // Close via 'Escape'
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -485,15 +630,16 @@ describe('PlayerPage extended controls & telemetry', () => {
     expect(document.getElementById('nerdStatsHud')).toBeNull();
   });
 
-  it('toggles Shortcuts modal on button click and ? shortcut', async () => {
+  it('toggles Shortcuts modal via Gear Playback Tools and ? shortcut', async () => {
     setupStandardPlayer();
     await waitFor(() => expect(screen.getByTestId('player')).toBeInTheDocument());
 
-    const scBtn = document.getElementById('shortcutsBtn')!;
     expect(document.getElementById('shortcutsModal')).toBeNull();
 
-    // Open via button
-    fireEvent.click(scBtn);
+    // Open via Gear -> Playback Tools -> Shortcuts & Gestures
+    fireEvent.click(document.getElementById('settingsBtn')!);
+    fireEvent.click(screen.getByTestId('settings-root-tools'));
+    fireEvent.click(screen.getByTestId('settings-tool-shortcuts'));
     expect(document.getElementById('shortcutsModal')).toBeInTheDocument();
 
     // Close via 'Escape'
@@ -730,16 +876,16 @@ describe('PlayerPage quality ladder & switching', () => {
 
     const qualityBtn = document.getElementById('qualityBtn');
     expect(qualityBtn).toBeInTheDocument();
-    expect(qualityBtn?.textContent).toContain('HD');
+    expect(qualityBtn?.textContent).toContain('AUTO');
 
     // Click qualityBtn to open modal
     fireEvent.click(qualityBtn!);
     expect(await screen.findByRole('dialog', { name: /playback quality/i })).toBeInTheDocument();
 
-    // Verify ladder items are rendered
+    // Verify ladder items are rendered with renamed labels
     expect(screen.getByTestId('quality-opt-auto')).toBeInTheDocument();
-    expect(screen.getByTestId('quality-opt-1080p')).toBeInTheDocument();
-    expect(screen.getByTestId('quality-opt-720p')).toBeInTheDocument();
+    expect(screen.getByTestId('quality-opt-1080p')).toHaveTextContent('1080p (FHD)');
+    expect(screen.getByTestId('quality-opt-720p')).toHaveTextContent('720p (HD)');
   });
 
   it('switches to ready quality tier, updates stream source, and preserves currentTime', async () => {
@@ -757,8 +903,8 @@ describe('PlayerPage quality ladder & switching', () => {
       expect(screen.queryByRole('dialog', { name: /playback quality/i })).not.toBeInTheDocument();
     });
 
-    // Badge updates to 1080P
-    expect(qualityBtn.textContent).toContain('1080P');
+    // Badge updates to FHD
+    expect(qualityBtn.textContent).toContain('FHD');
 
     // Hls loads 1080p playlist
     await waitFor(() => {
@@ -869,7 +1015,7 @@ describe('PlayerPage source attachment (Issue 14.3)', () => {
     });
   });
 
-  it('tracks Picture-in-Picture state, so the PiP listeners are still bound', async () => {
+  it('tracks Picture-in-Picture state in Gear Playback Tools, so the PiP listeners are still bound', async () => {
     stashProbe();
 
     const { container } = renderPlayer();
@@ -878,19 +1024,20 @@ describe('PlayerPage source attachment (Issue 14.3)', () => {
     });
 
     const video = container.querySelector('#video');
-    const pipButton = container.querySelector('#pipBtn');
     expect(video).not.toBeNull();
-    expect(pipButton).not.toBeNull();
-    expect(pipButton!.className).not.toContain('border-brand-500/80');
+
+    fireEvent.click(document.getElementById('settingsBtn')!);
+    fireEvent.click(screen.getByTestId('settings-root-tools'));
+    expect(screen.getByTestId('settings-tool-pip')).toHaveAttribute('aria-checked', 'false');
 
     fireEvent(video!, new Event('enterpictureinpicture'));
     await waitFor(() => {
-      expect(container.querySelector('#pipBtn')!.className).toContain('border-brand-500/80');
+      expect(screen.getByTestId('settings-tool-pip')).toHaveAttribute('aria-checked', 'true');
     });
 
     fireEvent(video!, new Event('leavepictureinpicture'));
     await waitFor(() => {
-      expect(container.querySelector('#pipBtn')!.className).not.toContain('border-brand-500/80');
+      expect(screen.getByTestId('settings-tool-pip')).toHaveAttribute('aria-checked', 'false');
     });
   });
 });

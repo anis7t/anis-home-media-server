@@ -186,15 +186,81 @@ void main() {
       expect(controller.volume, initialVolume);
     });
 
-    testWidgets('Aspect Ratio button is rendered within controls row on TV', (
-      tester,
-    ) async {
-      await tester.pumpWidget(createTvPlayerApp());
-      await tester.pump(const Duration(milliseconds: 100));
+    testWidgets(
+      'Consolidated TV bottom bar shows Settings and rightmost Fullscreen across indices 0..6',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 720);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      // In TV mode, Aspect Ratio button should be visible in PlayerControlsOverlay
-      expect(find.byTooltip('Aspect Ratio'), findsOneWidget);
-    });
+        await tester.pumpWidget(createTvPlayerApp());
+        await controller.play();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Standalone bottom/header icons moved to Gear must be absent
+        expect(find.byTooltip('Aspect Ratio'), findsNothing);
+        expect(find.byTooltip('Audio Tracks'), findsNothing);
+        expect(find.byTooltip('Subtitles (c)'), findsNothing);
+        expect(find.byTooltip('Cast to device'), findsNothing);
+
+        // Settings & Fullscreen must be present on TV, with Fullscreen rightmost
+        final settingsFinder = find.byTooltip('Settings');
+        final fsFinder = find.byTooltip('Fullscreen (f)');
+        expect(settingsFinder, findsOneWidget);
+        expect(fsFinder, findsOneWidget);
+        expect(
+          tester.getTopLeft(settingsFinder).dx,
+          lessThan(tester.getTopLeft(fsFinder).dx),
+        );
+
+        // Enter Zone 2 (controls row, starts at index 1: Play/Pause)
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          tester
+              .widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay))
+              .tvFocusedControlIndex,
+          1,
+        );
+
+        // Navigate right through 2 (Mute), 3 (Speed), 4 (Quality), 5 (Settings), 6 (Fullscreen)
+        for (final expectedIdx in [2, 3, 4, 5, 6]) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(
+            tester
+                .widget<PlayerControlsOverlay>(
+                  find.byType(PlayerControlsOverlay),
+                )
+                .tvFocusedControlIndex,
+            expectedIdx,
+          );
+        }
+
+        // Pressing Right again at index 6 clamps at 6
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(
+          tester
+              .widget<PlayerControlsOverlay>(find.byType(PlayerControlsOverlay))
+              .tvFocusedControlIndex,
+          6,
+        );
+
+        // Select on index 6 toggles Fullscreen on TV cleanly
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byTooltip('Exit Fullscreen (f)'), findsOneWidget);
+
+        // Navigate left to index 5 (Settings) and press Select -> opens PlayerSettingsSheet
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(find.text('Player Settings'), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'TV remote Back key reveals controls when hidden and exits when visible',

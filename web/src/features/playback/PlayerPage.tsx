@@ -20,6 +20,17 @@ import { PosterImage } from '../../components/PosterImage';
 import { useSubtitles } from './useSubtitles';
 import { SubtitleSettingsModal } from './SubtitleSettingsModal';
 import { QualitySelectorModal } from './QualitySelectorModal';
+import { PlayerSettingsMenu } from './PlayerSettingsMenu';
+import {
+  VALID_ASPECT_MODES,
+  formatAspectLabel,
+  formatAudioChannelLabel,
+  formatQualityBadge,
+  formatQualityLabel,
+  type AspectMode,
+  type AudioChannelMode,
+  type HlsAudioTrackOption,
+} from './playbackLabels';
 import { probeClientMediaCapabilities, type CapabilityVerdict } from '../../lib/capabilities/mediaCapabilities';
 import { NerdStatsHud } from './NerdStatsHud';
 import { ShortcutsModal } from './ShortcutsModal';
@@ -68,6 +79,36 @@ function formatReleaseDate(value: string | null | undefined): string | null {
     month: 'short',
     day: 'numeric',
   });
+}
+
+const VALID_ASPECT_MODES_LIST: readonly AspectMode[] = VALID_ASPECT_MODES;
+
+function readSavedAspectMode(): AspectMode {
+  try {
+    const saved = localStorage.getItem('media_aspect_mode');
+    if (saved && (VALID_ASPECT_MODES_LIST as readonly string[]).includes(saved)) {
+      return saved as AspectMode;
+    }
+  } catch {
+    // Ignore localStorage errors
+  }
+  return 'fit';
+}
+
+function aspectClassFor(mode: AspectMode): string {
+  switch (mode) {
+    case 'fill':
+      return 'aspect-fill';
+    case '16:9':
+      return 'aspect-16-9';
+    case '4:3':
+      return 'aspect-4-3';
+    case 'stretch':
+      return 'aspect-stretch';
+    case 'fit':
+    default:
+      return 'aspect-fit';
+  }
 }
 
 function formatClock(seconds: number): string {
@@ -177,19 +218,27 @@ export function PlayerPage() {
       return false;
     }
   });
-  useEffect(() => {
-    try {
-      localStorage.removeItem('media_aspect_mode');
-    } catch {
-      // Ignore localStorage errors
-    }
-  }, []);
+  const [aspectMode, setAspectMode] = useState<AspectMode>(readSavedAspectMode);
+  const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState(false);
+  const [hlsAudioTracks, setHlsAudioTracks] = useState<HlsAudioTrackOption[]>([]);
+  const [activeHlsAudioTrack, setActiveHlsAudioTrack] = useState(-1);
+  const [audioChannelMode, setAudioChannelMode] = useState<AudioChannelMode>('auto');
   const [isPipActive, setIsPipActive] = useState(false);
   const [isNerdStatsOpen, setIsNerdStatsOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isQualityModalOpen, setIsQualityModalOpen] = useState(false);
   const [selectedQuality, setSelectedQuality] = useState('auto');
   const pendingQualityRestoreRef = useRef<{ seekTime: number; shouldPlay: boolean } | null>(null);
+  const hlsRef = useRef<{
+    destroy: () => void;
+    audioTrack?: number;
+    audioTracks?: Array<{ id?: number; name?: string; lang?: string }>;
+  } | null>(null);
+  const audioGraphRef = useRef<{
+    ctx: AudioContext;
+    source: MediaElementAudioSourceNode;
+    channelGain: GainNode;
+  } | null>(null);
 
   const [controlsVisible, setControlsVisible] = useState(true);
   const [isScrubbing, setIsScrubbing] = useState(false);
@@ -197,8 +246,10 @@ export function PlayerPage() {
   const [isSeekbarHovered, setIsSeekbarHovered] = useState(false);
   const isControlsHoveredRef = useRef(false);
   const isSeekbarHoveredRef = useRef(false);
+  const isSettingsMenuOpenRef = useRef(false);
   isControlsHoveredRef.current = isControlsHovered;
   isSeekbarHoveredRef.current = isSeekbarHovered;
+  isSettingsMenuOpenRef.current = isSettingsMenuOpen;
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Cast state
@@ -242,13 +293,23 @@ export function PlayerPage() {
   const resetControlsTimer = useCallback(() => {
     setControlsVisible(true);
     if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
-    // Never auto-hide while the user's pointer is over the controls overlay, hovering the seekbar, or actively scrubbing
-    if (isControlsHoveredRef.current || isSeekbarHoveredRef.current || isScrubbing) {
+    // Never auto-hide while the user's pointer is over the controls overlay, hovering the seekbar, scrubbing, or browsing settings
+    if (
+      isControlsHoveredRef.current ||
+      isSeekbarHoveredRef.current ||
+      isSettingsMenuOpenRef.current ||
+      isScrubbing
+    ) {
       return;
     }
     if (playing) {
       controlsTimerRef.current = setTimeout(() => {
-        if (!isControlsHoveredRef.current && !isSeekbarHoveredRef.current && !isScrubbing) {
+        if (
+          !isControlsHoveredRef.current &&
+          !isSeekbarHoveredRef.current &&
+          !isSettingsMenuOpenRef.current &&
+          !isScrubbing
+        ) {
           setControlsVisible(false);
         }
       }, 3000);
@@ -571,6 +632,9 @@ export function PlayerPage() {
     const teardown = () => {
       destroyed = true;
       usingHlsJsRef.current = false;
+      hlsRef.current = null;
+      setHlsAudioTracks([]);
+      setActiveHlsAudioTrack(-1);
       hls?.destroy();
       // Leave no media resource behind when navigating away mid-playback.
       video.removeAttribute('src');
@@ -601,8 +665,28 @@ export function PlayerPage() {
           }
           const instance = new HlsCtor({ lowLatencyMode: true, autoStartLoad: false });
           hls = instance;
+          hlsRef.current = instance as unknown as typeof hlsRef.current;
           usingHlsJsRef.current = true;
           let mediaRecoveryAttempts = 0;
+          const syncHlsAudioTracks = () => {
+            if (destroyed) return;
+            const hlsInst = instance as unknown as {
+              audioTracks?: Array<{ id?: number; name?: string; lang?: string }>;
+              audioTrack?: number;
+            };
+            if (Array.isArray(hlsInst.audioTracks)) {
+              setHlsAudioTracks(
+                hlsInst.audioTracks.map((t, idx) => ({
+                  id: typeof t.id === 'number' ? t.id : idx,
+                  name: t.name || t.lang || `Track ${idx + 1}`,
+                  lang: t.lang,
+                })),
+              );
+            }
+            if (typeof hlsInst.audioTrack === 'number') {
+              setActiveHlsAudioTrack(hlsInst.audioTrack);
+            }
+          };
           const knownDuration = info?.duration ?? 0;
           const resolveInitialStartPosition = (): number => {
             const pendingSeek = pendingQualityRestoreRef.current?.seekTime;
@@ -635,8 +719,20 @@ export function PlayerPage() {
                   instance.nextLoadLevel = 0;
                 }
               }
+              syncHlsAudioTracks();
               instance.startLoad(resolveInitialStartPosition());
             });
+          }
+
+          const audioEvents = HlsCtor.Events as unknown as Record<string, string | undefined>;
+          const dynInstance = instance as unknown as {
+            on: (event: string, cb: () => void) => void;
+          };
+          if (audioEvents.AUDIO_TRACKS_UPDATED) {
+            dynInstance.on(audioEvents.AUDIO_TRACKS_UPDATED, syncHlsAudioTracks);
+          }
+          if (audioEvents.AUDIO_TRACK_SWITCHED) {
+            dynInstance.on(audioEvents.AUDIO_TRACK_SWITCHED, syncHlsAudioTracks);
           }
 
           instance.on(HlsCtor.Events.ERROR, (_event, data) => {
@@ -846,7 +942,11 @@ export function PlayerPage() {
       setSelectedQuality(quality);
       setIsQualityModalOpen(false);
 
-      const label = option ? option.label : quality === 'auto' ? 'Auto (Adaptive)' : quality;
+      const label = option
+        ? formatQualityLabel(option)
+        : quality === 'auto'
+          ? 'Auto (Adaptive)'
+          : quality;
       showHud(`Quality: ${label}`);
 
       if (video) {
@@ -977,6 +1077,135 @@ export function PlayerPage() {
     };
   }, [videoEl]);
 
+  const settingsMenuClosedAtRef = useRef(0);
+  const wasSettingsOpenAtPointerDownRef = useRef(false);
+
+  const handleSettingsOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        settingsMenuClosedAtRef.current = Date.now();
+      }
+      isSettingsMenuOpenRef.current = open;
+      setIsSettingsMenuOpen(open);
+      if (open) {
+        setControlsVisible(true);
+        if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+      } else {
+        resetControlsTimer();
+      }
+    },
+    [resetControlsTimer],
+  );
+
+  const handleSelectAspectMode = useCallback(
+    (nextMode: AspectMode) => {
+      setAspectMode(nextMode);
+      try {
+        localStorage.setItem('media_aspect_mode', nextMode);
+      } catch {
+        // Ignore localStorage errors
+      }
+      showHud(`Aspect: ${formatAspectLabel(nextMode)}`);
+      resetControlsTimer();
+    },
+    [resetControlsTimer, showHud],
+  );
+
+  const handleSelectHlsAudioTrack = useCallback(
+    (trackId: number) => {
+      const hlsInst = hlsRef.current;
+      if (hlsInst) {
+        hlsInst.audioTrack = trackId;
+      }
+      setActiveHlsAudioTrack(trackId);
+      const trackName =
+        hlsAudioTracks.find((t) => t.id === trackId)?.name ?? `Track ${trackId + 1}`;
+      showHud(`Audio: ${trackName}`);
+      resetControlsTimer();
+    },
+    [hlsAudioTracks, resetControlsTimer, showHud],
+  );
+
+  const handleSelectAudioChannelMode = useCallback(
+    (nextMode: AudioChannelMode) => {
+      if (nextMode === 'auto' && !audioGraphRef.current) {
+        setAudioChannelMode('auto');
+        showHud(`Channel: ${formatAudioChannelLabel('auto')}`);
+        resetControlsTimer();
+        return;
+      }
+
+      const video = videoRef.current;
+      if (!video) {
+        setAudioChannelMode(nextMode);
+        return;
+      }
+
+      try {
+        if (!audioGraphRef.current) {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext })
+              .webkitAudioContext;
+          if (!AudioCtx) {
+            throw new Error('Web Audio API unavailable');
+          }
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaElementSource(video);
+          const channelGain = ctx.createGain();
+          audioGraphRef.current = { ctx, source, channelGain };
+        }
+
+        const { ctx, source, channelGain } = audioGraphRef.current;
+        if (ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
+        try {
+          source.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+        try {
+          channelGain.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+
+        if (nextMode === 'auto') {
+          source.connect(ctx.destination);
+        } else {
+          channelGain.channelCount = nextMode === 'mono' ? 1 : 2;
+          channelGain.channelCountMode = 'explicit';
+          channelGain.channelInterpretation = 'speakers';
+          source.connect(channelGain);
+          channelGain.connect(ctx.destination);
+        }
+
+        setAudioChannelMode(nextMode);
+        showHud(`Channel: ${formatAudioChannelLabel(nextMode)}`);
+      } catch {
+        setAudioChannelMode('auto');
+        showHud('Channel mode unavailable for this stream');
+      }
+      resetControlsTimer();
+    },
+    [resetControlsTimer, showHud],
+  );
+
+  useEffect(() => {
+    return () => {
+      const graph = audioGraphRef.current;
+      if (graph) {
+        audioGraphRef.current = null;
+        try {
+          void graph.ctx.close();
+        } catch {
+          // Ignore close errors
+        }
+      }
+    };
+  }, []);
+
   const controlsVisibleAtInteractionStart = useRef(true);
   const lastTapTimeRef = useRef(0);
   const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -986,11 +1215,15 @@ export function PlayerPage() {
   const handleShellPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+    wasSettingsOpenAtPointerDownRef.current = isSettingsMenuOpenRef.current;
     if (
       target.closest(
-        '#controls, .player-controls-overlay, .sub-modal, .quality-modal, .nerd-stats-hud, #nerdStatsBtn, #qualityBtn, .watch-back, #full, #restartBtn, #center, #skipBackBtn, #skipForwardBtn, #shortcutsBtn, #ccMergedPill, #pipBtn, button, input, select, label, a',
+        '#controls, .player-controls-overlay, #playerSettingsMenu, .player-settings-popover, #settingsBtn, .sub-modal, .quality-modal, .nerd-stats-hud, #qualityBtn, .watch-back, #full, #restartBtn, #center, #skipBackBtn, #skipForwardBtn, button, input, select, label, a',
       )
     ) {
+      return;
+    }
+    if (isSettingsMenuOpenRef.current) {
       return;
     }
     const shellEl = e.currentTarget;
@@ -1006,9 +1239,22 @@ export function PlayerPage() {
     if (!target) return;
     if (
       target.closest(
-        '#controls, .player-controls-overlay, .sub-modal, .quality-modal, .nerd-stats-hud, #nerdStatsBtn, #qualityBtn, .watch-back, #full, #restartBtn, #center, #skipBackBtn, #skipForwardBtn, #shortcutsBtn, #ccMergedPill, #pipBtn, button, input, select, label, a',
+        '#controls, .player-controls-overlay, #playerSettingsMenu, .player-settings-popover, #settingsBtn, .sub-modal, .quality-modal, .nerd-stats-hud, #qualityBtn, .watch-back, #full, #restartBtn, #center, #skipBackBtn, #skipForwardBtn, button, input, select, label, a',
       )
     ) {
+      wasSettingsOpenAtPointerDownRef.current = false;
+      return;
+    }
+
+    if (
+      wasSettingsOpenAtPointerDownRef.current ||
+      isSettingsMenuOpenRef.current ||
+      Date.now() - settingsMenuClosedAtRef.current < 350
+    ) {
+      wasSettingsOpenAtPointerDownRef.current = false;
+      if (isSettingsMenuOpenRef.current) {
+        handleSettingsOpenChange(false);
+      }
       return;
     }
 
@@ -1094,6 +1340,7 @@ export function PlayerPage() {
     isSubModalOpen,
     isShortcutsOpen,
     isNerdStatsOpen,
+    handleSettingsOpenChange,
     setIsQualityModalOpen,
     setIsSubModalOpen,
     handleSkip,
@@ -1102,9 +1349,12 @@ export function PlayerPage() {
     togglePlay,
   ]);
 
-  // Comprehensive keyboard shortcuts (Space, k, arrows, j, l, 0-9, m, f, p/i, a, r, n, c, <, >, ?, Escape)
+  // Comprehensive keyboard shortcuts (Space, k, arrows, j, l, 0-9, m, f, p/i, n, c, <, >, ?, Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('#playerSettingsMenu')) {
+        return;
+      }
       if (
         (e.target instanceof HTMLInputElement && e.target.type !== 'range') ||
         e.target instanceof HTMLTextAreaElement ||
@@ -1116,8 +1366,12 @@ export function PlayerPage() {
         return;
       }
 
-      // Escape dismisses any open modal first
+      // Escape dismisses any open modal/menu first
       if (e.key === 'Escape') {
+        if (isSettingsMenuOpen) {
+          handleSettingsOpenChange(false);
+          return;
+        }
         if (isQualityModalOpen) {
           setIsQualityModalOpen(false);
           return;
@@ -1316,6 +1570,8 @@ export function PlayerPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    isSettingsMenuOpen,
+    handleSettingsOpenChange,
     isQualityModalOpen,
     isNerdStatsOpen,
     isShortcutsOpen,
@@ -1389,7 +1645,7 @@ export function PlayerPage() {
           <span>Back to Movie</span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <span className="truncate max-w-xs sm:max-w-md text-xs font-medium text-white/60">
             {title}
           </span>
@@ -1398,7 +1654,7 @@ export function PlayerPage() {
             isReady={isPlaybackReady}
             needsTranscode={mode === 'hls' && !isPlaybackReady}
           />
-          <span className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+          <span className={`whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
             mode === 'direct'
               ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
               : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
@@ -1442,8 +1698,8 @@ export function PlayerPage() {
       {/* Video Container Shell (strictly hidden until 100% transcode ready and not casting) */}
       <div
         id="shell"
-        className={`relative overflow-hidden rounded-2xl sm:rounded-3xl bg-black ring-1 ring-white/10 shadow-2xl group ${
-          controlsVisible || isScrubbing || !playing ? 'show' : ''
+        className={`relative aspect-video w-full overflow-hidden rounded-2xl sm:rounded-3xl bg-black ring-1 ring-white/10 shadow-2xl group ${
+          controlsVisible || isScrubbing || isSettingsMenuOpen || !playing ? 'show' : ''
         } ${!isPlaybackReady || activeCastDevice ? 'hidden' : ''}`}
         style={!isPlaybackReady || activeCastDevice ? { display: 'none' } : undefined}
         onPointerMove={resetControlsTimer}
@@ -1453,10 +1709,11 @@ export function PlayerPage() {
         <video
           id="video"
           ref={attachVideo}
-          className="aspect-video w-full bg-black cursor-pointer"
+          className={`${aspectClassFor(aspectMode)} bg-black cursor-pointer`}
           playsInline
           preload="metadata"
           data-filename={decoded}
+          data-aspect-mode={aspectMode}
           onLoadedMetadata={onLoadedMetadata}
           onLoadedData={() => setPreloaderVisible(false)}
           onCanPlay={(e) => handleCanPlay(e.currentTarget)}
@@ -1493,33 +1750,6 @@ export function PlayerPage() {
             />
           ))}
         </video>
-
-        {/* Top-Right Fullscreen Button */}
-        <button
-          id="full"
-          type="button"
-          onClick={toggleFullscreen}
-          onPointerEnter={() => {
-            if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
-          }}
-          onPointerLeave={resetControlsTimer}
-          disabled={!ready}
-          title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
-          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-          className={`absolute top-3 right-3 sm:top-5 sm:right-5 z-30 flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 disabled:opacity-30 ${
-            controlsVisible || isScrubbing || !playing ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-          }`}
-        >
-          {isFullscreen ? (
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-              <path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-              <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" />
-            </svg>
-          )}
-        </button>
 
         {/* Media Preloader Overlay */}
         <PlayerPreloader
@@ -1565,7 +1795,7 @@ export function PlayerPage() {
         {/* Controls Overlay Ribbon */}
         <div
           id="controls"
-          className="player-controls-overlay absolute inset-x-0 bottom-0 z-30 p-3 sm:p-5 bg-gradient-to-t from-black/95 via-black/70 to-transparent"
+          className="player-controls-overlay absolute inset-x-0 bottom-0 z-30 px-2.5 pt-1.5 pb-1.5 sm:px-3.5 sm:py-3.5 lg:p-5 bg-gradient-to-t from-black/95 via-black/70 to-transparent"
           onPointerEnter={() => {
             setIsControlsHovered(true);
             isControlsHoveredRef.current = true;
@@ -1578,8 +1808,37 @@ export function PlayerPage() {
             resetControlsTimer();
           }}
         >
+          {/* Compact Mobile Elapsed / Total Time Above Seekbar (< 640px) */}
+          <div
+            data-testid="mobile-time-row"
+            className="flex sm:hidden items-center justify-between px-1 mb-0.5 font-mono text-[11px] leading-none text-white/80"
+          >
+            <span className="text-white font-semibold tabular-nums">{formatClock(position)}</span>
+            <span
+              role="button"
+              tabIndex={0}
+              className="seek-time-val cursor-pointer hover:text-white transition tabular-nums"
+              title="Tap to toggle remaining time"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleRemainingTime();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  toggleRemainingTime();
+                }
+              }}
+            >
+              {showRemainingTime
+                ? `-${formatClock(Math.max(0, (duration || info?.duration || 0) - position))}`
+                : formatClock(duration || info?.duration || 0)}
+            </span>
+          </div>
+
           {/* YouTube Seekbar */}
-          <div className="mb-3">
+          <div className="mb-1 sm:mb-2.5">
             <PlayerSeekbar
               filename={decoded}
               duration={duration || info.duration || 0}
@@ -1610,8 +1869,11 @@ export function PlayerPage() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-white">
-            <div className="flex items-center gap-2 sm:gap-3">
+          <div
+            data-testid="controls-row"
+            className="flex flex-nowrap items-center justify-between gap-1 md:gap-1.5 lg:gap-3 text-white min-w-0"
+          >
+            <div className="flex flex-nowrap items-center gap-1 lg:gap-2.5 shrink-0">
               {/* Play / Pause button */}
               <button
                 id="play"
@@ -1620,7 +1882,7 @@ export function PlayerPage() {
                 disabled={!ready}
                 title="Play / Pause (Space / k)"
                 aria-label="Play / Pause"
-                className="brand-gradient brand-glow-sm flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full text-white shadow-xl transition-all duration-200 hover:scale-105 active:scale-95 disabled:opacity-40"
+                className="player-bar-btn brand-gradient brand-glow-sm flex h-9 w-9 sm:h-10 sm:w-10 lg:h-11 lg:w-11 shrink-0 items-center justify-center rounded-full text-white shadow-xl transition-all duration-200 hover:scale-105 active:scale-95 disabled:opacity-40"
               >
                 {playing ? (
                   <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
@@ -1633,7 +1895,7 @@ export function PlayerPage() {
                 )}
               </button>
 
-              {/* Restart button */}
+              {/* Restart button (desktop) */}
               <button
                 id="restartBtn"
                 type="button"
@@ -1641,14 +1903,14 @@ export function PlayerPage() {
                 disabled={!ready}
                 title="Play from beginning"
                 aria-label="Play from beginning"
-                className="group/restart flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 disabled:opacity-40"
+                className="player-bar-btn group/restart hidden md:inline-flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 disabled:opacity-40"
               >
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" className="transition-transform duration-200 group-hover/restart:-rotate-45 group-active/restart:-rotate-90">
                   <path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" />
                 </svg>
               </button>
 
-              {/* Skip Back 10s */}
+              {/* Skip Back 10s (desktop) */}
               <button
                 id="skipBackBtn"
                 type="button"
@@ -1656,7 +1918,7 @@ export function PlayerPage() {
                 disabled={!ready}
                 title="Rewind 10s (j / ←)"
                 aria-label="Rewind 10 seconds"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 disabled:opacity-40"
+                className="player-bar-btn hidden md:inline-flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 disabled:opacity-40"
               >
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
                   <path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" />
@@ -1664,7 +1926,7 @@ export function PlayerPage() {
                 </svg>
               </button>
 
-              {/* Skip Forward 10s */}
+              {/* Skip Forward 10s (desktop) */}
               <button
                 id="skipForwardBtn"
                 type="button"
@@ -1672,7 +1934,7 @@ export function PlayerPage() {
                 disabled={!ready}
                 title="Fast Forward 10s (l / →)"
                 aria-label="Fast forward 10 seconds"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 disabled:opacity-40"
+                className="player-bar-btn hidden md:inline-flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 disabled:opacity-40"
               >
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
                   <path d="M12 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 8-8 8-8z" />
@@ -1680,8 +1942,8 @@ export function PlayerPage() {
                 </svg>
               </button>
 
-              {/* Time display */}
-              <div className="flex items-center gap-1 font-mono text-xs text-white/70 tracking-tight ml-1">
+              {/* Time display (>= 640px) */}
+              <div className="hidden sm:flex items-center gap-1 font-mono text-[11px] lg:text-xs text-white/70 tracking-tight ml-0.5 lg:ml-1 whitespace-nowrap">
                 <span id="timeElapsed" className="text-white font-semibold seek-time-val">
                   {formatClock(position)}
                 </span>
@@ -1702,16 +1964,16 @@ export function PlayerPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex flex-nowrap items-center gap-1 min-[380px]:gap-1.5 lg:gap-2.5 shrink-0">
               {/* Volume & Mute */}
-              <div className="flex items-center gap-2 group/vol">
+              <div className="flex flex-nowrap items-center gap-1.5 lg:gap-2 group/vol shrink-0">
                 <button
                   id="mute"
                   type="button"
                   onClick={toggleMute}
                   title="Mute (m)"
                   aria-label="Mute"
-                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95"
+                  className="player-bar-btn flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95"
                 >
                   {muted || volume === 0 ? (
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
@@ -1739,11 +2001,11 @@ export function PlayerPage() {
                   style={{
                     background: `linear-gradient(to right, #e50914 0%, #e50914 ${Math.round((muted ? 0 : volume) * 100)}%, rgba(255,255,255,0.25) ${Math.round((muted ? 0 : volume) * 100)}%, rgba(255,255,255,0.25) 100%)`,
                   }}
-                  className="w-16 sm:w-24 h-1.5 rounded-full appearance-none cursor-pointer accent-brand-500 transition-all"
+                  className="hidden md:block w-14 lg:w-24 h-1.5 rounded-full appearance-none cursor-pointer accent-brand-500 transition-all"
                 />
                 <span
                   id="volumePercent"
-                  className="font-mono text-xs font-semibold text-white/90 min-w-[34px] select-none text-left"
+                  className="hidden lg:inline font-mono text-xs font-semibold text-white/90 min-w-[34px] select-none text-left"
                 >
                   {Math.round((muted ? 0 : volume) * 100)}%
                 </span>
@@ -1756,7 +2018,7 @@ export function PlayerPage() {
                 onChange={(e) => handleSpeedChange(Number(e.target.value))}
                 title="Speed (< / >)"
                 aria-label="Playback speed"
-                className="h-9 sm:h-10 rounded-full border border-white/20 bg-black/60 px-3 text-xs font-semibold text-white shadow-md backdrop-blur-md transition-all hover:bg-black/80 hover:border-white/40 focus:outline-none focus:ring-1 focus:ring-brand-500 cursor-pointer"
+                className="player-bar-btn h-9 lg:h-10 shrink-0 rounded-full border border-white/20 bg-black/60 px-1.5 lg:px-3 text-xs font-semibold text-white shadow-md backdrop-blur-md transition-all hover:bg-black/80 hover:border-white/40 focus:outline-none focus:ring-1 focus:ring-brand-500 cursor-pointer"
               >
                 <option value="0.75">.75×</option>
                 <option value="1">1×</option>
@@ -1776,72 +2038,18 @@ export function PlayerPage() {
                 disabled={!ready}
                 title="Quality (q)"
                 aria-label="Playback quality"
-                className={`flex h-9 sm:h-10 items-center justify-center gap-1 px-2.5 sm:px-3 rounded-full border text-xs font-bold shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 disabled:opacity-40 ${
+                className={`player-bar-btn flex h-9 lg:h-10 shrink-0 items-center justify-center gap-1 px-2 lg:px-3 rounded-full border text-[11px] lg:text-xs font-bold shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 disabled:opacity-40 whitespace-nowrap ${
                   selectedQuality !== 'auto'
                     ? 'border-brand-500/80 bg-brand-500/30 text-brand-300 shadow-brand-500/20'
                     : 'border-white/20 bg-black/60 text-white/90 hover:border-white/40 hover:bg-black/80 hover:text-white'
                 }`}
               >
                 <span className="font-mono tracking-wider">
-                  {selectedQuality === 'auto'
-                    ? 'HD'
-                    : selectedQuality === 'source'
-                      ? 'SRC'
-                      : selectedQuality.toUpperCase()}
+                  {formatQualityBadge(selectedQuality)}
                 </span>
               </button>
 
-              {/* Subtitles & Settings Pill */}
-              <span
-                id="ccMergedPill"
-                className="cc-merged-pill"
-                title="Subtitles & Settings (c)"
-              >
-                <button
-                  id="ccBtn"
-                  type="button"
-                  className={activeTrackIndex >= 0 ? 'active' : ''}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleCC();
-                  }}
-                  title="Toggle subtitles (c)"
-                >
-                  CC
-                </button>
-                <span className="cc-sep" />
-                <button
-                  id="subSettingsBtn"
-                  type="button"
-                  className={isSubModalOpen ? 'active' : ''}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsSubModalOpen((prev) => !prev);
-                  }}
-                  title="Subtitle settings"
-                  aria-label="Subtitle settings"
-                >
-                  ⚙
-                </button>
-              </span>
-
-              {/* Picture-in-Picture */}
-              <button
-                id="pipBtn"
-                type="button"
-                onClick={togglePip}
-                title="Picture-in-Picture (p / i)"
-                aria-label="Picture-in-Picture"
-                className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 ${
-                  isPipActive ? 'border-brand-500/80 bg-brand-500/30 text-brand-300' : ''
-                }`}
-              >
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                  <path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98V5c0-1.1-.9-2-2-2zm0 16.01H3V4.98h18v14.03z" />
-                </svg>
-              </button>
-
-              {/* Cast to Smart TV / Chromecast */}
+              {/* Cast to Smart TV / Chromecast (just left of Gear) */}
               <button
                 id="castBtn"
                 type="button"
@@ -1852,7 +2060,7 @@ export function PlayerPage() {
                 disabled={!ready}
                 title="Cast to Smart TV / Chromecast"
                 aria-label="Cast to Smart TV or Chromecast"
-                className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border transition-all duration-200 shadow-md backdrop-blur-md active:scale-95 ${
+                className={`player-bar-btn flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-full border transition-all duration-200 shadow-md backdrop-blur-md active:scale-95 ${
                   activeCastDevice
                     ? 'border-brand-500/80 bg-brand-500/30 text-brand-400'
                     : 'border-white/20 bg-black/60 text-white/90 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white'
@@ -1863,42 +2071,48 @@ export function PlayerPage() {
                 </svg>
               </button>
 
-              {/* Stats for Nerds */}
-              <button
-                id="nerdStatsBtn"
-                type="button"
-                onClick={() => {
-                  setIsNerdStatsOpen((prev) => !prev);
-                  resetControlsTimer();
-                }}
-                title="Stats for nerds (n)"
-                aria-label="Stats for nerds"
-                className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 ${
-                  isNerdStatsOpen ? 'border-brand-500/80 bg-brand-500/30 text-brand-300' : ''
-                }`}
-              >
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                  <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-9h2v9zm4 0h-2v-4h2v4z" />
-                </svg>
-              </button>
+              {/* Multi-Level Gear Settings Menu */}
+              <PlayerSettingsMenu
+                isOpen={isSettingsMenuOpen}
+                onOpenChange={handleSettingsOpenChange}
+                disabled={!ready}
+                aspectMode={aspectMode}
+                onSelectAspectMode={handleSelectAspectMode}
+                hlsAudioTracks={hlsAudioTracks}
+                activeHlsAudioTrack={activeHlsAudioTrack}
+                onSelectHlsAudioTrack={handleSelectHlsAudioTrack}
+                audioChannelMode={audioChannelMode}
+                onSelectAudioChannelMode={handleSelectAudioChannelMode}
+                subtitles={tracks}
+                activeSubtitleIndex={activeTrackIndex}
+                onSelectSubtitleTrack={selectTrack}
+                onOpenSubtitleSettings={() => setIsSubModalOpen(true)}
+                isPipActive={isPipActive}
+                onTogglePip={togglePip}
+                isNerdStatsOpen={isNerdStatsOpen}
+                onToggleNerdStats={() => setIsNerdStatsOpen((prev) => !prev)}
+                onOpenShortcuts={() => setIsShortcutsOpen(true)}
+              />
 
-              {/* Keyboard Shortcuts */}
+              {/* Fullscreen (strictly rightmost) */}
               <button
-                id="shortcutsBtn"
+                id="full"
                 type="button"
-                onClick={() => {
-                  setIsShortcutsOpen((prev) => !prev);
-                  resetControlsTimer();
-                }}
-                title="Keyboard Shortcuts (?)"
-                aria-label="Keyboard Shortcuts"
-                className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 ${
-                  isShortcutsOpen ? 'border-brand-500/80 bg-brand-500/30 text-brand-300' : ''
-                }`}
+                onClick={toggleFullscreen}
+                disabled={!ready}
+                title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
+                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                className="player-bar-btn flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white/90 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-white/40 hover:bg-black/80 hover:text-white active:scale-95 disabled:opacity-40"
               >
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                  <path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z" />
-                </svg>
+                {isFullscreen ? (
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                    <path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                    <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" />
+                  </svg>
+                )}
               </button>
             </div>
           </div>
