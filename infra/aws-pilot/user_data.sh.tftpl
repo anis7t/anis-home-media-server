@@ -14,6 +14,7 @@ if ! docker compose version >/dev/null 2>&1; then
 fi
 
 install -d -m 0755 /opt/media-server /opt/media-server/pgdata /opt/media-server/cache /opt/media-server/caddy_data /opt/media-server/caddy_config
+install -d -m 0750 -o 10001 -g 10001 /opt/media-server/secrets
 chown -R 10001:10001 /opt/media-server/cache
 
 PG_PASS=$(aws ssm get-parameter --region "${aws_region}" --name "${postgres_param_name}" --with-decryption --query 'Parameter.Value' --output text)
@@ -28,7 +29,14 @@ MEDIA_SERVER_S3_BUCKET=${s3_bucket}
 MEDIA_SERVER_S3_REGION=${aws_region}
 MEDIA_SERVER_CLOUDFRONT_DOMAIN=${cloudfront_domain}
 MEDIA_SERVER_CLOUDFRONT_KEY_PAIR_ID=${cloudfront_key_pair_id}
+MEDIA_SERVER_CLOUDFRONT_PRIVATE_KEY_PEM=
+MEDIA_SERVER_CLOUDFRONT_PRIVATE_KEY_PATH=
 MEDIA_SERVER_PUBLIC_BASE_URL=${public_domain != "" ? "https://${public_domain}" : ""}
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+MEDIA_SERVER_ADMIN_EMAILS=
+MEDIA_SERVER_AUTH_ALLOWLIST=
+TMDB_API_TOKEN=
 EOF
 chmod 0600 /opt/media-server/.env
 
@@ -68,6 +76,24 @@ services:
       timeout: 5s
       retries: 10
 
+  migrate:
+    image: $${MEDIA_SERVER_IMAGE}
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - /opt/media-server/.env
+    environment:
+      MEDIA_SERVER_BASE_DIR: /app
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: /${project_name}/api
+        awslogs-stream: migrate
+
   api:
     image: $${MEDIA_SERVER_IMAGE}
     restart: unless-stopped
@@ -76,17 +102,23 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     env_file:
       - /opt/media-server/.env
     environment:
       RUST_HOST: 0.0.0.0
       RUST_PORT: 8000
+      MEDIA_SERVER_BASE_DIR: /app
+      MEDIA_SERVER_STATIC_DIR: /app/web/dist
+      MEDIA_SERVER_MEDIA_ROOT: /media
       MEDIA_SERVER_CACHE_DIR: /cache
       MEDIA_SERVER_UPLOAD_TMP: /cache/.uploads
       MEDIA_SERVER_UPLOAD_TARGET_DIR: /cache/.staged
       MEDIA_SERVER_GPU_LOG_DIR: /tmp/gpu-logs
       MEDIA_SERVER_REQUIRE_HWINFO_FOR_4K: "false"
       MEDIA_SERVER_STORAGE_PATHS: /cache
+      MEDIA_SERVER_RUN_MIGRATIONS: "false"
       MEDIA_SERVER_TRANSCODE_PRESET: veryfast
     logging:
       driver: awslogs
@@ -96,13 +128,21 @@ services:
         awslogs-stream: api
     volumes:
       - /opt/media-server/cache:/cache
+      - /opt/media-server/secrets:/run/secrets:ro
       - /tmp:/tmp
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
