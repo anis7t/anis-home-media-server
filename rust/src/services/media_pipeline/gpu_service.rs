@@ -238,19 +238,26 @@ impl GPUWorkerConfig {
                     .unwrap_or_else(|_| "superfast".into());
                 let crf =
                     std::env::var("MEDIA_SERVER_TRANSCODE_CRF").unwrap_or_else(|_| "23".into());
+                let hevc_10bit = crate::config::cpu_hevc_10bit_enabled();
+                let use_hevc = is_4k || hevc_10bit;
+                let pix_fmt = if hevc_10bit { "yuv420p10le" } else { "yuv420p" };
                 let mut args = vec![
                     "-vf".into(),
-                    format!("scale=-2:'min(ih,{})',format=yuv420p", height),
+                    format!("scale=-2:'min(ih,{})',format={}", height, pix_fmt),
                     "-c:v".into(),
-                    if is_4k {
+                    if use_hevc {
                         "libx265".into()
                     } else {
                         "libx264".into()
                     },
                 ];
-                if is_4k {
+                if use_hevc {
                     args.push("-tag:v".into());
                     args.push("hvc1".into());
+                }
+                if hevc_10bit {
+                    args.push("-profile:v".into());
+                    args.push("main10".into());
                 }
                 args.extend([
                     "-preset".into(),
@@ -258,7 +265,7 @@ impl GPUWorkerConfig {
                     "-crf".into(),
                     crf,
                     "-pix_fmt".into(),
-                    "yuv420p".into(),
+                    pix_fmt.into(),
                 ]);
                 args
             }

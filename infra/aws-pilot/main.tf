@@ -384,6 +384,12 @@ resource "aws_cloudwatch_log_group" "api" {
   retention_in_days = 14
 }
 
+resource "aws_cloudwatch_log_group" "worker" {
+  count             = var.enable_transcode_worker ? 1 : 0
+  name              = "/${var.project_name}/worker"
+  retention_in_days = 14
+}
+
 resource "aws_ssm_parameter" "postgres_password" {
   name  = "/${var.project_name}/POSTGRES_PASSWORD"
   type  = "SecureString"
@@ -394,6 +400,16 @@ resource "aws_ssm_parameter" "app_secret" {
   name  = "/${var.project_name}/MEDIA_SERVER_SECRET"
   type  = "SecureString"
   value = random_password.app_secret.result
+}
+
+resource "aws_ssm_parameter" "image_ref" {
+  name  = "/${var.project_name}/IMAGE_REF"
+  type  = "String"
+  value = var.image_ref != "" ? var.image_ref : "${aws_ecr_repository.api.repository_url}:sha-placeholder"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -531,16 +547,18 @@ resource "aws_instance" "api" {
   user_data_replace_on_change = false
 
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {
-    aws_region             = var.aws_region
-    project_name           = var.project_name
-    ecr_repository_url     = aws_ecr_repository.api.repository_url
-    image_ref              = var.image_ref != "" ? var.image_ref : "${aws_ecr_repository.api.repository_url}:sha-placeholder"
-    s3_bucket              = aws_s3_bucket.media.bucket
-    cloudfront_domain      = var.cloudfront_public_key_pem != "" ? aws_cloudfront_distribution.media[0].domain_name : ""
-    cloudfront_key_pair_id = var.cloudfront_public_key_pem != "" ? aws_cloudfront_public_key.media[0].id : ""
-    public_domain          = var.public_domain
-    postgres_param_name    = aws_ssm_parameter.postgres_password.name
-    app_secret_param_name  = aws_ssm_parameter.app_secret.name
+    aws_region               = var.aws_region
+    project_name             = var.project_name
+    ecr_repository_url       = aws_ecr_repository.api.repository_url
+    image_ref                = var.image_ref != "" ? var.image_ref : "${aws_ecr_repository.api.repository_url}:sha-placeholder"
+    s3_bucket                = aws_s3_bucket.media.bucket
+    cloudfront_domain        = var.cloudfront_public_key_pem != "" ? aws_cloudfront_distribution.media[0].domain_name : ""
+    cloudfront_key_pair_id   = var.cloudfront_public_key_pem != "" ? aws_cloudfront_public_key.media[0].id : ""
+    public_domain            = var.public_domain
+    postgres_param_name      = aws_ssm_parameter.postgres_password.name
+    app_secret_param_name    = aws_ssm_parameter.app_secret.name
+    run_transcode_worker     = var.enable_transcode_worker ? "false" : "true"
+    burst_worker_instance_id = ""
   })
 
   tags = {
@@ -574,6 +592,177 @@ resource "aws_volume_attachment" "cache" {
   device_name = "/dev/sdf"
   volume_id   = aws_ebs_volume.cache[0].id
   instance_id = aws_instance.api.id
+}
+
+# -----------------------------------------------------------------------------
+# Dedicated Burst Transcode Worker Microservice (c7i.2xlarge, on-demand auto-stop)
+# -----------------------------------------------------------------------------
+
+resource "aws_security_group" "worker" {
+  count       = var.enable_transcode_worker ? 1 : 0
+  name        = "${var.project_name}-worker-sg"
+  description = "Egress-only security group for the dedicated transcode worker"
+  vpc_id      = aws_vpc.pilot.id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "postgres_from_worker" {
+  count                        = var.enable_transcode_worker ? 1 : 0
+  security_group_id            = aws_security_group.api.id
+  referenced_security_group_id = aws_security_group.worker[0].id
+  from_port                    = 5432
+  to_port                      = 5432
+  ip_protocol                  = "tcp"
+  description                  = "Allow dedicated transcode worker to claim jobs in Postgres"
+}
+
+resource "aws_iam_role" "worker" {
+  count = var.enable_transcode_worker ? 1 : 0
+  name  = "${var.project_name}-worker-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = {
+        Service = "ec2.amazonaws.com"
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "worker_ssm_core" {
+  count      = var.enable_transcode_worker ? 1 : 0
+  role       = aws_iam_role.worker[0].name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy" "worker_access" {
+  count = var.enable_transcode_worker ? 1 : 0
+  name  = "${var.project_name}-worker-inline"
+  role  = aws_iam_role.worker[0].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = [aws_s3_bucket.media.arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = ["${aws_s3_bucket.media.arn}/*"]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:GetAuthorizationToken",
+          "ecr:BatchGetImage",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchCheckLayerAvailability"
+        ]
+        Resource = ["*"]
+      },
+      {
+        Effect = "Allow"
+        Action = ["ssm:GetParameter"]
+        Resource = [
+          aws_ssm_parameter.postgres_password.arn,
+          aws_ssm_parameter.image_ref.arn
+        ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents"]
+        Resource = ["${aws_cloudwatch_log_group.worker[0].arn}:*"]
+      }
+    ]
+  })
+}
+
+resource "aws_iam_instance_profile" "worker" {
+  count = var.enable_transcode_worker ? 1 : 0
+  name  = "${var.project_name}-worker-profile"
+  role  = aws_iam_role.worker[0].name
+}
+
+resource "aws_instance" "worker" {
+  count                                = var.enable_transcode_worker ? 1 : 0
+  ami                                  = data.aws_ami.al2023.id
+  instance_type                        = var.worker_instance_type
+  subnet_id                            = aws_subnet.public.id
+  vpc_security_group_ids               = [aws_security_group.worker[0].id]
+  iam_instance_profile                 = aws_iam_instance_profile.worker[0].name
+  associate_public_ip_address          = true
+  instance_initiated_shutdown_behavior = "stop"
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  root_block_device {
+    volume_type           = "gp3"
+    volume_size           = var.worker_ebs_size_gb
+    encrypted             = true
+    delete_on_termination = true
+  }
+
+  volume_tags = {
+    Name = "${var.project_name}-worker-root"
+  }
+
+  user_data_replace_on_change = false
+
+  user_data = templatefile("${path.module}/worker_user_data.sh.tftpl", {
+    aws_region               = var.aws_region
+    project_name             = var.project_name
+    ecr_repository_url       = aws_ecr_repository.api.repository_url
+    s3_bucket                = aws_s3_bucket.media.bucket
+    cloudfront_domain        = var.cloudfront_public_key_pem != "" ? aws_cloudfront_distribution.media[0].domain_name : ""
+    cloudfront_key_pair_id   = var.cloudfront_public_key_pem != "" ? aws_cloudfront_public_key.media[0].id : ""
+    api_private_ip           = aws_instance.api.private_ip
+    postgres_param_name      = aws_ssm_parameter.postgres_password.name
+    image_ref_param_name     = aws_ssm_parameter.image_ref.name
+    worker_idle_exit_secs    = var.worker_idle_exit_secs
+    worker_cpu_chunk_workers = var.worker_cpu_chunk_workers
+  })
+
+  tags = {
+    Name = "${var.project_name}-worker"
+  }
+}
+
+resource "aws_iam_role_policy" "ec2_pilot_worker_wake" {
+  count = var.enable_transcode_worker ? 1 : 0
+  name  = "${var.project_name}-ec2-worker-wake"
+  role  = aws_iam_role.ec2_pilot.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ec2:StartInstances"]
+        Resource = [aws_instance.worker[0].arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeInstances"]
+        Resource = ["*"]
+      }
+    ]
+  })
 }
 
 # -----------------------------------------------------------------------------

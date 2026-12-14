@@ -74,10 +74,16 @@ impl JobService {
                     .await?;
                 }
                 if let Some(job) = Self::get_by_id(pool, id).await? {
+                    if job.status == "queued" {
+                        crate::services::burst_worker::wake_if_configured();
+                    }
                     return Ok(job);
                 }
             } else if !is_live && !force {
                 if let Some(job) = Self::get_by_id(pool, id).await? {
+                    if job.status == "queued" {
+                        crate::services::burst_worker::wake_if_configured();
+                    }
                     return Ok(job);
                 }
             }
@@ -96,7 +102,9 @@ impl JobService {
             .bind(priority)
             .execute(pool)
             .await?;
-            return Ok(Self::get_by_id(pool, id).await?.unwrap());
+            let job = Self::get_by_id(pool, id).await?.unwrap();
+            crate::services::burst_worker::wake_if_configured();
+            return Ok(job);
         }
 
         let id: i64 = sqlx::query(
@@ -114,9 +122,13 @@ impl JobService {
         .await?
         .get("id");
 
-        Self::get_by_id(pool, id).await?.ok_or_else(|| {
+        let job = Self::get_by_id(pool, id).await?.ok_or_else(|| {
             AppError::Internal("job row vanished immediately after insert".to_string())
-        })
+        })?;
+        if job.status == "queued" {
+            crate::services::burst_worker::wake_if_configured();
+        }
+        Ok(job)
     }
 
     /// Atomically claim the highest priority, oldest claimable job for `owner`.
@@ -234,6 +246,36 @@ impl JobService {
         .execute(pool)
         .await?;
         Ok(res.rows_affected())
+    }
+
+    /// Re-queue running jobs whose distributed worker lease has already expired.
+    /// Safe when multiple/external worker containers share the PostgreSQL queue.
+    pub async fn recover_expired_leases(pool: &PgPool) -> Result<u64, AppError> {
+        let res = sqlx::query(
+            r#"
+            UPDATE transcode_jobs
+               SET status = 'queued',
+                   error = 'Previous worker lease expired; re-queued',
+                   lease_owner = NULL,
+                   lease_expires_at = NULL,
+                   updated_at = CURRENT_TIMESTAMP
+             WHERE status = 'running'
+               AND (lease_expires_at IS NULL OR lease_expires_at < CURRENT_TIMESTAMP)
+            "#,
+        )
+        .execute(pool)
+        .await?;
+        Ok(res.rows_affected())
+    }
+
+    /// Returns true if any transcode job is currently `queued` or `running`.
+    pub async fn has_active_or_queued_jobs(pool: &PgPool) -> Result<bool, AppError> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM transcode_jobs WHERE status IN ('queued', 'running')",
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(count > 0)
     }
 
     /// Extend the lease of a job this caller still owns. Returns false if

@@ -13,7 +13,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY rust/ ./rust/
-RUN cargo build --locked --release --manifest-path rust/Cargo.toml --bin media-server-api
+RUN cargo build --locked --release --manifest-path rust/Cargo.toml --bin media-server-api --bin media-server-transcode-worker
 
 # Runtime includes software FFmpeg, MKVToolNix (fast Matroska subtitle demux),
 # TLS certificates, health-check tooling, and procps for terminating FFmpeg
@@ -28,6 +28,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=api-build --chown=media-server:media-server \
     /src/rust/target/release/media-server-api /usr/local/bin/media-server-api
+COPY --from=api-build --chown=media-server:media-server \
+    /src/rust/target/release/media-server-transcode-worker /usr/local/bin/media-server-transcode-worker
 COPY --from=web-build --chown=media-server:media-server /src/web/dist ./web/dist
 
 ENV RUST_HOST=0.0.0.0 \

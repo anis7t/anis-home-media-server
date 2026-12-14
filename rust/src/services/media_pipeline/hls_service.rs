@@ -293,14 +293,24 @@ impl HlsService {
         let mut streams = Vec::new();
 
         // 1. Collect published tiered streams
+        let hevc_10bit = crate::config::cpu_hevc_10bit_enabled();
         for (label, w, h, bandwidth, codecs) in Self::STANDARD_QUALITIES {
             let q_pl = base_hls_dir.join(label).join("playlist.m3u8");
             if q_pl.is_file() {
                 if let Ok(content) = std::fs::read_to_string(&q_pl) {
                     if content.contains("segment_") {
+                        let effective_codecs = if hevc_10bit {
+                            if *h >= 2160 {
+                                "hvc1.2.4.L153.B0,mp4a.40.2"
+                            } else {
+                                "hvc1.2.4.L123.B0,mp4a.40.2"
+                            }
+                        } else {
+                            *codecs
+                        };
                         streams.push(format!(
                             "#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={}x{},CODECS=\"{}\"\n{}/playlist.m3u8",
-                            bandwidth, w, h, codecs, label
+                            bandwidth, w, h, effective_codecs, label
                         ));
                     }
                 }
@@ -707,5 +717,138 @@ impl HlsService {
         let hash = hex::encode(hasher.finalize());
 
         cache_dir.join("transcodes").join(format!("{}.mp4", hash))
+    }
+
+    /// Return the hex hash directory name of a base HLS directory.
+    pub fn hls_hash(base_dir: &Path) -> Option<String> {
+        base_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+    }
+
+    pub fn normalize_quality_label(quality: Option<&str>) -> Option<String> {
+        let q = quality?.trim();
+        if q.is_empty() || q == "default" {
+            return None;
+        }
+        let q_lower = q.to_ascii_lowercase();
+        let norm = match q_lower.as_str() {
+            "4k" | "2160p" | "2160" => "2160p",
+            "2k" | "1440p" | "1440" => "1440p",
+            "1080p" | "1080" | "fhd" => "1080p",
+            "720p" | "720" | "hd" => "720p",
+            _ => q_lower.as_str(),
+        };
+        Some(norm.to_string())
+    }
+
+    /// Check whether an HLS directory is complete locally or in S3 (`.hls/<hash>/...`).
+    pub async fn is_hls_complete_with_s3(base_dir: &Path) -> bool {
+        if Self::is_hls_complete(base_dir) {
+            return true;
+        }
+        let Some(s3) = crate::services::s3_media::S3MediaService::global().await else {
+            return false;
+        };
+        let Some(hash) = Self::hls_hash(base_dir) else {
+            return false;
+        };
+        for &(label, _, _, _, _) in Self::STANDARD_QUALITIES {
+            let key = s3.hls_object_key(&hash, &format!("{}/playlist.m3u8", label));
+            if let Some(text) = s3.get_object_string_opt(&key).await {
+                if text.contains("#EXT-X-ENDLIST") {
+                    return true;
+                }
+            }
+        }
+        let root_key = s3.hls_object_key(&hash, "playlist.m3u8");
+        if let Some(text) = s3.get_object_string_opt(&root_key).await {
+            return text.contains("#EXT-X-ENDLIST");
+        }
+        false
+    }
+
+    /// Check whether a specific quality playlist is complete locally or in S3.
+    pub async fn is_quality_complete_with_s3(base_dir: &Path, label: &str) -> bool {
+        let local_pl = Self::resolve_quality_dir(base_dir, Some(label)).join("playlist.m3u8");
+        if local_pl.is_file() {
+            if let Ok(content) = std::fs::read_to_string(&local_pl) {
+                if content.contains("#EXT-X-ENDLIST") {
+                    return true;
+                }
+            }
+        }
+        let Some(s3) = crate::services::s3_media::S3MediaService::global().await else {
+            return false;
+        };
+        let Some(hash) = Self::hls_hash(base_dir) else {
+            return false;
+        };
+        let norm = Self::normalize_quality_label(Some(label)).unwrap_or_else(|| label.to_string());
+        let key = s3.hls_object_key(&hash, &format!("{}/playlist.m3u8", norm));
+        s3.get_object_string_opt(&key)
+            .await
+            .map(|text| text.contains("#EXT-X-ENDLIST"))
+            .unwrap_or(false)
+    }
+
+    /// Fetch `master.m3u8` from S3 when not present locally.
+    pub async fn get_master_playlist_from_s3(base_dir: &Path) -> Option<String> {
+        let s3 = crate::services::s3_media::S3MediaService::global().await?;
+        let hash = Self::hls_hash(base_dir)?;
+        let key = s3.hls_object_key(&hash, "master.m3u8");
+        s3.get_object_string_opt(&key)
+            .await
+            .filter(|s| s.contains("#EXT-X-STREAM-INF"))
+    }
+
+    /// Fetch `<quality>/playlist.m3u8` (or `1080p`/root fallback) from S3.
+    pub async fn get_quality_playlist_from_s3(
+        base_dir: &Path,
+        quality: Option<&str>,
+    ) -> Option<String> {
+        let s3 = crate::services::s3_media::S3MediaService::global().await?;
+        let hash = Self::hls_hash(base_dir)?;
+        let candidates: Vec<String> = match Self::normalize_quality_label(quality) {
+            Some(q) => vec![format!("{}/playlist.m3u8", q)],
+            None => vec![
+                "playlist.m3u8".to_string(),
+                "1080p/playlist.m3u8".to_string(),
+            ],
+        };
+        for sub in candidates {
+            let key = s3.hls_object_key(&hash, &sub);
+            if let Some(text) = s3.get_object_string_opt(&key).await {
+                if text.contains("segment_") {
+                    return Some(text);
+                }
+            }
+        }
+        None
+    }
+
+    /// Resolve a playable segment URL from S3 when the segment is not cached locally.
+    pub async fn resolve_s3_segment_url(
+        base_dir: &Path,
+        quality: Option<&str>,
+        target: &str,
+    ) -> Option<String> {
+        let s3 = crate::services::s3_media::S3MediaService::global().await?;
+        let hash = Self::hls_hash(base_dir)?;
+        let candidates: Vec<String> = match Self::normalize_quality_label(quality) {
+            Some(q) => vec![format!("{}/{}", q, target)],
+            None => vec![target.to_string(), format!("1080p/{}", target)],
+        };
+        for sub in candidates {
+            let key = s3.hls_object_key(&hash, &sub);
+            if s3.head_object_exists(&key).await {
+                if let Ok(url) = s3.delivery_url(&key, 21_600).await {
+                    return Some(url);
+                }
+            }
+        }
+        None
     }
 }

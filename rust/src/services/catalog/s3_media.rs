@@ -129,6 +129,33 @@ impl S3MediaService {
         }
     }
 
+    /// Build the S3 object key for a transcoded HLS artifact under `.hls/<hash>/<subpath>`.
+    pub fn hls_object_key(&self, hash: &str, subpath: &str) -> String {
+        let h = hash.trim_matches('/');
+        let sub = subpath.trim_start_matches('/');
+        self.object_key(&format!(".hls/{}/{}", h, sub))
+    }
+
+    /// Return true if the exact S3 object key exists (`HEAD` returns 2xx).
+    pub async fn head_object_exists(&self, key: &str) -> bool {
+        matches!(
+            self.send_signed(Method::HEAD, Some(key), &[], &[], Vec::new()).await,
+            Ok(resp) if resp.status().is_success()
+        )
+    }
+
+    /// Fetch an S3 object as UTF-8 text, returning `None` on 404/non-2xx.
+    pub async fn get_object_string_opt(&self, key: &str) -> Option<String> {
+        let resp = self
+            .send_signed(Method::GET, Some(key), &[], &[], Vec::new())
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.text().await.ok()
+    }
+
     fn base_origin_and_path(&self, key: Option<&str>) -> (String, String, String) {
         let key_encoded = key.map(encode_s3_key).unwrap_or_default();
         if let Some(ep) = &self.config.endpoint {
@@ -168,7 +195,7 @@ impl S3MediaService {
     }
 
     /// Resolve credentials from env vars, `~/.aws/credentials`, or EC2 IMDSv2.
-    async fn resolve_credentials(&self) -> Result<AwsCredentials, AppError> {
+    pub(crate) async fn resolve_credentials(&self) -> Result<AwsCredentials, AppError> {
         if let (Ok(ak), Ok(sk)) = (
             std::env::var("AWS_ACCESS_KEY_ID"),
             std::env::var("AWS_SECRET_ACCESS_KEY"),
@@ -426,6 +453,7 @@ impl S3MediaService {
                     || rel_path.starts_with(".uploads/")
                     || rel_path.starts_with(".deleted/")
                     || rel_path.starts_with(".backups/")
+                    || rel_path.starts_with(".hls/")
                 {
                     continue;
                 }
@@ -967,7 +995,7 @@ fn canonical_query_string(params: &[(&str, &str)]) -> String {
         .join("&")
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     hex::encode(h.finalize())
@@ -979,12 +1007,22 @@ fn hmac_sha256(key: &[u8], msg: &[u8]) -> Vec<u8> {
     mac.finalize().into_bytes().to_vec()
 }
 
-fn sign_v4(secret: &str, date_stamp: &str, region: &str, string_to_sign: &str) -> String {
+pub(crate) fn sign_v4_for_service(
+    secret: &str,
+    date_stamp: &str,
+    region: &str,
+    service: &str,
+    string_to_sign: &str,
+) -> String {
     let k_date = hmac_sha256(format!("AWS4{}", secret).as_bytes(), date_stamp.as_bytes());
     let k_region = hmac_sha256(&k_date, region.as_bytes());
-    let k_service = hmac_sha256(&k_region, b"s3");
+    let k_service = hmac_sha256(&k_region, service.as_bytes());
     let k_signing = hmac_sha256(&k_service, b"aws4_request");
     hex::encode(hmac_sha256(&k_signing, string_to_sign.as_bytes()))
+}
+
+fn sign_v4(secret: &str, date_stamp: &str, region: &str, string_to_sign: &str) -> String {
+    sign_v4_for_service(secret, date_stamp, region, "s3", string_to_sign)
 }
 
 fn load_shared_credentials_file() -> Option<AwsCredentials> {

@@ -192,16 +192,11 @@ impl TranscodeSweeperService {
                     continue;
                 }
 
-                // Check if already 100% complete on disk with #EXT-X-ENDLIST
-                let q_dir = media.hls_quality_dir(roots, cache_dir, Some(label));
-                let q_pl = q_dir.join("playlist.m3u8");
-                if q_pl.is_file() {
-                    if let Ok(content) = std::fs::read_to_string(&q_pl) {
-                        if content.contains("#EXT-X-ENDLIST") {
-                            stats.skipped += 1;
-                            continue;
-                        }
-                    }
+                // Check if already 100% complete on disk or S3 with #EXT-X-ENDLIST
+                let base_hls_dir = media.hls_dir(roots, cache_dir);
+                if HlsService::is_quality_complete_with_s3(&base_hls_dir, label).await {
+                    stats.skipped += 1;
+                    continue;
                 }
 
                 let mode = format!("hls:{}", label);

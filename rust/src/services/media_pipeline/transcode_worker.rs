@@ -8,11 +8,13 @@ use crate::error::AppError;
 use crate::models::job::TranscodeJob;
 use crate::services::chunk_transcode::{
     ChunkTranscodeService, TranscodeChunk, DEFAULT_CHUNK_DURATION, MIN_COVERAGE_RATIO,
+    SEGMENTS_PER_CHUNK_STRIDE,
 };
 use crate::services::gpu_service::{GPUWorkerConfig, GpuBackend, GpuService};
 use crate::services::hls_service::HlsService;
 use crate::services::job_service::JobService;
 use crate::services::path_resolver::ResolvedMedia;
+use crate::services::s3_media::S3MediaService;
 use sqlx::PgPool;
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
@@ -310,6 +312,84 @@ fn select_workers_for_job(
     selected.cloned().into_iter().collect()
 }
 
+fn s3_hls_subpath(quality_label: &str, file_name: &str) -> String {
+    if quality_label.is_empty() || quality_label == "default" {
+        file_name.to_string()
+    } else {
+        format!("{}/{}", quality_label, file_name)
+    }
+}
+
+async fn upload_chunk_artifacts_to_s3(
+    base_hls_dir: &Path,
+    hls_dir: &Path,
+    quality_label: &str,
+    chunk: &TranscodeChunk,
+) -> Result<(), AppError> {
+    let Some(s3) = S3MediaService::global().await else {
+        return Ok(());
+    };
+    let Some(hash) = HlsService::hls_hash(base_hls_dir) else {
+        return Ok(());
+    };
+
+    let init_name = format!("init_chunk_{}.mp4", chunk.chunk_id);
+    let init_path = hls_dir.join(&init_name);
+    if init_path.is_file() {
+        let key = s3.hls_object_key(&hash, &s3_hls_subpath(quality_label, &init_name));
+        s3.put_object_file(&key, &init_path, "video/mp4").await?;
+    }
+
+    for seg_idx in chunk.start_seg..(chunk.start_seg + SEGMENTS_PER_CHUNK_STRIDE) {
+        let seg_m4s = format!("segment_{:06}.m4s", seg_idx);
+        let seg_path = hls_dir.join(&seg_m4s);
+        if seg_path.is_file() {
+            let key = s3.hls_object_key(&hash, &s3_hls_subpath(quality_label, &seg_m4s));
+            s3.put_object_file(&key, &seg_path, "video/iso.segment")
+                .await?;
+            continue;
+        }
+        let seg_ts = format!("segment_{:06}.ts", seg_idx);
+        let ts_path = hls_dir.join(&seg_ts);
+        if ts_path.is_file() {
+            let key = s3.hls_object_key(&hash, &s3_hls_subpath(quality_label, &seg_ts));
+            s3.put_object_file(&key, &ts_path, "video/mp2t").await?;
+        }
+    }
+    Ok(())
+}
+
+async fn sync_hls_playlists_to_s3(base_hls_dir: &Path, hls_dir: &Path, quality_label: &str) {
+    let Some(s3) = S3MediaService::global().await else {
+        return;
+    };
+    let Some(hash) = HlsService::hls_hash(base_hls_dir) else {
+        return;
+    };
+
+    let q_pl = hls_dir.join("playlist.m3u8");
+    if q_pl.is_file() {
+        let key = s3.hls_object_key(&hash, &s3_hls_subpath(quality_label, "playlist.m3u8"));
+        if let Err(err) = s3
+            .put_object_file(&key, &q_pl, "application/vnd.apple.mpegurl")
+            .await
+        {
+            warn!("Failed syncing HLS playlist {} to S3: {}", key, err);
+        }
+    }
+
+    let master_pl = base_hls_dir.join("master.m3u8");
+    if master_pl.is_file() {
+        let key = s3.hls_object_key(&hash, "master.m3u8");
+        if let Err(err) = s3
+            .put_object_file(&key, &master_pl, "application/vnd.apple.mpegurl")
+            .await
+        {
+            warn!("Failed syncing HLS master {} to S3: {}", key, err);
+        }
+    }
+}
+
 pub struct TranscodeWorker;
 
 impl TranscodeWorker {
@@ -565,7 +645,7 @@ impl TranscodeWorker {
         let use_dual_gpu = (is_4k_target && allow_4k_dual_gpu && dual_gpu_configured)
             || (dual_gpu_enabled && adapter_lane.is_none());
 
-        let workers = select_workers_for_job(
+        let mut workers = select_workers_for_job(
             &base_gpus,
             adapter_lane,
             use_dual_gpu,
@@ -573,6 +653,21 @@ impl TranscodeWorker {
             &effective_quality_label,
             is_4k,
         );
+
+        if workers.len() == 1 && workers[0].backend == GpuBackend::Cpu {
+            let cpu_slots = crate::config::cpu_chunk_workers();
+            if cpu_slots > 1 {
+                let template = workers[0].clone();
+                workers = (0..cpu_slots)
+                    .map(|idx| {
+                        let mut slot = template.clone();
+                        slot.adapter_id = idx as u32;
+                        slot.name = format!("CPU Encoder #{}", idx + 1);
+                        slot
+                    })
+                    .collect();
+            }
+        }
 
         if workers.is_empty() {
             return Err(AppError::Internal(format!(
@@ -699,12 +794,14 @@ impl TranscodeWorker {
         let base_hls_dir_clone = base_hls_dir.clone();
         let hls_dir_clone = hls_dir.clone();
         let playlist_path_clone = playlist_path.clone();
+        let effective_quality_for_progress = effective_quality_label.clone();
         let job_id = job.id;
         let worker_id_str = worker_id.to_string();
 
         let progress_updater_handle = tokio::spawn(async move {
             let mut rate_samples: Vec<(Instant, f64)> = Vec::new();
             rate_samples.push((start_time, initial_encoded));
+            let mut last_s3_synced_sec: f64 = -1.0;
 
             while !job_done_clone.load(Ordering::Relaxed) {
                 tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -778,6 +875,15 @@ impl TranscodeWorker {
 
                 if encoded_sec > 0.0 {
                     let _ = HlsService::update_master_playlist_file(&base_hls_dir_clone);
+                    if (encoded_sec - last_s3_synced_sec).abs() > 0.1 {
+                        sync_hls_playlists_to_s3(
+                            &base_hls_dir_clone,
+                            &hls_dir_clone,
+                            &effective_quality_for_progress,
+                        )
+                        .await;
+                        last_s3_synced_sec = encoded_sec;
+                    }
                 }
             }
         });
@@ -788,7 +894,9 @@ impl TranscodeWorker {
         for (w_idx, worker_cfg) in workers.iter().enumerate() {
             let worker_cfg = worker_cfg.clone();
             let v_input = ffmpeg_input.clone();
+            let b_dir = base_hls_dir.clone();
             let h_dir = hls_dir.clone();
+            let q_label = effective_quality_label.clone();
             let pids = active_pids.clone();
             let next_idx = next_chunk_idx.clone();
             let cancel = cancel_requested.clone();
@@ -852,8 +960,27 @@ impl TranscodeWorker {
                         break;
                     }
 
-                    // Inter-chunk thermal breather to prevent monotonic heat accumulation and VRM over-temp
-                    let base_breather_ms: u64 = if is_heavy_workload {
+                    if let Err(e) =
+                        upload_chunk_artifacts_to_s3(&b_dir, &h_dir, &q_label, chunk).await
+                    {
+                        error!(
+                            "Worker slot {} ({}) failed S3 upload for chunk {}: {:?}",
+                            w_idx, worker_cfg.name, chunk.chunk_id, e
+                        );
+                        let mut guard = err_slot.lock().await;
+                        if guard.is_none() {
+                            *guard = Some(e);
+                        }
+                        break;
+                    }
+
+                    // Inter-chunk thermal breather (for mobile GPUs; 0 on CPU servers unless overridden)
+                    let base_breather_ms: u64 = if worker_cfg.backend == GpuBackend::Cpu {
+                        std::env::var("MEDIA_SERVER_CHUNK_BREATHER_MS")
+                            .ok()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(0)
+                    } else if is_heavy_workload {
                         std::env::var("MEDIA_SERVER_4K_CHUNK_BREATHER_MS")
                             .ok()
                             .and_then(|v| v.parse().ok())
@@ -1015,6 +1142,24 @@ impl TranscodeWorker {
 
         let _ = ChunkTranscodeService::write_progress_file(&hls_dir, final_encoded, 1.0, true);
         let _ = HlsService::update_master_playlist_file(&base_hls_dir);
+        sync_hls_playlists_to_s3(&base_hls_dir, &hls_dir, &effective_quality_label).await;
+
+        if S3MediaService::global().await.is_some()
+            && matches!(
+                std::env::var("MEDIA_SERVER_CLEAN_LOCAL_HLS_AFTER_S3")
+                    .ok()
+                    .as_deref(),
+                Some("1" | "true" | "yes")
+            )
+        {
+            if let Err(err) = tokio::fs::remove_dir_all(&hls_dir).await {
+                warn!(
+                    "Failed to clean temporary worker HLS dir {:?}: {}",
+                    hls_dir, err
+                );
+            }
+        }
+
         JobService::complete(pool, job.id, worker_id).await?;
 
         info!("Job #{} successfully completed and published", job.id);

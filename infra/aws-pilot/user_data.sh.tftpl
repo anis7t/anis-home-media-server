@@ -65,6 +65,8 @@ services:
       POSTGRES_PASSWORD: $${POSTGRES_PASSWORD}
     volumes:
       - /opt/media-server/pgdata:/var/lib/postgresql
+    ports:
+      - "5432:5432"
     logging:
       driver: json-file
       options:
@@ -120,6 +122,8 @@ services:
       MEDIA_SERVER_STORAGE_PATHS: /cache
       MEDIA_SERVER_RUN_MIGRATIONS: "false"
       MEDIA_SERVER_TRANSCODE_PRESET: veryfast
+      MEDIA_SERVER_RUN_TRANSCODE_WORKER: "${run_transcode_worker}"
+      MEDIA_SERVER_BURST_WORKER_INSTANCE_ID: "${burst_worker_instance_id}"
     logging:
       driver: awslogs
       options:

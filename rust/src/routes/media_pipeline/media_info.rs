@@ -117,7 +117,7 @@ pub fn evaluate_direct_play_streams(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_quality_ladder(
+async fn build_quality_ladder(
     source_w: u32,
     source_h: u32,
     source_bitrate: u64,
@@ -174,18 +174,8 @@ fn build_quality_ladder(
             / source_h as u64) as u32;
         let even_w = scaled_w & !1;
 
-        let q_dir = media.hls_quality_dir(roots, cache_dir, Some(label));
-        let q_pl = q_dir.join("playlist.m3u8");
-        // Strict 100% completion requirement: only ready when #EXT-X-ENDLIST is present
-        let is_ready = if q_pl.is_file() {
-            if let Ok(c) = std::fs::read_to_string(&q_pl) {
-                c.contains("#EXT-X-ENDLIST")
-            } else {
-                false
-            }
-        } else {
-            false
-        };
+        let base_hls_dir = media.hls_dir(roots, cache_dir);
+        let is_ready = HlsService::is_quality_complete_with_s3(&base_hls_dir, label).await;
 
         let hls_url = Some(format!("/hls/{}/{}/playlist.m3u8", filename, label));
 
@@ -313,11 +303,11 @@ async fn build_media_info(
 
     let is_ready = if needs_tc {
         let hls_dir = media.hls_dir(&state.roots, &state.cache_dir);
-        if HlsService::is_hls_complete(&hls_dir) {
-            true
-        } else {
-            is_hls_ready(&hls_dir.join("playlist.m3u8"))
-        }
+        is_hls_ready(&hls_dir.join("playlist.m3u8"))
+            || HlsService::is_hls_complete_with_s3(&hls_dir).await
+            || HlsService::get_quality_playlist_from_s3(&hls_dir, None)
+                .await
+                .is_some()
     } else {
         true
     };
@@ -349,7 +339,8 @@ async fn build_media_info(
         &state.cache_dir,
         filename,
         direct_play,
-    );
+    )
+    .await;
 
     Ok(json!({
         "container": container,

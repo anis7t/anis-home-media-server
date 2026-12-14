@@ -1,0 +1,90 @@
+#!/bin/bash
+set -euo pipefail
+exec > >(tee /var/log/media-server-worker-bootstrap.log) 2>&1
+
+dnf install -y docker awscli
+systemctl enable --now docker
+mkdir -p /opt/media-server/worker-cache
+chown -R 10001:10001 /opt/media-server/worker-cache
+
+cat >/usr/local/bin/run-transcode-worker.sh <<'WORKER_EOF'
+#!/bin/bash
+set -uo pipefail
+
+AWS_REGION="${aws_region}"
+ECR_REPO="${ecr_repository_url}"
+ECR_REGISTRY="$${ECR_REPO%%/*}"
+
+# Wait up to 60s for network / SSM / Postgres readiness after boot
+for attempt in 1 2; do
+  PG_PASS="$(aws ssm get-parameter --region "$AWS_REGION" --name "${postgres_param_name}" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || true)"
+  IMAGE_REF="$(aws ssm get-parameter --region "$AWS_REGION" --name "${image_ref_param_name}" --query 'Parameter.Value' --output text 2>/dev/null || true)"
+  if [ -n "$PG_PASS" ] && [ -n "$IMAGE_REF" ]; then
+    break
+  fi
+  sleep 10
+done
+
+if [ -z "$PG_PASS" ] || [ -z "$IMAGE_REF" ]; then
+  echo "Failed to resolve SSM parameters; stopping worker instance."
+  shutdown -h now
+  exit 1
+fi
+
+umask 077
+cat >/opt/media-server/worker.env <<ENV_EOF
+AWS_REGION=${aws_region}
+MEDIA_SERVER_BASE_DIR=/app
+MEDIA_SERVER_MEDIA_ROOT=/media
+MEDIA_SERVER_CACHE_DIR=/cache
+MEDIA_SERVER_GPU_LOG_DIR=/tmp/gpu-logs
+MEDIA_SERVER_REQUIRE_HWINFO_FOR_4K=false
+MEDIA_SERVER_TRANSCODE_PRESET=veryfast
+MEDIA_SERVER_DATABASE_URL=postgresql://media_server:$${PG_PASS}@${api_private_ip}:5432/media_server
+MEDIA_SERVER_S3_BUCKET=${s3_bucket}
+MEDIA_SERVER_S3_REGION=${aws_region}
+MEDIA_SERVER_IDLE_EXIT_SECS=${worker_idle_exit_secs}
+MEDIA_SERVER_CPU_CHUNK_WORKERS=${worker_cpu_chunk_workers}
+MEDIA_SERVER_CPU_HEVC_10BIT=true
+MEDIA_SERVER_CLEAN_LOCAL_HLS_AFTER_S3=true
+MEDIA_SERVER_CLOUDFRONT_DOMAIN=${cloudfront_domain}
+MEDIA_SERVER_CLOUDFRONT_KEY_PAIR_ID=${cloudfront_key_pair_id}
+ENV_EOF
+chmod 0600 /opt/media-server/worker.env
+
+aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+docker pull "$IMAGE_REF"
+
+docker rm -f media-server-worker >/dev/null 2>&1 || true
+docker run --rm --name media-server-worker \
+  --env-file /opt/media-server/worker.env \
+  -v /opt/media-server/worker-cache:/cache \
+  --log-driver awslogs \
+  --log-opt awslogs-region="${aws_region}" \
+  --log-opt awslogs-group="/${project_name}/worker" \
+  --entrypoint /usr/local/bin/media-server-transcode-worker \
+  "$IMAGE_REF" || true
+
+rm -rf /opt/media-server/worker-cache/*
+docker image prune -f >/dev/null 2>&1 || true
+shutdown -h now
+WORKER_EOF
+chmod +x /usr/local/bin/run-transcode-worker.sh
+
+cat >/etc/systemd/system/media-server-worker.service <<'UNIT_EOF'
+[Unit]
+Description=Anis Media Server Burst Transcode Worker
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/run-transcode-worker.sh
+
+[Install]
+WantedBy=multi-user.target
+UNIT_EOF
+
+systemctl daemon-reload
+systemctl enable --now media-server-worker.service
