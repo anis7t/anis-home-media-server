@@ -69,3 +69,9 @@ variable "github_repo" {
   type        = string
   default     = "anis7t/anis-home-media-server"
 }
+
+variable "github_oidc_subjects" {
+  description = "Optional explicit GitHub OIDC sub patterns (supports immutable subject claims). Defaults to repo:<github_repo>:ref:refs/heads/main."
+  type        = list(string)
+  default     = []
+}
