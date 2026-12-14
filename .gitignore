@@ -124,6 +124,7 @@ docs/*ssh*
 docs/*SSH*
 *ssh*key*
 *.key
+*.pem
 
 # Terraform local state and provider cache
 .terraform/
