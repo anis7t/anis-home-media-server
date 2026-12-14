@@ -17,9 +17,15 @@ variable "instance_type" {
 }
 
 variable "ebs_size_gb" {
-  description = "Root gp3 EBS size in GiB for OS, Docker images, Postgres, and HLS/preview cache."
+  description = "Root gp3 EBS size in GiB for OS, Docker images, and Postgres."
   type        = number
   default     = 40
+}
+
+variable "cache_ebs_size_gb" {
+  description = "Optional dedicated gp3 EBS volume size in GiB for /opt/media-server/cache (0 disables separate cache volume)."
+  type        = number
+  default     = 0
 }
 
 variable "image_ref" {
