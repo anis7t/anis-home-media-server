@@ -545,6 +545,25 @@ resource "aws_eip" "api" {
   }
 }
 
+resource "aws_ebs_volume" "cache" {
+  count             = var.cache_ebs_size_gb > 0 ? 1 : 0
+  availability_zone = aws_instance.api.availability_zone
+  size              = var.cache_ebs_size_gb
+  type              = "gp3"
+  encrypted         = true
+
+  tags = {
+    Name = "${var.project_name}-cache"
+  }
+}
+
+resource "aws_volume_attachment" "cache" {
+  count       = var.cache_ebs_size_gb > 0 ? 1 : 0
+  device_name = "/dev/sdf"
+  volume_id   = aws_ebs_volume.cache[0].id
+  instance_id = aws_instance.api.id
+}
+
 # -----------------------------------------------------------------------------
 # Optional GitHub Actions OIDC IAM Role (zero static keys in GitHub Secrets)
 # -----------------------------------------------------------------------------

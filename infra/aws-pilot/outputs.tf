@@ -32,3 +32,8 @@ output "github_oidc_role_arn" {
   description = "IAM Role ARN for GitHub Actions OIDC image pushes."
   value       = var.enable_github_oidc ? aws_iam_role.github_actions[0].arn : null
 }
+
+output "cache_ebs_volume_id" {
+  description = "Dedicated /cache EBS volume ID (null when cache_ebs_size_gb = 0)."
+  value       = var.cache_ebs_size_gb > 0 ? aws_ebs_volume.cache[0].id : null
+}
