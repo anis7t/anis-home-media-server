@@ -95,14 +95,15 @@ jobs:
         run: |
           REMOTE_TAG="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
           docker tag "media-server-api:${IMAGE_TAG}" "$REMOTE_TAG"
-          docker push "$REMOTE_TAG"
-          DIGEST=$(aws ecr describe-images \
-            --region "${{ steps.meta.outputs.aws_region }}" \
-            --repository-name "$ECR_REPOSITORY" \
-            --image-ids "imageTag=${IMAGE_TAG}" \
-            --query 'imageDetails[0].imageDigest' \
-            --output text)
-          IMMUTABLE_REF="${ECR_REGISTRY}/${ECR_REPOSITORY}@${DIGEST}"
+          PUSH_OUT=$(docker push "$REMOTE_TAG")
+          echo "$PUSH_OUT"
+          IMMUTABLE_REF=$(docker image inspect --format '{{index .RepoDigests 0}}' "$REMOTE_TAG" 2>/dev/null || true)
+          if [ -z "$IMMUTABLE_REF" ]; then
+            DIGEST=$(echo "$PUSH_OUT" | grep -oE 'sha256:[0-9a-f]{64}' | tail -n 1)
+            IMMUTABLE_REF="${ECR_REGISTRY}/${ECR_REPOSITORY}@${DIGEST}"
+          else
+            DIGEST="${IMMUTABLE_REF##*@}"
+          fi
           echo "image_ref=$IMMUTABLE_REF" >> "$GITHUB_OUTPUT"
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
           echo "Pushed immutable image: $IMMUTABLE_REF"
