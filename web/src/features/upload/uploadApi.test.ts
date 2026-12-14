@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  completeS3Upload,
   initUpload,
   isSupportedMediaFile,
   sendChunk,
+  sendS3Part,
   UploadApiError,
   MAX_UPLOAD_BYTES,
 } from './uploadApi';
@@ -22,10 +24,12 @@ class FakeXhr {
   static last: FakeXhr | null = null;
   static nextStatus = 200;
   static nextBody: unknown = {};
+  static nextHeaders: Record<string, string> = {};
 
   upload = { onprogress: null as ((event: ProgressEvent) => void) | null };
   status = 200;
   responseText = '';
+  headers: Record<string, string> = {};
   timeout = 0;
   withCredentials = false;
   onload: (() => void) | null = null;
@@ -34,6 +38,13 @@ class FakeXhr {
   onabort: (() => void) | null = null;
   open = vi.fn();
   setRequestHeader = vi.fn();
+  getResponseHeader = vi.fn((name: string) => {
+    const target = name.toLowerCase();
+    for (const [k, v] of Object.entries(this.headers)) {
+      if (k.toLowerCase() === target) return v;
+    }
+    return null;
+  });
   abort = vi.fn(() => this.onabort?.());
   send = vi.fn(() => this.onload?.());
 
@@ -41,6 +52,7 @@ class FakeXhr {
     FakeXhr.last = this;
     this.status = FakeXhr.nextStatus;
     this.responseText = JSON.stringify(FakeXhr.nextBody);
+    this.headers = { ...FakeXhr.nextHeaders };
   }
 }
 
@@ -51,6 +63,7 @@ beforeEach(() => {
   FakeXhr.last = null;
   FakeXhr.nextStatus = 200;
   FakeXhr.nextBody = {};
+  FakeXhr.nextHeaders = {};
   vi.stubGlobal('XMLHttpRequest', FakeXhr);
 });
 
@@ -218,5 +231,57 @@ describe('uploadApi', () => {
       status: 409,
       currentOffset: 5,
     });
+  });
+
+  it('uploads an S3 part via PUT and extracts ETag', async () => {
+    FakeXhr.nextStatus = 200;
+    FakeXhr.nextHeaders = { ETag: '"part-etag-1"' };
+
+    const etag = await sendS3Part(
+      'https://bucket.s3.ap-southeast-2.amazonaws.com/Movie.mkv?partNumber=1&uploadId=u1',
+      new Blob(['part-bytes']),
+    );
+
+    expect(etag).toBe('"part-etag-1"');
+    expect(FakeXhr.last?.open).toHaveBeenCalledWith(
+      'PUT',
+      'https://bucket.s3.ap-southeast-2.amazonaws.com/Movie.mkv?partNumber=1&uploadId=u1',
+    );
+    expect(FakeXhr.last?.withCredentials).toBe(false);
+  });
+
+  it('rejects S3 part upload if ETag header is not exposed by CORS', async () => {
+    FakeXhr.nextStatus = 200;
+    FakeXhr.nextHeaders = {};
+
+    await expect(
+      sendS3Part('https://bucket.s3.ap-southeast-2.amazonaws.com/Movie.mkv', new Blob(['x'])),
+    ).rejects.toMatchObject({
+      name: 'UploadApiError',
+      status: 200,
+    });
+  });
+
+  it('completes an S3 multipart upload via /api/upload/s3/{id}/complete', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        success: true,
+        filename: 'Movie.mkv',
+        title: 'Movie',
+        needs_transcode: true,
+        details_url: '/movie/Movie.mkv',
+      }),
+    );
+
+    const res = await completeS3Upload('upload-s3-1', [
+      { part_number: 1, etag: '"e1"' },
+      { part_number: 2, etag: '"e2"' },
+    ]);
+
+    expect(res.success).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/upload/s3/upload-s3-1/complete',
+      expect.objectContaining({ method: 'POST' }),
+    );
   });
 });

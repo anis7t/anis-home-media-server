@@ -24,6 +24,39 @@ pub struct ChunkInitRequest {
     pub overwrite: Option<bool>,
 }
 
+/// Presigned S3 part upload target returned for direct-to-S3 multipart uploads.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresignedPart {
+    pub part_number: u32,
+    pub url: String,
+}
+
+/// Completed S3 part reported by the client to `POST /api/upload/s3/{id}/complete`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompletedS3Part {
+    pub part_number: u32,
+    pub etag: String,
+}
+
+/// Body of `POST /api/upload/s3/{id}/complete`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct S3CompleteRequest {
+    pub parts: Vec<CompletedS3Part>,
+}
+
+/// Body of `POST /api/upload/s3/{id}/parts`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct S3PartsRequest {
+    pub part_numbers: Vec<u32>,
+}
+
+/// Response of `POST /api/upload/s3/{id}/parts`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct S3PartsResponse {
+    pub success: bool,
+    pub parts: Vec<PresignedPart>,
+}
+
 /// Response of `POST /api/upload/chunk/init` and `GET /api/upload/chunk/{id}`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChunkStatusResponse {
@@ -33,6 +66,12 @@ pub struct ChunkStatusResponse {
     pub size: u64,
     pub offset: u64,
     pub chunk_size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concurrency: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<PresignedPart>>,
 }
 
 /// Response of `POST /api/upload/chunk/{id}`.
@@ -57,4 +96,8 @@ pub struct UploadManifest {
     pub title: Option<String>,
     #[serde(default)]
     pub overwrite: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3_upload_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3_key: Option<String>,
 }

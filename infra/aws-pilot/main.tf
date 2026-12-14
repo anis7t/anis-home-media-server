@@ -195,6 +195,18 @@ resource "aws_s3_bucket_cors_configuration" "media" {
     expose_headers  = ["Content-Length", "Content-Range", "Accept-Ranges"]
     max_age_seconds = 3600
   }
+
+  cors_rule {
+    allowed_headers = ["*"]
+    allowed_methods = ["PUT"]
+    allowed_origins = compact([
+      var.public_domain != "" ? "https://${var.public_domain}" : "",
+      "http://localhost:5173",
+      "http://127.0.0.1:8000",
+    ])
+    expose_headers  = ["ETag"]
+    max_age_seconds = 3600
+  }
 }
 
 resource "aws_cloudfront_origin_access_control" "media" {

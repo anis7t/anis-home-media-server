@@ -11,6 +11,16 @@ export const SUPPORTED_UPLOAD_EXTENSIONS = [
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024 * 1024;
 export const CHUNK_SIZE = 8 * 1024 * 1024;
 
+export interface PresignedPart {
+  readonly part_number: number;
+  readonly url: string;
+}
+
+export interface CompletedS3Part {
+  readonly part_number: number;
+  readonly etag: string;
+}
+
 export interface ChunkInit {
   readonly success: boolean;
   readonly upload_id: string;
@@ -18,6 +28,9 @@ export interface ChunkInit {
   readonly size: number;
   readonly offset: number;
   readonly chunk_size: number;
+  readonly mode?: 's3_multipart' | 'chunked';
+  readonly concurrency?: number;
+  readonly parts?: readonly PresignedPart[];
 }
 
 export interface ChunkAppend {
@@ -251,6 +264,88 @@ export async function completeUpload(
   return requestJson<UploadSuccess>(
     `/api/upload/chunk/${encodeURIComponent(uploadId)}/complete`,
     { method: 'POST', signal },
+    pin,
+  );
+}
+
+/**
+ * Upload one part directly to an S3 presigned URL via XHR PUT so the browser
+ * reports upload progress and reads the `ETag` response header.
+ */
+export function sendS3Part(
+  url: string,
+  chunk: Blob,
+  onProgress?: (progress: ChunkProgress) => void,
+  signal?: AbortSignal,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.withCredentials = false;
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress({ loaded: event.loaded, total: event.total });
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const etag = xhr.getResponseHeader('ETag')?.trim();
+        if (!etag) {
+          reject(
+            new UploadApiError(
+              xhr.status,
+              'S3 part upload succeeded but ETag header was not exposed by CORS.',
+            ),
+          );
+          return;
+        }
+        resolve(etag);
+        return;
+      }
+      reject(
+        new UploadApiError(
+          xhr.status,
+          `S3 part upload failed (${xhr.status})`,
+        ),
+      );
+    };
+
+    xhr.onerror = () =>
+      reject(new UploadApiError(0, 'Network error while uploading part to S3.'));
+    xhr.ontimeout = () =>
+      reject(new UploadApiError(0, 'S3 part upload request timed out.'));
+    xhr.onabort = () =>
+      reject(new DOMException('Upload cancelled', 'AbortError'));
+    xhr.timeout = 300_000;
+
+    const onSignalAbort = () => xhr.abort();
+    if (signal) {
+      if (signal.aborted) {
+        xhr.abort();
+        return;
+      }
+      signal.addEventListener('abort', onSignalAbort, { once: true });
+    }
+
+    xhr.send(chunk);
+  });
+}
+
+export async function completeS3Upload(
+  uploadId: string,
+  parts: readonly CompletedS3Part[],
+  pin?: string | null,
+  signal?: AbortSignal,
+): Promise<UploadSuccess> {
+  return requestJson<UploadSuccess>(
+    `/api/upload/s3/${encodeURIComponent(uploadId)}/complete`,
+    {
+      method: 'POST',
+      signal,
+      body: JSON.stringify({ parts }),
+    },
     pin,
   );
 }
