@@ -1,0 +1,113 @@
+name: Build & Push ECR Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      aws_region:
+        description: "AWS region for Amazon ECR"
+        required: false
+        default: ""
+      ecr_repository:
+        description: "Amazon ECR repository name"
+        required: false
+        default: ""
+      role_arn:
+        description: "AWS IAM Role ARN for GitHub OIDC (defaults to vars.AWS_ECR_ROLE_ARN)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-ecr:
+    name: Build & Push linux/amd64 Image to ECR
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve release parameters
+        id: meta
+        env:
+          INPUT_REGION: ${{ inputs.aws_region }}
+          VAR_REGION: ${{ vars.AWS_REGION }}
+          INPUT_REPO: ${{ inputs.ecr_repository }}
+          VAR_REPO: ${{ vars.ECR_REPOSITORY }}
+          INPUT_ROLE: ${{ inputs.role_arn }}
+          VAR_ROLE: ${{ vars.AWS_ECR_ROLE_ARN }}
+        run: |
+          REGION="${INPUT_REGION:-${VAR_REGION:-ap-southeast-2}}"
+          REPO="${INPUT_REPO:-${VAR_REPO:-media-server-pilot}}"
+          ROLE="${INPUT_ROLE:-$VAR_ROLE}"
+          if [ -z "$ROLE" ]; then
+            echo "Missing IAM role ARN: pass role_arn input or set repository variable AWS_ECR_ROLE_ARN."
+            exit 1
+          fi
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          echo "aws_region=$REGION" >> "$GITHUB_OUTPUT"
+          echo "ecr_repository=$REPO" >> "$GITHUB_OUTPUT"
+          echo "role_arn=$ROLE" >> "$GITHUB_OUTPUT"
+          echo "image_tag=sha-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Build Linux runtime container image (amd64)
+        run: |
+          docker build --platform linux/amd64 --target runtime -t "media-server-api:${{ steps.meta.outputs.image_tag }}" .
+
+      - name: Verify container image contract and secret hygiene
+        run: |
+          IMAGE_USER=$(docker image inspect -f '{{.Config.User}}' "media-server-api:${{ steps.meta.outputs.image_tag }}")
+          if [ "$IMAGE_USER" != "10001:10001" ]; then
+            echo "Unexpected image user: $IMAGE_USER (expected 10001:10001)"
+            exit 1
+          fi
+          IMAGE_ENV=$(docker image inspect -f '{{json .Config.Env}}' "media-server-api:${{ steps.meta.outputs.image_tag }}")
+          for forbidden in MEDIA_SERVER_SECRET MEDIA_SERVER_DATABASE_URL GOOGLE_CLIENT_SECRET TMDB_API_TOKEN AWS_SECRET_ACCESS_KEY 'E:\' 'D:\'; do
+            if echo "$IMAGE_ENV" | grep -Fq "$forbidden"; then
+              echo "Forbidden secret or host path found in image Env: $forbidden"
+              exit 1
+            fi
+          done
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ steps.meta.outputs.role_arn }}
+          aws-region: ${{ steps.meta.outputs.aws_region }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Tag and push immutable image to ECR
+        id: push
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ steps.meta.outputs.ecr_repository }}
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
+        run: |
+          REMOTE_TAG="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          docker tag "media-server-api:${IMAGE_TAG}" "$REMOTE_TAG"
+          docker push "$REMOTE_TAG"
+          DIGEST=$(aws ecr describe-images \
+            --region "${{ steps.meta.outputs.aws_region }}" \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=${IMAGE_TAG}" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+          IMMUTABLE_REF="${ECR_REGISTRY}/${ECR_REPOSITORY}@${DIGEST}"
+          echo "image_ref=$IMMUTABLE_REF" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Pushed immutable image: $IMMUTABLE_REF"
+          {
+            echo "### ECR Release"
+            echo "- **Tag:** \`$REMOTE_TAG\`"
+            echo "- **Immutable Ref:** \`$IMMUTABLE_REF\`"
+          } >> "$GITHUB_STEP_SUMMARY"
