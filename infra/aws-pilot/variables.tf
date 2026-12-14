@@ -91,7 +91,13 @@ variable "enable_transcode_worker" {
 variable "worker_instance_type" {
   description = "EC2 instance type for the burst transcode worker (linux/amd64)."
   type        = string
-  default     = "c7i.2xlarge"
+  default     = "c7i.8xlarge"
+}
+
+variable "worker_use_spot" {
+  description = "Run the burst transcode worker as a persistent stoppable EC2 Spot instance."
+  type        = bool
+  default     = true
 }
 
 variable "worker_ebs_size_gb" {
@@ -109,5 +115,11 @@ variable "worker_idle_exit_secs" {
 variable "worker_cpu_chunk_workers" {
   description = "Concurrent FFmpeg chunk workers on CPU-only multi-core worker nodes."
   type        = number
-  default     = 2
+  default     = 8
+}
+
+variable "worker_cpu_ffmpeg_threads" {
+  description = "FFmpeg/x265 threads per CPU chunk worker (e.g., 4 threads x 8 workers = 32 vCPUs on c7i.8xlarge)."
+  type        = number
+  default     = 4
 }

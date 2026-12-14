@@ -16,7 +16,7 @@ use crate::services::job_service::JobService;
 use crate::services::path_resolver::ResolvedMedia;
 use crate::services::s3_media::S3MediaService;
 use sqlx::PgPool;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -356,7 +356,203 @@ async fn upload_chunk_artifacts_to_s3(
             s3.put_object_file(&key, &ts_path, "video/mp2t").await?;
         }
     }
+
+    // Upload the chunk playlist last so its presence in S3 acts as an atomic
+    // commit marker for resuming partial jobs after worker restarts/Spot stops.
+    let chunk_pl_name = format!("chunk_{}.m3u8", chunk.chunk_id);
+    let chunk_pl_path = hls_dir.join(&chunk_pl_name);
+    if chunk_pl_path.is_file() {
+        let key = s3.hls_object_key(&hash, &s3_hls_subpath(quality_label, &chunk_pl_name));
+        s3.put_object_file(&key, &chunk_pl_path, "application/vnd.apple.mpegurl")
+            .await?;
+    }
     Ok(())
+}
+
+fn parse_chunk_playlist_segments(playlist_text: &str) -> Vec<String> {
+    playlist_text
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            !line.is_empty()
+                && !line.starts_with('#')
+                && (line.ends_with(".m4s") || line.ends_with(".ts"))
+                && !line.contains('/')
+                && !line.contains('\\')
+                && !line.contains("..")
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+fn chunk_s3_artifacts_complete(
+    chunk: &TranscodeChunk,
+    playlist_text: &str,
+    s3_files: &HashMap<String, u64>,
+) -> Option<Vec<String>> {
+    let segs = parse_chunk_playlist_segments(playlist_text);
+    if segs.is_empty() {
+        return None;
+    }
+    let mut needs_init = false;
+    for seg in &segs {
+        if seg.ends_with(".m4s") {
+            needs_init = true;
+        }
+        let seg_idx = seg
+            .strip_prefix("segment_")
+            .and_then(|s| s.strip_suffix(".m4s").or_else(|| s.strip_suffix(".ts")))
+            .and_then(|s| s.parse::<usize>().ok())?;
+        if seg_idx < chunk.start_seg || seg_idx >= chunk.start_seg + SEGMENTS_PER_CHUNK_STRIDE {
+            return None;
+        }
+        if s3_files.get(seg).copied().unwrap_or(0) == 0 {
+            return None;
+        }
+    }
+
+    let mut artifacts = Vec::with_capacity(segs.len() + 1);
+    if needs_init {
+        let init_name = format!("init_chunk_{}.mp4", chunk.chunk_id);
+        if s3_files.get(&init_name).copied().unwrap_or(0) == 0 {
+            return None;
+        }
+        artifacts.push(init_name);
+    }
+    artifacts.extend(segs);
+    Some(artifacts)
+}
+
+async fn hydrate_resumable_chunks_from_s3(
+    base_hls_dir: &Path,
+    hls_dir: &Path,
+    quality_label: &str,
+    all_chunks: &[TranscodeChunk],
+) -> usize {
+    let Some(s3) = S3MediaService::global().await else {
+        return 0;
+    };
+    let Some(hash) = HlsService::hls_hash(base_hls_dir) else {
+        return 0;
+    };
+
+    let prefix = {
+        let sub = s3_hls_subpath(quality_label, "");
+        let raw = s3.hls_object_key(&hash, &sub);
+        if raw.ends_with('/') {
+            raw
+        } else {
+            format!("{}/", raw)
+        }
+    };
+
+    let objects = match s3.list_prefix_objects(&prefix).await {
+        Ok(objs) => objs,
+        Err(err) => {
+            warn!(
+                "Failed listing S3 HLS prefix {} for resume: {}",
+                prefix, err
+            );
+            return 0;
+        }
+    };
+
+    let mut s3_files: HashMap<String, u64> = HashMap::new();
+    for obj in objects {
+        if let Some(rel) = obj.key.strip_prefix(&prefix) {
+            if !rel.is_empty() && !rel.contains('/') {
+                s3_files.insert(rel.to_string(), obj.size);
+            }
+        }
+    }
+
+    if !s3_files
+        .keys()
+        .any(|k| k.starts_with("chunk_") && k.ends_with(".m3u8"))
+    {
+        return 0;
+    }
+
+    let mut hydrated = 0usize;
+    let download_sem = Arc::new(tokio::sync::Semaphore::new(8));
+
+    for chunk in all_chunks {
+        if ChunkTranscodeService::chunk_output_ok(hls_dir, chunk) {
+            continue;
+        }
+        let chunk_pl_name = format!("chunk_{}.m3u8", chunk.chunk_id);
+        if s3_files.get(&chunk_pl_name).copied().unwrap_or(0) == 0 {
+            continue;
+        }
+
+        let pl_key = s3.hls_object_key(&hash, &s3_hls_subpath(quality_label, &chunk_pl_name));
+        let Ok(pl_bytes) = s3.get_object_bytes(&pl_key).await else {
+            continue;
+        };
+        let Ok(pl_text) = String::from_utf8(pl_bytes.clone()) else {
+            continue;
+        };
+        let Some(artifacts) = chunk_s3_artifacts_complete(chunk, &pl_text, &s3_files) else {
+            continue;
+        };
+
+        let mut join_set = tokio::task::JoinSet::new();
+        for file_name in artifacts {
+            let local_dest = hls_dir.join(&file_name);
+            let expected_size = s3_files.get(&file_name).copied().unwrap_or(0);
+            if let Ok(meta) = tokio::fs::metadata(&local_dest).await {
+                if meta.is_file() && meta.len() == expected_size && expected_size > 0 {
+                    continue;
+                }
+            }
+            let s3_ref = s3.clone();
+            let sem = download_sem.clone();
+            let key = s3.hls_object_key(&hash, &s3_hls_subpath(quality_label, &file_name));
+            join_set.spawn(async move {
+                let _permit = sem.acquire_owned().await.map_err(|e| {
+                    AppError::Internal(format!("S3 resume semaphore closed: {}", e))
+                })?;
+                s3_ref.download_object_to_file(&key, &local_dest).await
+            });
+        }
+
+        let mut download_ok = true;
+        while let Some(res) = join_set.join_next().await {
+            match res {
+                Ok(Ok(_)) => {}
+                Ok(Err(err)) => {
+                    warn!(
+                        "Failed hydrating chunk {} artifact from S3: {}",
+                        chunk.chunk_id, err
+                    );
+                    download_ok = false;
+                }
+                Err(err) => {
+                    warn!(
+                        "S3 resume download task panicked for chunk {}: {}",
+                        chunk.chunk_id, err
+                    );
+                    download_ok = false;
+                }
+            }
+        }
+        if !download_ok {
+            continue;
+        }
+
+        let local_pl = hls_dir.join(&chunk_pl_name);
+        if tokio::fs::write(&local_pl, &pl_bytes).await.is_err() {
+            continue;
+        }
+
+        if ChunkTranscodeService::chunk_output_ok(hls_dir, chunk) {
+            hydrated += 1;
+        } else {
+            let _ = tokio::fs::remove_file(&local_pl).await;
+        }
+    }
+
+    hydrated
 }
 
 async fn sync_hls_playlists_to_s3(base_hls_dir: &Path, hls_dir: &Path, quality_label: &str) {
@@ -488,7 +684,7 @@ impl TranscodeWorker {
             "Worker [{}] claimed job #{} ({})",
             worker_id, job.id, job.mode
         );
-        if let Err(e) = Self::execute_job(
+        let outcome = Self::execute_job(
             pool,
             roots,
             cache_dir,
@@ -497,11 +693,8 @@ impl TranscodeWorker {
             shutdown,
             Some(lane),
         )
-        .await
-        {
-            error!("Worker [{}] failed job #{}: {}", worker_id, job.id, e);
-            let _ = JobService::fail(pool, job.id, worker_id, &e.to_string()).await;
-        }
+        .await;
+        Self::handle_job_execution_outcome(pool, &job, worker_id, shutdown, outcome).await;
         Ok(true)
     }
 
@@ -523,17 +716,42 @@ impl TranscodeWorker {
             worker_id, job.id, job.filename, job.priority
         );
 
-        if let Err(e) =
-            Self::execute_job(pool, roots, cache_dir, worker_id, &job, shutdown, None).await
-        {
-            error!(
-                "Worker [{}] failed job #{} ({}): {}",
-                worker_id, job.id, job.filename, e
-            );
-            let _ = JobService::fail(pool, job.id, worker_id, &e.to_string()).await;
-        }
+        let outcome =
+            Self::execute_job(pool, roots, cache_dir, worker_id, &job, shutdown, None).await;
+        Self::handle_job_execution_outcome(pool, &job, worker_id, shutdown, outcome).await;
 
         Ok(true)
+    }
+
+    async fn handle_job_execution_outcome(
+        pool: &PgPool,
+        job: &TranscodeJob,
+        worker_id: &str,
+        shutdown: &AtomicBool,
+        outcome: Result<(), AppError>,
+    ) {
+        if let Err(e) = outcome {
+            if shutdown.load(Ordering::SeqCst) {
+                info!(
+                    "Worker [{}] interrupted by shutdown during job #{} ({}); re-queueing for resume",
+                    worker_id, job.id, job.filename
+                );
+                if let Err(requeue_err) =
+                    JobService::requeue_on_shutdown(pool, job.id, worker_id).await
+                {
+                    warn!(
+                        "Worker [{}] failed re-queueing interrupted job #{}: {}",
+                        worker_id, job.id, requeue_err
+                    );
+                }
+            } else {
+                error!(
+                    "Worker [{}] failed job #{} ({}): {}",
+                    worker_id, job.id, job.filename, e
+                );
+                let _ = JobService::fail(pool, job.id, worker_id, &e.to_string()).await;
+            }
+        }
     }
 
     /// Execute a claimed transcode job across multi-GPU chunk pipelines.
@@ -739,6 +957,20 @@ impl TranscodeWorker {
         let all_chunks = ChunkTranscodeService::plan_chunks(total_duration, DEFAULT_CHUNK_DURATION);
         if all_chunks.is_empty() {
             return Err(AppError::Internal("No chunks planned for video".into()));
+        }
+
+        let hydrated_from_s3 = hydrate_resumable_chunks_from_s3(
+            &base_hls_dir,
+            &hls_dir,
+            &effective_quality_label,
+            &all_chunks,
+        )
+        .await;
+        if hydrated_from_s3 > 0 {
+            info!(
+                "Job #{}: hydrated {} completed chunk(s) from S3 for resume",
+                job.id, hydrated_from_s3
+            );
         }
 
         // Filter out already rendered chunks
@@ -1727,5 +1959,48 @@ mod tests {
             false,
         );
         assert!(explicit_missing.is_empty());
+    }
+
+    #[test]
+    fn chunk_s3_artifacts_complete_validates_init_and_segment_bounds() {
+        let chunk = TranscodeChunk {
+            chunk_id: 2,
+            start_time: 120.0,
+            duration: 60.0,
+            start_seg: 64,
+            expected_segs: 15,
+        };
+        let playlist =
+            "#EXTM3U\n#EXTINF:4.000,\nsegment_000064.m4s\n#EXTINF:4.000,\nsegment_000065.m4s\n";
+
+        let mut s3_files = HashMap::new();
+        s3_files.insert("init_chunk_2.mp4".to_string(), 768);
+        s3_files.insert("segment_000064.m4s".to_string(), 1024);
+        s3_files.insert("segment_000065.m4s".to_string(), 2048);
+
+        let artifacts = chunk_s3_artifacts_complete(&chunk, playlist, &s3_files)
+            .expect("complete S3 chunk should validate");
+        assert_eq!(
+            artifacts,
+            vec![
+                "init_chunk_2.mp4".to_string(),
+                "segment_000064.m4s".to_string(),
+                "segment_000065.m4s".to_string(),
+            ]
+        );
+
+        // Missing segment invalidates resume for this chunk
+        let mut missing_seg = s3_files.clone();
+        missing_seg.remove("segment_000065.m4s");
+        assert!(chunk_s3_artifacts_complete(&chunk, playlist, &missing_seg).is_none());
+
+        // Missing init_chunk invalidates fMP4 resume
+        let mut missing_init = s3_files.clone();
+        missing_init.remove("init_chunk_2.mp4");
+        assert!(chunk_s3_artifacts_complete(&chunk, playlist, &missing_init).is_none());
+
+        // Out-of-stride segment or path traversal is rejected
+        let bad_playlist = "#EXTM3U\n../segment_000064.m4s\n";
+        assert!(chunk_s3_artifacts_complete(&chunk, bad_playlist, &s3_files).is_none());
     }
 }

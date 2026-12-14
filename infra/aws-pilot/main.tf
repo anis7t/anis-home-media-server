@@ -705,6 +705,17 @@ resource "aws_instance" "worker" {
   associate_public_ip_address          = true
   instance_initiated_shutdown_behavior = "stop"
 
+  dynamic "instance_market_options" {
+    for_each = var.worker_use_spot ? [1] : []
+    content {
+      market_type = "spot"
+      spot_options {
+        spot_instance_type             = "persistent"
+        instance_interruption_behavior = "stop"
+      }
+    }
+  }
+
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
@@ -722,20 +733,21 @@ resource "aws_instance" "worker" {
     Name = "${var.project_name}-worker-root"
   }
 
-  user_data_replace_on_change = false
+  user_data_replace_on_change = true
 
   user_data = templatefile("${path.module}/worker_user_data.sh.tftpl", {
-    aws_region               = var.aws_region
-    project_name             = var.project_name
-    ecr_repository_url       = aws_ecr_repository.api.repository_url
-    s3_bucket                = aws_s3_bucket.media.bucket
-    cloudfront_domain        = var.cloudfront_public_key_pem != "" ? aws_cloudfront_distribution.media[0].domain_name : ""
-    cloudfront_key_pair_id   = var.cloudfront_public_key_pem != "" ? aws_cloudfront_public_key.media[0].id : ""
-    api_private_ip           = aws_instance.api.private_ip
-    postgres_param_name      = aws_ssm_parameter.postgres_password.name
-    image_ref_param_name     = aws_ssm_parameter.image_ref.name
-    worker_idle_exit_secs    = var.worker_idle_exit_secs
-    worker_cpu_chunk_workers = var.worker_cpu_chunk_workers
+    aws_region                = var.aws_region
+    project_name              = var.project_name
+    ecr_repository_url        = aws_ecr_repository.api.repository_url
+    s3_bucket                 = aws_s3_bucket.media.bucket
+    cloudfront_domain         = var.cloudfront_public_key_pem != "" ? aws_cloudfront_distribution.media[0].domain_name : ""
+    cloudfront_key_pair_id    = var.cloudfront_public_key_pem != "" ? aws_cloudfront_public_key.media[0].id : ""
+    api_private_ip            = aws_instance.api.private_ip
+    postgres_param_name       = aws_ssm_parameter.postgres_password.name
+    image_ref_param_name      = aws_ssm_parameter.image_ref.name
+    worker_idle_exit_secs     = var.worker_idle_exit_secs
+    worker_cpu_chunk_workers  = var.worker_cpu_chunk_workers
+    worker_cpu_ffmpeg_threads = var.worker_cpu_ffmpeg_threads
   })
 
   tags = {

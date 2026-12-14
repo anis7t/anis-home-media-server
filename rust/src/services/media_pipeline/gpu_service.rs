@@ -239,37 +239,60 @@ impl GPUWorkerConfig {
                 let crf =
                     std::env::var("MEDIA_SERVER_TRANSCODE_CRF").unwrap_or_else(|_| "23".into());
                 let hevc_10bit = crate::config::cpu_hevc_10bit_enabled();
-                let use_hevc = is_4k || hevc_10bit;
-                let pix_fmt = if hevc_10bit { "yuv420p10le" } else { "yuv420p" };
-                let mut args = vec![
-                    "-vf".into(),
-                    format!("scale=-2:'min(ih,{})',format={}", height, pix_fmt),
-                    "-c:v".into(),
-                    if use_hevc {
-                        "libx265".into()
-                    } else {
-                        "libx264".into()
-                    },
-                ];
-                if use_hevc {
-                    args.push("-tag:v".into());
-                    args.push("hvc1".into());
-                }
-                if hevc_10bit {
-                    args.push("-profile:v".into());
-                    args.push("main10".into());
-                }
-                args.extend([
-                    "-preset".into(),
-                    preset,
-                    "-crf".into(),
-                    crf,
-                    "-pix_fmt".into(),
-                    pix_fmt.into(),
-                ]);
-                args
+                let thread_budget = crate::config::resolve_cpu_ffmpeg_threads();
+                Self::build_cpu_ffmpeg_video_args(height, &preset, &crf, hevc_10bit, thread_budget)
             }
         }
+    }
+
+    /// Build FFmpeg video encoder arguments for CPU (`libx264` / `libx265`) with
+    /// optional per-worker thread capping (`-threads` and x265 `pools`/`frame-threads`).
+    pub(crate) fn build_cpu_ffmpeg_video_args(
+        height: u32,
+        preset: &str,
+        crf: &str,
+        hevc_10bit: bool,
+        thread_budget: Option<usize>,
+    ) -> Vec<String> {
+        let is_4k = height >= 2160;
+        let use_hevc = is_4k || hevc_10bit;
+        let pix_fmt = if hevc_10bit { "yuv420p10le" } else { "yuv420p" };
+        let mut args = vec![
+            "-vf".into(),
+            format!("scale=-2:'min(ih,{})',format={}", height, pix_fmt),
+            "-c:v".into(),
+            if use_hevc {
+                "libx265".into()
+            } else {
+                "libx264".into()
+            },
+        ];
+        if use_hevc {
+            args.push("-tag:v".into());
+            args.push("hvc1".into());
+        }
+        if hevc_10bit {
+            args.push("-profile:v".into());
+            args.push("main10".into());
+        }
+        args.extend([
+            "-preset".into(),
+            preset.to_string(),
+            "-crf".into(),
+            crf.to_string(),
+            "-pix_fmt".into(),
+            pix_fmt.into(),
+        ]);
+        if let Some(threads) = thread_budget.filter(|&n| n > 0) {
+            args.push("-threads".into());
+            args.push(threads.to_string());
+            if use_hevc {
+                let frame_threads = threads.clamp(1, 3);
+                args.push("-x265-params".into());
+                args.push(format!("pools={threads}:frame-threads={frame_threads}"));
+            }
+        }
+        args
     }
 }
 
@@ -709,6 +732,35 @@ mod tests {
         let cv_1080 = args_1080.iter().position(|a| a == "-c:v").unwrap();
         assert_eq!(args_1080[cv_1080 + 1], "libx264");
         assert!(!args_1080.contains(&"-tag:v".to_string()));
+    }
+
+    #[test]
+    fn test_cpu_thread_budget_caps_ffmpeg_and_x265_pools() {
+        let hevc_args =
+            GPUWorkerConfig::build_cpu_ffmpeg_video_args(1080, "veryfast", "23", true, Some(4));
+        let threads_idx = hevc_args.iter().position(|a| a == "-threads").unwrap();
+        assert_eq!(hevc_args[threads_idx + 1], "4");
+        let x265_idx = hevc_args.iter().position(|a| a == "-x265-params").unwrap();
+        assert_eq!(hevc_args[x265_idx + 1], "pools=4:frame-threads=3");
+
+        let avc_args =
+            GPUWorkerConfig::build_cpu_ffmpeg_video_args(1080, "superfast", "23", false, Some(2));
+        let avc_threads_idx = avc_args.iter().position(|a| a == "-threads").unwrap();
+        assert_eq!(avc_args[avc_threads_idx + 1], "2");
+        assert!(!avc_args.contains(&"-x265-params".to_string()));
+
+        assert_eq!(
+            crate::config::resolve_cpu_ffmpeg_threads_with(None, 32, 8),
+            Some(4)
+        );
+        assert_eq!(
+            crate::config::resolve_cpu_ffmpeg_threads_with(Some(6), 32, 8),
+            Some(6)
+        );
+        assert_eq!(
+            crate::config::resolve_cpu_ffmpeg_threads_with(None, 32, 1),
+            None
+        );
     }
 
     #[test]

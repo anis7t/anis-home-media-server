@@ -417,13 +417,28 @@ impl S3MediaService {
 
     /// List all non-transient objects under the configured bucket/prefix.
     pub async fn list_objects(&self) -> Result<Vec<S3MediaObject>, AppError> {
+        let raw = self.list_prefix_objects(&self.config.prefix).await?;
+        Ok(raw
+            .into_iter()
+            .filter(|obj| {
+                !obj.rel_path.ends_with('/')
+                    && !obj.rel_path.starts_with(".uploads/")
+                    && !obj.rel_path.starts_with(".deleted/")
+                    && !obj.rel_path.starts_with(".backups/")
+                    && !obj.rel_path.starts_with(".hls/")
+            })
+            .collect())
+    }
+
+    /// List all objects under an exact S3 key prefix (including `.hls/`).
+    pub async fn list_prefix_objects(&self, prefix: &str) -> Result<Vec<S3MediaObject>, AppError> {
         let mut out = Vec::new();
         let mut continuation: Option<String> = None;
 
         loop {
             let mut query: Vec<(&str, &str)> = vec![("list-type", "2")];
-            if !self.config.prefix.is_empty() {
-                query.push(("prefix", &self.config.prefix));
+            if !prefix.is_empty() {
+                query.push(("prefix", prefix));
             }
             if let Some(ref token) = continuation {
                 query.push(("continuation-token", token));
@@ -446,17 +461,9 @@ impl S3MediaService {
 
             let parsed = parse_list_objects_v2_xml(&xml)?;
             for item in parsed.contents {
-                let Some(rel_path) = self.rel_from_key(&item.key) else {
-                    continue;
-                };
-                if rel_path.ends_with('/')
-                    || rel_path.starts_with(".uploads/")
-                    || rel_path.starts_with(".deleted/")
-                    || rel_path.starts_with(".backups/")
-                    || rel_path.starts_with(".hls/")
-                {
-                    continue;
-                }
+                let rel_path = self
+                    .rel_from_key(&item.key)
+                    .unwrap_or_else(|| item.key.clone());
                 out.push(S3MediaObject {
                     rel_path,
                     key: item.key,
@@ -707,21 +714,61 @@ impl S3MediaService {
     }
 
     pub async fn get_object_bytes(&self, key: &str) -> Result<Vec<u8>, AppError> {
-        let resp = self
-            .send_signed(Method::GET, Some(key), &[], &[], Vec::new())
-            .await?;
-        if !resp.status().is_success() {
-            return Err(AppError::NotFound(format!(
-                "S3 get_object '{}' failed ({})",
-                key,
-                resp.status()
-            )));
+        let mut last_err: Option<AppError> = None;
+        for attempt in 0..3u32 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt))).await;
+            }
+            match self
+                .send_signed(Method::GET, Some(key), &[], &[], Vec::new())
+                .await
+            {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if status.is_success() {
+                        let bytes = resp.bytes().await.map_err(|e| {
+                            AppError::Internal(format!("S3 read body failed: {}", e))
+                        })?;
+                        return Ok(bytes.to_vec());
+                    }
+                    if !status.is_server_error() && status.as_u16() != 429 {
+                        return Err(AppError::NotFound(format!(
+                            "S3 get_object '{}' failed ({})",
+                            key, status
+                        )));
+                    }
+                    last_err = Some(AppError::Internal(format!(
+                        "S3 get_object '{}' failed ({})",
+                        key, status
+                    )));
+                }
+                Err(err) => last_err = Some(err),
+            }
         }
-        let bytes = resp
-            .bytes()
+        Err(last_err.unwrap_or_else(|| AppError::Internal("S3 get_object failed".into())))
+    }
+
+    /// Download an S3 object to `dest` via a temporary sibling file and atomic rename.
+    pub async fn download_object_to_file(&self, key: &str, dest: &Path) -> Result<u64, AppError> {
+        let bytes = self.get_object_bytes(key).await?;
+        let len = bytes.len() as u64;
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent).await.map_err(|e| {
+                AppError::Internal(format!("Create parent dir for S3 download failed: {}", e))
+            })?;
+        }
+        let file_name = dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("s3-object");
+        let tmp_path = dest.with_file_name(format!(".{}.{}.tmp", file_name, std::process::id()));
+        tokio::fs::write(&tmp_path, &bytes).await.map_err(|e| {
+            AppError::Internal(format!("Write temporary S3 download failed: {}", e))
+        })?;
+        tokio::fs::rename(&tmp_path, dest)
             .await
-            .map_err(|e| AppError::Internal(format!("S3 read body failed: {}", e)))?;
-        Ok(bytes.to_vec())
+            .map_err(|e| AppError::Internal(format!("Finalize S3 download failed: {}", e)))?;
+        Ok(len)
     }
 
     pub async fn put_object_bytes(
@@ -730,24 +777,40 @@ impl S3MediaService {
         bytes: Vec<u8>,
         content_type: &str,
     ) -> Result<(), AppError> {
-        let resp = self
-            .send_signed(
-                Method::PUT,
-                Some(key),
-                &[],
-                &[("content-type", content_type)],
-                bytes,
-            )
-            .await?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            return Err(AppError::Internal(format!(
-                "S3 put_object '{}' failed ({}): {}",
-                key, status, text
-            )));
+        let mut last_err: Option<AppError> = None;
+        for attempt in 0..3u32 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt))).await;
+            }
+            match self
+                .send_signed(
+                    Method::PUT,
+                    Some(key),
+                    &[],
+                    &[("content-type", content_type)],
+                    bytes.clone(),
+                )
+                .await
+            {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if status.is_success() {
+                        return Ok(());
+                    }
+                    let text = resp.text().await.unwrap_or_default();
+                    let err = AppError::Internal(format!(
+                        "S3 put_object '{}' failed ({}): {}",
+                        key, status, text
+                    ));
+                    if !status.is_server_error() && status.as_u16() != 429 {
+                        return Err(err);
+                    }
+                    last_err = Some(err);
+                }
+                Err(err) => last_err = Some(err),
+            }
         }
-        Ok(())
+        Err(last_err.unwrap_or_else(|| AppError::Internal("S3 put_object failed".into())))
     }
 
     /// Initiate an S3 multipart upload and return its `UploadId`.
