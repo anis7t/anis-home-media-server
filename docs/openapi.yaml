@@ -1004,6 +1004,85 @@ paths:
         "404":
           description: Session not found.
 
+  /api/upload/s3/{upload_id}/parts:
+    post:
+      summary: Refresh Presigned S3 UploadPart URLs
+      description: Issues fresh SigV4 presigned PUT URLs for specified part numbers of an active S3 multipart upload session. Requires admin authorization.
+      operationId: postApiUploadS3Parts
+      parameters:
+        - $ref: '#/components/parameters/XAdminPinHeader'
+        - name: upload_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                part_numbers:
+                  type: array
+                  items:
+                    type: integer
+              required: [part_numbers]
+      responses:
+        "200":
+          description: Presigned UploadPart URLs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/S3PartsResponse'
+        "400":
+          description: Invalid part_numbers or session is not an S3 multipart upload.
+        "403":
+          description: Admin authorization required.
+        "404":
+          description: Session not found.
+
+  /api/upload/s3/{upload_id}/complete:
+    post:
+      summary: Complete Direct-to-S3 Multipart Upload
+      description: |
+        Calls S3 CompleteMultipartUpload using part numbers and ETags returned by
+        direct browser PUT uploads, inserts the fallback catalog row, and triggers a scan.
+        Requires admin authorization.
+      operationId: postApiUploadS3Complete
+      parameters:
+        - $ref: '#/components/parameters/XAdminPinHeader'
+        - name: upload_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                parts:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/CompletedS3Part'
+              required: [parts]
+      responses:
+        "200":
+          description: S3 multipart upload completed and indexed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadSuccessResponse'
+        "400":
+          description: Missing parts or non-S3 session.
+        "403":
+          description: Admin authorization required.
+        "404":
+          description: Session not found.
+
   /api/upload-subtitle/{filename}:
     post:
       summary: Upload Subtitle File with NLP Language Detection
@@ -2498,6 +2577,35 @@ components:
           type: string
       required: [success, filename, title, needs_transcode, details_url]
 
+    PresignedPart:
+      type: object
+      properties:
+        part_number:
+          type: integer
+        url:
+          type: string
+      required: [part_number, url]
+
+    CompletedS3Part:
+      type: object
+      properties:
+        part_number:
+          type: integer
+        etag:
+          type: string
+      required: [part_number, etag]
+
+    S3PartsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/PresignedPart'
+      required: [success, parts]
+
     ChunkInitResponse:
       type: object
       properties:
@@ -2513,6 +2621,15 @@ components:
           type: integer
         chunk_size:
           type: integer
+        mode:
+          type: string
+          enum: [chunked, s3_multipart]
+        concurrency:
+          type: integer
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/PresignedPart'
       required: [success, upload_id, filename, size, offset, chunk_size]
 
     ChunkStatusResponse:
@@ -2530,6 +2647,15 @@ components:
           type: integer
         chunk_size:
           type: integer
+        mode:
+          type: string
+          enum: [chunked, s3_multipart]
+        concurrency:
+          type: integer
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/PresignedPart'
       required: [success, upload_id, filename, size, offset, chunk_size]
 
     ChunkAppendResponse:
