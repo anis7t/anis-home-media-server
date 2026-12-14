@@ -6,6 +6,22 @@ Working branch: `main`
 
 ---
 
+## 2026-12-14 — Burst Worker Scaled to Spot `c7i.8xlarge` (8×4 Threads) + S3 Chunk Resume (PRs #38–#39)
+
+- **FFmpeg/x265 Thread Capping & CPU Worker Scaling (`config.rs`, `gpu_service.rs`, PR #38 `c10f147`):**
+  - Raised `cpu_chunk_workers()` (`MEDIA_SERVER_CPU_CHUNK_WORKERS`) clamp from `1..=8` to `1..=16`.
+  - Added `MEDIA_SERVER_CPU_FFMPEG_THREADS` (`cpu_ffmpeg_threads()`, `resolve_cpu_ffmpeg_threads()`) so multi-worker CPU hosts cap `-threads <N>` and `-x265-params pools=<N>:frame-threads=<min(N, 3)>` (auto-dividing host vCPUs across `cpu_chunk_workers` when unset), eliminating the `37`-threads-per-FFmpeg oversubscription observed on `c7i.2xlarge`.
+- **S3-Backed Chunk Resume & Shutdown Re-Queue (`s3_media.rs`, `job_service.rs`, `transcode_worker.rs`):**
+  - Added `S3MediaService::list_prefix_objects()`, `download_object_to_file()`, and 3-attempt transient retry on S3 GET/PUT requests.
+  - Updated `upload_chunk_artifacts_to_s3()` to upload `chunk_<id>.m3u8` last as an atomic commit marker, and added `hydrate_resumable_chunks_from_s3()` in `TranscodeWorker::execute_job()` to restore verified completed chunks (`chunk_<id>.m3u8` + `init_chunk_<id>.mp4` + all listed segments) before planning pending chunks.
+  - Added `JobService::requeue_on_shutdown()` so graceful SIGTERM / Spot stop returns running jobs to `queued` (preserving progress and refunding `attempts`) instead of marking them `failed`.
+- **Spot `c7i.8xlarge` AWS Rollout (`infra/aws-pilot/`, PRs #38–#39):**
+  - Upgraded `aws_instance.worker[0]` (`i-00258295781e33382`) to persistent stoppable Spot `c7i.8xlarge` (32 vCPU / 64 GiB RAM, `~$0.84/hr` while running, fitting inside `ap-southeast-2`'s 32-vCPU Spot quota), running `worker_cpu_chunk_workers = 8` × `worker_cpu_ffmpeg_threads = 4`.
+  - Fixed Spot `instance_initiated_shutdown_behavior` (`null` when `worker_use_spot = true`) and `aws_security_group.api` `lifecycle { ignore_changes = [ingress] }` in PR #39, pushed `sha-c10f147` to ECR, updated SSM `/media-server-pilot/IMAGE_REF` and `MEDIA_SERVER_BURST_WORKER_INSTANCE_ID` on `aws_instance.api` (`i-07d48c296711f6d44`).
+  - **Live Verification (`i-00258295781e33382`):** Claimed Job #6 (`hls:720p`, 126 chunks) across `8` concurrent `ffmpeg` workers at **`373%–390%` CPU** each (`~96%` of 32 vCPUs, `5,360 MiB` / `63,252 MiB` RAM), completing 60s chunks in **~30s per slot**.
+
+---
+
 ## 2026-12-14 — AWS Docker Cloud Staging Pilot, S3 Library Migration, Direct-to-S3 4× Multipart Upload, & Extracted `c7i.2xlarge` HEVC 10-Bit Transcode Microservice (PRs #31–#36)
 
 - **AWS Staging Infrastructure & OIDC Supply Chain (PRs #31–#34, `infra/aws-pilot/`):**
