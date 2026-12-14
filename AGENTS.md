@@ -28,9 +28,9 @@ The production backend is 100% native Rust (`:8000`), the frontend is a 100% Rea
 - **All proxy bridges are retired.** There is zero reverse proxying or hybrid hosting. All endpoints (`/api/*`, `/media/*`, `/hls/*`, `/subtitles/*`, `/poster/*`, `/auth/*`, `/manage/*`, `/download`) are served directly by Axum.
 - Keep the Flutter/Fire TV client working throughout; `/api/*` contract shapes must not change underneath it (guarded by `scripts/probe_android_api.py`).
 
-### 0.3 Always use the question tool, when the harness provides one
+### 0.3 Always use the question tool, when the harness provides one (Strict — Zero Exceptions)
 
-**Always use the harness's structured question tool (`ask_question`; OpenCode calls it `question`) if it is available.** Every request for user input — approval gates (including the plan approval in 0.1), open decisions a plan raises, clarifications, next-step choices, and any "which option?" prompt — MUST go through that tool instead of plain prose. Prose is the fallback only when no such tool exists, and then say so explicitly.
+**Always use the harness's structured question tool (`ask_question`; OpenCode calls it `question`) whenever it is available.** Every single turn that requests user input — approval gates (including the plan approval in 0.1), open decisions a plan raises, clarifications, next-step choices, or any "which option?" prompt — **MUST invoke that tool in the same turn**. **NEVER present options, choices, or questions in plain prose without calling `ask_question`.** Prose is the fallback ONLY when no structured question tool exists in the harness, and then state so explicitly.
 
 - **Assess current state first:** Before presenting options, inspect/assess the current repository, branch, test, and environment state so every choice reflects what is already built, pending, or blocked.
 - **Lead with a `(Recommended)` option:** Keep options concrete, distinct, and short, and place the carefully assessed best option first prefixed with `(Recommended)` (unless options are strictly equally preferable, still state why the first is recommended).
