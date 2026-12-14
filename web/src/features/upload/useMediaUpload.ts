@@ -1,12 +1,16 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   abortUpload,
+  completeS3Upload,
   completeUpload,
   initUpload,
   isSupportedMediaFile,
   MAX_UPLOAD_BYTES,
   sendChunk,
+  sendS3Part,
   UploadApiError,
+  type ChunkInit,
+  type CompletedS3Part,
   type UploadSuccess,
 } from './uploadApi';
 
@@ -54,6 +58,87 @@ function delay(ms: number): Promise<void> {
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
+}
+
+async function runS3MultipartUpload(
+  file: File,
+  init: ChunkInit,
+  startedAt: number,
+  signal: AbortSignal,
+  onProgressUpdate: (uploaded: number, speed: number) => void,
+): Promise<CompletedS3Part[]> {
+  const parts = init.parts ?? [];
+  if (parts.length === 0) {
+    throw new UploadApiError(500, 'Server returned no S3 upload parts.');
+  }
+
+  const partLoaded = new Float64Array(parts.length);
+  const completed: CompletedS3Part[] = new Array(parts.length);
+  let nextIndex = 0;
+
+  const reportAggregate = () => {
+    let totalLoaded = 0;
+    for (let i = 0; i < partLoaded.length; i += 1) {
+      totalLoaded += partLoaded[i] ?? 0;
+    }
+    const clamped = Math.min(totalLoaded, file.size);
+    const elapsed = Math.max((performance.now() - startedAt) / 1000, 0.001);
+    onProgressUpdate(clamped, clamped / elapsed);
+  };
+
+  const uploadOne = async (idx: number) => {
+    const part = parts[idx];
+    const startByte = (part.part_number - 1) * init.chunk_size;
+    const endByte = Math.min(startByte + init.chunk_size, file.size);
+    const blob = file.slice(startByte, endByte);
+
+    let attempt = 0;
+    while (true) {
+      if (signal.aborted) {
+        throw new DOMException('Upload cancelled', 'AbortError');
+      }
+      partLoaded[idx] = 0;
+      try {
+        const etag = await sendS3Part(
+          part.url,
+          blob,
+          (p) => {
+            partLoaded[idx] = p.loaded;
+            reportAggregate();
+          },
+          signal,
+        );
+        partLoaded[idx] = blob.size;
+        reportAggregate();
+        completed[idx] = { part_number: part.part_number, etag };
+        return;
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (
+          error instanceof UploadApiError &&
+          (error.status === 0 || error.status >= 500) &&
+          attempt < 2
+        ) {
+          attempt += 1;
+          await delay(750 * attempt);
+          continue;
+        }
+        throw error;
+      }
+    }
+  };
+
+  const workerCount = Math.max(1, Math.min(init.concurrency ?? 4, parts.length));
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      if (idx >= parts.length) return;
+      await uploadOne(idx);
+    }
+  });
+  await Promise.all(workers);
+  return completed;
 }
 
 /**
@@ -144,6 +229,53 @@ export function useMediaUpload() {
           controller.signal,
         );
         uploadIdRef.current = init.upload_id;
+
+        if (init.mode === 's3_multipart') {
+          const completedParts = await runS3MultipartUpload(
+            file,
+            init,
+            startedAt,
+            controller.signal,
+            (uploaded, speed) => {
+              setState((previous) => ({
+                ...previous,
+                uploadedBytes: uploaded,
+                progress: file.size > 0 ? Math.min(uploaded / file.size, 1) : 0,
+                speedBytesPerSecond: speed,
+                etaSeconds:
+                  speed > 0
+                    ? Math.max(0, (file.size - uploaded) / speed)
+                    : null,
+              }));
+            },
+          );
+
+          setState((previous) => ({
+            ...previous,
+            phase: 'processing',
+            progress: 1,
+            uploadedBytes: file.size,
+            etaSeconds: 0,
+          }));
+
+          const result = await completeS3Upload(
+            init.upload_id,
+            completedParts,
+            adminPin,
+            controller.signal,
+          );
+          uploadIdRef.current = null;
+          setState((previous) => ({
+            ...previous,
+            phase: 'success',
+            progress: 1,
+            uploadedBytes: file.size,
+            etaSeconds: 0,
+            result,
+          }));
+          return;
+        }
+
         let offset = init.offset;
         resumedFrom = offset;
 

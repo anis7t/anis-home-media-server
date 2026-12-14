@@ -525,6 +525,66 @@ impl S3MediaService {
         creds: &AwsCredentials,
         now: DateTime<Utc>,
     ) -> String {
+        self.presign_request_with_creds("GET", key, &[], expires_secs, creds, now)
+    }
+
+    /// Generate presigned S3 PUT URLs for a batch of multipart UploadPart numbers.
+    pub async fn presign_upload_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_numbers: &[u32],
+        expires_secs: u64,
+    ) -> Result<Vec<(u32, String)>, AppError> {
+        let creds = self.resolve_credentials().await?;
+        let now = Utc::now();
+        Ok(part_numbers
+            .iter()
+            .map(|&pn| {
+                (
+                    pn,
+                    self.presign_upload_part_with_creds(
+                        key,
+                        upload_id,
+                        pn,
+                        expires_secs,
+                        &creds,
+                        now,
+                    ),
+                )
+            })
+            .collect())
+    }
+
+    pub fn presign_upload_part_with_creds(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: u32,
+        expires_secs: u64,
+        creds: &AwsCredentials,
+        now: DateTime<Utc>,
+    ) -> String {
+        let pn = part_number.to_string();
+        self.presign_request_with_creds(
+            "PUT",
+            key,
+            &[("partNumber", &pn), ("uploadId", upload_id)],
+            expires_secs,
+            creds,
+            now,
+        )
+    }
+
+    pub fn presign_request_with_creds(
+        &self,
+        method: &str,
+        key: &str,
+        extra_query: &[(&str, &str)],
+        expires_secs: u64,
+        creds: &AwsCredentials,
+        now: DateTime<Utc>,
+    ) -> String {
         let (origin, host, path) = self.base_origin_and_path(Some(key));
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
         let date_stamp = now.format("%Y%m%d").to_string();
@@ -532,21 +592,23 @@ impl S3MediaService {
         let credential = format!("{}/{}", creds.access_key_id, scope);
         let expires_str = expires_secs.clamp(1, 604_800).to_string();
 
-        let mut query: Vec<(&str, &str)> = vec![
+        let mut query: Vec<(&str, &str)> = Vec::with_capacity(6 + extra_query.len());
+        query.extend_from_slice(&[
             ("X-Amz-Algorithm", "AWS4-HMAC-SHA256"),
             ("X-Amz-Credential", &credential),
             ("X-Amz-Date", &amz_date),
             ("X-Amz-Expires", &expires_str),
             ("X-Amz-SignedHeaders", "host"),
-        ];
+        ]);
         if let Some(token) = &creds.session_token {
             query.push(("X-Amz-Security-Token", token));
         }
+        query.extend_from_slice(extra_query);
         let canonical_query = canonical_query_string(&query);
         let canonical_headers = format!("host:{}\n", host);
         let canonical_request = format!(
-            "GET\n{}\n{}\n{}\nhost\nUNSIGNED-PAYLOAD",
-            path, canonical_query, canonical_headers
+            "{}\n{}\n{}\n{}\nhost\nUNSIGNED-PAYLOAD",
+            method, path, canonical_query, canonical_headers
         );
         let string_to_sign = format!(
             "AWS4-HMAC-SHA256\n{}\n{}\n{}",
@@ -660,23 +722,12 @@ impl S3MediaService {
         Ok(())
     }
 
-    /// Upload a local staged file to S3, using multipart upload for files > 64 MiB.
-    pub async fn put_object_file(
+    /// Initiate an S3 multipart upload and return its `UploadId`.
+    pub async fn create_multipart_upload(
         &self,
         key: &str,
-        local_path: &Path,
         content_type: &str,
-    ) -> Result<(), AppError> {
-        let meta = tokio::fs::metadata(local_path)
-            .await
-            .map_err(|e| AppError::Internal(format!("Stat staged file failed: {}", e)))?;
-        if meta.len() <= MULTIPART_THRESHOLD_BYTES {
-            let bytes = tokio::fs::read(local_path)
-                .await
-                .map_err(|e| AppError::Internal(format!("Read staged file failed: {}", e)))?;
-            return self.put_object_bytes(key, bytes, content_type).await;
-        }
-
+    ) -> Result<String, AppError> {
         let create_resp = self
             .send_signed(
                 Method::POST,
@@ -694,15 +745,84 @@ impl S3MediaService {
                 create_status, create_xml
             )));
         }
-        let upload_id = extract_xml_tag(&create_xml, "UploadId").ok_or_else(|| {
-            AppError::Internal("Missing UploadId in S3 multipart response".into())
-        })?;
+        extract_xml_tag(&create_xml, "UploadId")
+            .ok_or_else(|| AppError::Internal("Missing UploadId in S3 multipart response".into()))
+    }
+
+    /// Complete an S3 multipart upload given `(part_number, etag)` pairs.
+    pub async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: &[(u32, String)],
+    ) -> Result<(), AppError> {
+        let xml_body = build_complete_multipart_xml(parts);
+        let comp_resp = self
+            .send_signed(
+                Method::POST,
+                Some(key),
+                &[("uploadId", upload_id)],
+                &[("content-type", "application/xml")],
+                xml_body.into_bytes(),
+            )
+            .await?;
+        if !comp_resp.status().is_success() {
+            let st = comp_resp.status();
+            let text = comp_resp.text().await.unwrap_or_default();
+            return Err(AppError::Internal(format!(
+                "S3 CompleteMultipartUpload failed ({}): {}",
+                st, text
+            )));
+        }
+        Ok(())
+    }
+
+    /// Best-effort abort of an S3 multipart upload.
+    pub async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), AppError> {
+        let resp = self
+            .send_signed(
+                Method::DELETE,
+                Some(key),
+                &[("uploadId", upload_id)],
+                &[],
+                Vec::new(),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(AppError::Internal(format!(
+                "S3 AbortMultipartUpload failed ({}): {}",
+                st, text
+            )));
+        }
+        Ok(())
+    }
+
+    /// Upload a local staged file to S3, using multipart upload for files > 64 MiB.
+    pub async fn put_object_file(
+        &self,
+        key: &str,
+        local_path: &Path,
+        content_type: &str,
+    ) -> Result<(), AppError> {
+        let meta = tokio::fs::metadata(local_path)
+            .await
+            .map_err(|e| AppError::Internal(format!("Stat staged file failed: {}", e)))?;
+        if meta.len() <= MULTIPART_THRESHOLD_BYTES {
+            let bytes = tokio::fs::read(local_path)
+                .await
+                .map_err(|e| AppError::Internal(format!("Read staged file failed: {}", e)))?;
+            return self.put_object_bytes(key, bytes, content_type).await;
+        }
+
+        let upload_id = self.create_multipart_upload(key, content_type).await?;
 
         let mut file = tokio::fs::File::open(local_path)
             .await
             .map_err(|e| AppError::Internal(format!("Open staged file failed: {}", e)))?;
-        let mut completed_parts: Vec<(i32, String)> = Vec::new();
-        let mut part_number: i32 = 1;
+        let mut completed_parts: Vec<(u32, String)> = Vec::new();
+        let mut part_number: u32 = 1;
 
         let upload_res: Result<(), AppError> = async {
             loop {
@@ -753,45 +873,12 @@ impl S3MediaService {
         .await;
 
         if let Err(err) = upload_res {
-            let _ = self
-                .send_signed(
-                    Method::DELETE,
-                    Some(key),
-                    &[("uploadId", &upload_id)],
-                    &[],
-                    Vec::new(),
-                )
-                .await;
+            let _ = self.abort_multipart_upload(key, &upload_id).await;
             return Err(err);
         }
 
-        let mut xml_body = String::from("<CompleteMultipartUpload>");
-        for (pn, etag) in completed_parts {
-            xml_body.push_str(&format!(
-                "<Part><PartNumber>{}</PartNumber><ETag>{}</ETag></Part>",
-                pn, etag
-            ));
-        }
-        xml_body.push_str("</CompleteMultipartUpload>");
-
-        let comp_resp = self
-            .send_signed(
-                Method::POST,
-                Some(key),
-                &[("uploadId", &upload_id)],
-                &[("content-type", "application/xml")],
-                xml_body.into_bytes(),
-            )
-            .await?;
-        if !comp_resp.status().is_success() {
-            let st = comp_resp.status();
-            let text = comp_resp.text().await.unwrap_or_default();
-            return Err(AppError::Internal(format!(
-                "S3 CompleteMultipartUpload failed ({}): {}",
-                st, text
-            )));
-        }
-        Ok(())
+        self.complete_multipart_upload(key, &upload_id, &completed_parts)
+            .await
     }
 
     pub async fn copy_and_delete(&self, src_key: &str, dst_key: &str) -> Result<(), AppError> {
@@ -830,6 +917,21 @@ impl S3MediaService {
         }
         Ok(())
     }
+}
+
+fn build_complete_multipart_xml(parts: &[(u32, String)]) -> String {
+    let mut sorted = parts.to_vec();
+    sorted.sort_by_key(|(pn, _)| *pn);
+    let mut xml = String::from("<CompleteMultipartUpload>");
+    for (pn, etag) in sorted {
+        let clean = etag.trim().trim_matches('"');
+        xml.push_str(&format!(
+            "<Part><PartNumber>{}</PartNumber><ETag>\"{}\"</ETag></Part>",
+            pn, clean
+        ));
+    }
+    xml.push_str("</CompleteMultipartUpload>");
+    xml
 }
 
 fn encode_s3_key(key: &str) -> String {
@@ -1161,5 +1263,43 @@ mod tests {
         assert_eq!(page.contents[0].size, 1048576);
         assert_eq!(page.contents[0].etag, "abc123");
         assert!(page.contents[0].mtime_ns > 0);
+    }
+
+    #[test]
+    fn presign_upload_part_with_creds_builds_put_sigv4_query() {
+        let cfg = S3Config {
+            bucket: "my-media-bucket".to_string(),
+            region: "ap-southeast-2".to_string(),
+            prefix: String::new(),
+            endpoint: None,
+            cloudfront_domain: None,
+            cloudfront_key_pair_id: None,
+            cloudfront_private_key_pem: None,
+        };
+        let svc = S3MediaService::from_config(cfg);
+        let creds = AwsCredentials {
+            access_key_id: "AKIAIOSFODNN7EXAMPLE".to_string(),
+            secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_string(),
+            session_token: None,
+            expires_at: None,
+        };
+        let ts = Utc.with_ymd_and_hms(2026, 12, 14, 12, 0, 0).unwrap();
+        let url = svc.presign_upload_part_with_creds("Movie.mkv", "up-123", 3, 3600, &creds, ts);
+        assert!(
+            url.starts_with("https://my-media-bucket.s3.ap-southeast-2.amazonaws.com/Movie.mkv?")
+        );
+        assert!(url.contains("partNumber=3"));
+        assert!(url.contains("uploadId=up-123"));
+        assert!(url.contains("X-Amz-Signature="));
+    }
+
+    #[test]
+    fn complete_multipart_xml_sorts_parts_and_quotes_etags() {
+        let xml =
+            build_complete_multipart_xml(&[(2, "\"def\"".to_string()), (1, "abc".to_string())]);
+        assert_eq!(
+            xml,
+            "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>\"abc\"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>\"def\"</ETag></Part></CompleteMultipartUpload>"
+        );
     }
 }

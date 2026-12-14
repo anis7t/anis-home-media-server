@@ -1,7 +1,7 @@
 use crate::error::AppError;
 use crate::models::upload::{
-    ChunkAppendResponse, ChunkInitRequest, ChunkStatusResponse, UploadManifest,
-    UploadSuccessResponse,
+    ChunkAppendResponse, ChunkInitRequest, ChunkStatusResponse, PresignedPart, S3CompleteRequest,
+    S3PartsRequest, S3PartsResponse, UploadManifest, UploadSuccessResponse,
 };
 use crate::services::auth_service::AuthService;
 use crate::services::s3_media::S3MediaService;
@@ -23,6 +23,9 @@ use tokio::io::AsyncWriteExt;
 /// 256 MiB is the compatibility cap for the single-file route. Anything larger
 /// uses the resumable chunked route (8 MiB chunks, 25 GiB total).
 const SINGLE_UPLOAD_MAX: usize = 256 * 1024 * 1024;
+const S3_PART_SIZE: u64 = 16 * 1024 * 1024;
+const S3_CONCURRENCY: u32 = 4;
+const S3_PRESIGN_EXPIRES_SECS: u64 = 3600;
 
 #[derive(Clone)]
 pub struct UploadState {
@@ -54,6 +57,11 @@ pub fn build_upload_routes(state: UploadState) -> Router {
         .route(
             "/api/upload/chunk/{upload_id}/complete",
             post(complete_handler),
+        )
+        .route("/api/upload/s3/{upload_id}/parts", post(s3_parts_handler))
+        .route(
+            "/api/upload/s3/{upload_id}/complete",
+            post(s3_complete_handler),
         )
         .with_state(state)
 }
@@ -127,12 +135,77 @@ pub async fn init_handler(
     uploads::cleanup_stale(&state.upload_tmp, 24 * 60 * 60).await;
 
     let upload_id = AuthService::generate_random_token()?;
+    let overwrite = req.overwrite.unwrap_or(false);
+
+    if let Some(s3) = S3MediaService::global().await {
+        let target_path = state.upload_target_dir.join(&filename);
+        let rel_filename = uploads::relative_filename(&target_path, &state.media_root);
+        let s3_key = s3.object_key(&rel_filename);
+        let content_type = mime_guess::from_path(&filename)
+            .first_or_octet_stream()
+            .as_ref()
+            .to_string();
+        let s3_upload_id = s3.create_multipart_upload(&s3_key, &content_type).await?;
+        let total_parts = req.size.div_ceil(S3_PART_SIZE).max(1) as u32;
+        let part_numbers: Vec<u32> = (1..=total_parts).collect();
+        let signed = match s3
+            .presign_upload_parts(
+                &s3_key,
+                &s3_upload_id,
+                &part_numbers,
+                S3_PRESIGN_EXPIRES_SECS,
+            )
+            .await
+        {
+            Ok(urls) => urls,
+            Err(err) => {
+                let _ = s3.abort_multipart_upload(&s3_key, &s3_upload_id).await;
+                return Err(err);
+            }
+        };
+
+        let manifest = UploadManifest {
+            filename: filename.clone(),
+            size: req.size,
+            created_at: chrono::Utc::now().timestamp(),
+            title,
+            overwrite,
+            s3_upload_id: Some(s3_upload_id),
+            s3_key: Some(s3_key),
+        };
+        if let Err(err) = uploads::create_session(&state.upload_tmp, &upload_id, &manifest).await {
+            if let (Some(uid), Some(key)) = (&manifest.s3_upload_id, &manifest.s3_key) {
+                let _ = s3.abort_multipart_upload(key, uid).await;
+            }
+            return Err(err);
+        }
+
+        let parts = signed
+            .into_iter()
+            .map(|(part_number, url)| PresignedPart { part_number, url })
+            .collect();
+
+        return Ok(Json(ChunkStatusResponse {
+            success: true,
+            upload_id,
+            filename,
+            size: req.size,
+            offset: 0,
+            chunk_size: S3_PART_SIZE,
+            mode: Some("s3_multipart".to_string()),
+            concurrency: Some(S3_CONCURRENCY),
+            parts: Some(parts),
+        }));
+    }
+
     let manifest = UploadManifest {
         filename: filename.clone(),
         size: req.size,
         created_at: chrono::Utc::now().timestamp(),
         title,
-        overwrite: req.overwrite.unwrap_or(false),
+        overwrite,
+        s3_upload_id: None,
+        s3_key: None,
     };
 
     uploads::create_session(&state.upload_tmp, &upload_id, &manifest).await?;
@@ -144,6 +217,9 @@ pub async fn init_handler(
         size: req.size,
         offset: 0,
         chunk_size: uploads::CHUNK_SIZE,
+        mode: None,
+        concurrency: None,
+        parts: None,
     }))
 }
 
@@ -166,7 +242,17 @@ pub async fn status_handler(
         filename: manifest.filename,
         size: manifest.size,
         offset,
-        chunk_size: uploads::CHUNK_SIZE,
+        chunk_size: if manifest.s3_upload_id.is_some() {
+            S3_PART_SIZE
+        } else {
+            uploads::CHUNK_SIZE
+        },
+        mode: manifest
+            .s3_upload_id
+            .as_ref()
+            .map(|_| "s3_multipart".to_string()),
+        concurrency: manifest.s3_upload_id.as_ref().map(|_| S3_CONCURRENCY),
+        parts: None,
     }))
 }
 
@@ -230,8 +316,102 @@ pub async fn delete_handler(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_admin(&state, &headers).await?;
     uploads::validate_upload_id(&upload_id)?;
+    if let Ok(manifest) = uploads::read_manifest(&state.upload_tmp, &upload_id).await {
+        if let (Some(uid), Some(key)) = (manifest.s3_upload_id, manifest.s3_key) {
+            if let Some(s3) = S3MediaService::global().await {
+                let _ = s3.abort_multipart_upload(&key, &uid).await;
+            }
+        }
+    }
     uploads::abandon_session(&state.upload_tmp, &upload_id).await?;
     Ok(Json(json!({ "success": true })))
+}
+
+/// `POST /api/upload/s3/{upload_id}/parts` — refresh presigned UploadPart URLs.
+pub async fn s3_parts_handler(
+    State(state): State<UploadState>,
+    Path(upload_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<S3PartsRequest>,
+) -> Result<Json<S3PartsResponse>, AppError> {
+    require_admin(&state, &headers).await?;
+    uploads::validate_upload_id(&upload_id)?;
+    if req.part_numbers.is_empty() || req.part_numbers.len() > 10_000 {
+        return Err(AppError::BadRequest(
+            "Invalid part_numbers list".to_string(),
+        ));
+    }
+    let manifest = uploads::read_manifest(&state.upload_tmp, &upload_id).await?;
+    let (Some(s3_upload_id), Some(s3_key)) = (manifest.s3_upload_id, manifest.s3_key) else {
+        return Err(AppError::BadRequest(
+            "Upload session is not an S3 multipart upload".to_string(),
+        ));
+    };
+    let s3 = S3MediaService::global()
+        .await
+        .ok_or_else(|| AppError::Internal("S3MediaService is not configured".to_string()))?;
+    let signed = s3
+        .presign_upload_parts(
+            &s3_key,
+            &s3_upload_id,
+            &req.part_numbers,
+            S3_PRESIGN_EXPIRES_SECS,
+        )
+        .await?;
+    Ok(Json(S3PartsResponse {
+        success: true,
+        parts: signed
+            .into_iter()
+            .map(|(part_number, url)| PresignedPart { part_number, url })
+            .collect(),
+    }))
+}
+
+/// `POST /api/upload/s3/{upload_id}/complete`
+pub async fn s3_complete_handler(
+    State(state): State<UploadState>,
+    Path(upload_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<S3CompleteRequest>,
+) -> Result<Json<UploadSuccessResponse>, AppError> {
+    require_admin(&state, &headers).await?;
+    uploads::validate_upload_id(&upload_id)?;
+    if req.parts.is_empty() {
+        return Err(AppError::BadRequest(
+            "At least one uploaded part is required".to_string(),
+        ));
+    }
+
+    let manifest = uploads::read_manifest(&state.upload_tmp, &upload_id).await?;
+    let (Some(s3_upload_id), Some(s3_key)) = (&manifest.s3_upload_id, &manifest.s3_key) else {
+        return Err(AppError::BadRequest(
+            "Upload session is not an S3 multipart upload".to_string(),
+        ));
+    };
+    let s3 = S3MediaService::global()
+        .await
+        .ok_or_else(|| AppError::Internal("S3MediaService is not configured".to_string()))?;
+
+    let parts: Vec<(u32, String)> = req
+        .parts
+        .into_iter()
+        .map(|p| (p.part_number, p.etag))
+        .collect();
+    s3.complete_multipart_upload(s3_key, s3_upload_id, &parts)
+        .await?;
+
+    let _ = uploads::abandon_session(&state.upload_tmp, &upload_id).await;
+
+    let target_path = state.upload_target_dir.join(&manifest.filename);
+    let rel_filename = uploads::relative_filename(&target_path, &state.media_root);
+    let response = insert_fallback_and_scan(
+        &state,
+        &rel_filename,
+        &manifest.filename,
+        manifest.title.as_deref(),
+    )
+    .await;
+    Ok(Json(response))
 }
 
 /// `POST /api/upload/chunk/{upload_id}/complete`
@@ -276,6 +456,15 @@ async fn build_success(
         s3.put_object_file(&key, target, &content_type).await?;
         let _ = tokio::fs::remove_file(target).await;
     }
+    Ok(insert_fallback_and_scan(state, &filename, original_name, title_override).await)
+}
+
+async fn insert_fallback_and_scan(
+    state: &UploadState,
+    filename: &str,
+    original_name: &str,
+    title_override: Option<&str>,
+) -> UploadSuccessResponse {
     let (parsed_title, year) = uploads::parse_title_year(original_name);
     let title = title_override
         .map(uploads::sanitize_title)
@@ -295,7 +484,7 @@ async fn build_success(
         ON CONFLICT (filename) DO NOTHING
         "#,
     )
-    .bind(&filename)
+    .bind(filename)
     .bind(&title)
     .bind(year)
     .bind(added_at)
@@ -311,14 +500,14 @@ async fn build_success(
 
     let _ = (state.scan_trigger.as_ref())();
 
-    Ok(UploadSuccessResponse {
+    UploadSuccessResponse {
         success: true,
-        filename: filename.clone(),
+        filename: filename.to_string(),
         title,
         year,
         needs_transcode: uploads::needs_transcode(original_name),
         details_url: format!("/movie/{}", filename),
-    })
+    }
 }
 
 /// `POST /api/upload` — compatibility route for a single multipart file. The
