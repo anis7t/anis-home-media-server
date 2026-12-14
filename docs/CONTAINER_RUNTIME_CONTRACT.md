@@ -84,7 +84,8 @@ When `MEDIA_SERVER_S3_BUCKET` is configured, media originals reside in Amazon S3
 | `MEDIA_SERVER_RUN_TRANSCODE_WORKER` | `true` (default) runs in-process worker; `false` delegates transcode jobs to external `media-server-transcode-worker` containers |
 | `MEDIA_SERVER_BURST_WORKER_INSTANCE_ID` | Optional EC2 instance ID woken via idempotent SigV4 `ec2:StartInstances` whenever jobs are enqueued |
 | `MEDIA_SERVER_IDLE_EXIT_SECS` | Idle timeout (seconds, `0` = stay running) before standalone `media-server-transcode-worker` exits cleanly |
-| `MEDIA_SERVER_CPU_CHUNK_WORKERS` | Concurrent FFmpeg chunk worker slots on CPU-only multi-core hosts (`1..=8`, e.g., `2` on `c7i.2xlarge`) |
+| `MEDIA_SERVER_CPU_CHUNK_WORKERS` | Concurrent FFmpeg chunk worker slots on CPU-only multi-core hosts (`1..=16`, e.g., `8` on `c7i.8xlarge`) |
+| `MEDIA_SERVER_CPU_FFMPEG_THREADS` | Optional FFmpeg/x265 thread cap per CPU chunk worker (`1..=64`; auto-divides host vCPUs across `MEDIA_SERVER_CPU_CHUNK_WORKERS` when unset, e.g., `4` on `c7i.8xlarge`) |
 | `MEDIA_SERVER_CPU_HEVC_10BIT` | `true` enables opt-in 10-bit HEVC (`libx265`, `main10`, `yuv420p10le`, `hvc1`) encoding across all CPU tiers |
 | `MEDIA_SERVER_CLEAN_LOCAL_HLS_AFTER_S3` | `true` removes worker-local temporary HLS chunks once final S3 `.hls/<hash>/` playlists are synced |
 

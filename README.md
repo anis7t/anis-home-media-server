@@ -272,15 +272,20 @@ cd rust && cargo build --release && cd ..
 
 ---
 
-## Container Pilot
+## Container Pilot & AWS Staging
 
-An isolated Docker Compose setup and Helm Kubernetes pilot are available for
-Linux containers. The pilot uses CPU transcoding and separate database/media
-storage; it does not replace the Windows production services.
+An isolated Docker Compose setup, Helm Kubernetes pilot, and AWS EC2/S3 staging
+pilot ([`infra/aws-pilot/`](infra/aws-pilot/)) are available for Linux
+containers without affecting the Windows production services.
 
-Start at [docs/CONTAINER_DEPLOYMENT.md](docs/CONTAINER_DEPLOYMENT.md). The Helm
-chart and cluster setup instructions are in
-[deploy/helm/media-server/README.md](deploy/helm/media-server/README.md).
+- **AWS Burst Transcoding:** Offloads `transcode_jobs` to an auto-waking,
+  auto-stopping persistent Spot `c7i.8xlarge` worker (`32` vCPUs, `8` concurrent
+  10-bit `libx265` chunk workers × `4` bounded FFmpeg/x265 threads via
+  `MEDIA_SERVER_CPU_CHUNK_WORKERS` / `MEDIA_SERVER_CPU_FFMPEG_THREADS`), with
+  S3-backed chunk resume and graceful shutdown re-queueing.
+- **Guides:** Start at [docs/CONTAINER_DEPLOYMENT.md](docs/CONTAINER_DEPLOYMENT.md),
+  [infra/aws-pilot/README.md](infra/aws-pilot/README.md), and
+  [deploy/helm/media-server/README.md](deploy/helm/media-server/README.md).
 
 ---
 

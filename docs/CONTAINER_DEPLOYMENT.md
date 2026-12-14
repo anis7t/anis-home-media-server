@@ -90,7 +90,7 @@ kubectl exec deploy/media-server -- /usr/local/bin/media-server-api repair-hls
   - Executed isolated Compose smoke test (`-p media-server-smoke`, `MEDIA_DOCKER_HTTP_PORT=18000`, disposable `.docker/smoke-media` MKV with embedded SRT): `/readyz` returned `200`, `/api/subtitles/smoke_test.mkv` returned `200 OK` (`embedded_2.vtt`), and `/seek-preview/smoke_test.mkv/thumb_00000.jpg` returned `200` (`7,633` bytes), followed by full `down -v` cleanup.
   - GitHub Actions PR [#28](https://github.com/anis7t/anis-home-media-server/pull/28) passed `Container Image & Helm Contract` (`3m 58s`) alongside Rust, React, Flutter, and Gitleaks checks.
 
-## AWS EC2 Staging Pilot & Burst Transcode Worker (`2026-12-14`, PRs #31–#36)
+## AWS EC2 Staging Pilot & Burst Transcode Worker (`2026-12-14`, PRs #31–#39)
 
 Live cloud staging infrastructure is provisioned in `ap-southeast-2` via [`infra/aws-pilot/`](../infra/aws-pilot/) (`staging.anisparvez.in`) while preserving local Windows services untouched:
 
@@ -100,9 +100,9 @@ Live cloud staging infrastructure is provisioned in `ap-southeast-2` via [`infra
 - **S3 Library Storage, Parallel Uploads & Pre-Seeded HLS (`media-server-pilot-media-8ff2bf28`):**
   - Full `31`-film / `21`-subtitle library (`90.43 GiB`) synced to S3 alongside `20/20` pre-seeded Windows AMF HLS caches unpacked onto the `150 GB` `/cache` EBS volume (`105 GB` used / `35 GB` free).
   - Direct-to-S3 Presigned Multipart Upload (PR #35, `a43572d`) uploads `16 MiB` parts across `4` concurrent XHR `PUT` streams directly to S3 (`~20.1 MB/s` verified on a `2.13 GB` `.mkv`, vs `~1.5 MB/s` sequential single-stream through Caddy/Axum).
-- **Extracted Burst Transcode Microservice (`media-server-transcode-worker`, PR #36, `f1a194a`):**
-  - `media-server-api` invokes `ec2:StartInstances` (`burst_worker.rs`) whenever a job enters `transcode_jobs`, waking `c7i.2xlarge` (`8` Intel Xeon vCPUs, `16 GiB` RAM, `20 GB` gp3 EBS) in ~24s.
-  - The worker pulls the pinned `/media-server-pilot/IMAGE_REF` tag, claims `transcode_jobs` over SG-restricted `:5432` Postgres, encodes `2` concurrent 10-bit HEVC (`libx265`, `main10`, `yuv420p10le`, `hvc1`) chunk pipelines (`804.8%` CPU, `1.62×` real-time on 1080p HEVC), publishes `.hls/<hash>/...` to S3, and stops itself after `600s` idle (`instance_initiated_shutdown_behavior = "stop"`).
+- **Extracted Burst Transcode Microservice (`media-server-transcode-worker`, PRs #36, #38–#39):**
+  - `media-server-api` invokes `ec2:StartInstances` (`burst_worker.rs`) whenever a job enters `transcode_jobs`, waking the persistent stoppable Spot `c7i.8xlarge` worker (`32` Intel Xeon vCPUs, `64 GiB` RAM, `20 GB` gp3 EBS).
+  - The worker pulls the pinned `/media-server-pilot/IMAGE_REF` tag, claims `transcode_jobs` over SG-restricted `:5432` Postgres, encodes `8` concurrent 10-bit HEVC (`libx265`, `main10`, `yuv420p10le`, `hvc1`) chunk pipelines capped at `4` FFmpeg/x265 threads each (`373%–390%` CPU per worker, ~30s per 60s chunk per slot), publishes `.hls/<hash>/...` to S3 (with S3-backed chunk resume and shutdown re-queueing), and stops itself after `600s` idle.
   - `/hls/*` on `media-server-api` serves pre-seeded EBS caches directly and falls back to S3 playlists + `302` presigned S3 segment redirects for burst-transcoded titles.
 - **Pending AWS Item:** CloudFront OAC distribution creation remains paused until AWS Support approves CloudFront verification for project `025579956958`; S3 presigned GET URLs (`302 -> 206`) serve staging in the interim.
 
@@ -204,7 +204,7 @@ loopback origin before enabling OAuth.
 
 ## Current limitations
 
-- The Linux containers use software CPU encoders (`libx264` 8-bit by default; opt-in 10-bit `libx265` via `MEDIA_SERVER_CPU_HEVC_10BIT=true`). Cloud `G`/`VT` GPU instances (`L-DB2E81BA = 0` in `ap-southeast-2`) await an AWS Support quota increase; high-throughput cloud transcoding currently uses the on-demand `c7i.2xlarge` CPU burst worker.
+- The Linux containers use software CPU encoders (`libx264` 8-bit by default; opt-in 10-bit `libx265` via `MEDIA_SERVER_CPU_HEVC_10BIT=true`). Cloud `G`/`VT` GPU instances (`L-DB2E81BA = 0` in `ap-southeast-2`) await an AWS Support quota increase; high-throughput cloud transcoding currently uses the persistent stoppable Spot `c7i.8xlarge` CPU burst worker (`8` chunk workers × `4` threads).
 - DLNA discovery and cast playback depend on LAN networking (`hostNetwork` / home server) rather than cloud EC2 hosts.
 - The image excludes Android APK update artifacts unless `MEDIA_SERVER_UPDATES_DIR`
   is explicitly mounted or `updates/<channel>/` is placed under `MEDIA_SERVER_BASE_DIR`.
