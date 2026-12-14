@@ -88,6 +88,14 @@ pub fn cpu_chunk_workers() -> usize {
         .unwrap_or(1)
 }
 
+/// Whether `GpuBackend::Cpu` should encode HLS video as 10-bit HEVC (`libx265`, `main10`, `yuv420p10le`).
+pub fn cpu_hevc_10bit_enabled() -> bool {
+    parse_bool_flag(
+        std::env::var("MEDIA_SERVER_CPU_HEVC_10BIT").ok().as_deref(),
+        false,
+    )
+}
+
 fn parse_bool_flag(raw: Option<&str>, default: bool) -> bool {
     let Some(val) = raw else {
         return default;

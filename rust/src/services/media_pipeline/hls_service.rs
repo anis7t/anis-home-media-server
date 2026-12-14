@@ -293,14 +293,24 @@ impl HlsService {
         let mut streams = Vec::new();
 
         // 1. Collect published tiered streams
+        let hevc_10bit = crate::config::cpu_hevc_10bit_enabled();
         for (label, w, h, bandwidth, codecs) in Self::STANDARD_QUALITIES {
             let q_pl = base_hls_dir.join(label).join("playlist.m3u8");
             if q_pl.is_file() {
                 if let Ok(content) = std::fs::read_to_string(&q_pl) {
                     if content.contains("segment_") {
+                        let effective_codecs = if hevc_10bit {
+                            if *h >= 2160 {
+                                "hvc1.2.4.L153.B0,mp4a.40.2"
+                            } else {
+                                "hvc1.2.4.L123.B0,mp4a.40.2"
+                            }
+                        } else {
+                            *codecs
+                        };
                         streams.push(format!(
                             "#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={}x{},CODECS=\"{}\"\n{}/playlist.m3u8",
-                            bandwidth, w, h, codecs, label
+                            bandwidth, w, h, effective_codecs, label
                         ));
                     }
                 }
