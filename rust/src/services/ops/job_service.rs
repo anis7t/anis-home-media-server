@@ -350,6 +350,32 @@ impl JobService {
         Ok(res.rows_affected() > 0)
     }
 
+    /// Re-queue a running job interrupted by graceful worker shutdown (e.g., Spot stop),
+    /// preserving recorded progress and refunding the attempt counter.
+    pub async fn requeue_on_shutdown(
+        pool: &PgPool,
+        id: i64,
+        owner: &str,
+    ) -> Result<bool, AppError> {
+        let res = sqlx::query(
+            r#"
+            UPDATE transcode_jobs
+               SET status = 'queued',
+                   error = 'Interrupted by worker shutdown; re-queued',
+                   attempts = GREATEST(0, attempts - 1),
+                   lease_owner = NULL,
+                   lease_expires_at = NULL,
+                   updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND lease_owner = $2 AND status = 'running'
+            "#,
+        )
+        .bind(id)
+        .bind(owner)
+        .execute(pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
     pub async fn fail(pool: &PgPool, id: i64, owner: &str, error: &str) -> Result<bool, AppError> {
         let is_thermal = crate::services::gpu_thermal::is_thermal_safeguard_error(error);
         let error_msg =

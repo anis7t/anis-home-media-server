@@ -681,6 +681,61 @@ async fn test_transcode_sweeper_canceled_job_recovery() {
 }
 
 #[tokio::test]
+async fn test_requeue_on_shutdown_preserves_progress_and_refunds_attempt() {
+    let _lock = acquire_global_lock().await;
+    let pool = pool().await;
+    purge(&pool).await;
+
+    let filename = unique_filename("requeue");
+    JobService::enqueue(&pool, &filename, "hls:1080p", false)
+        .await
+        .unwrap();
+    let claimed = JobService::claim_next(&pool, "worker-spot-a", 300)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claimed.attempts, 1);
+
+    JobService::update_progress(
+        &pool,
+        claimed.id,
+        "worker-spot-a",
+        Some(42.5),
+        Some(1.8),
+        None,
+        Some(900.0),
+    )
+    .await
+    .unwrap();
+
+    // Wrong owner cannot re-queue.
+    assert!(
+        !JobService::requeue_on_shutdown(&pool, claimed.id, "wrong-worker")
+            .await
+            .unwrap()
+    );
+    // Owning worker re-queues cleanly without losing progress or burning attempts.
+    assert!(
+        JobService::requeue_on_shutdown(&pool, claimed.id, "worker-spot-a")
+            .await
+            .unwrap()
+    );
+
+    let requeued = JobService::get_by_id(&pool, claimed.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(requeued.status, "queued");
+    assert_eq!(requeued.attempts, 0);
+    assert_eq!(requeued.progress, Some(42.5));
+    assert_eq!(requeued.lease_owner, None);
+    assert_eq!(requeued.lease_expires_at, None);
+
+    purge(&pool).await;
+    pool.close().await;
+}
+
+#[tokio::test]
 async fn test_suite_leaves_no_residue() {
     let _lock = acquire_global_lock().await;
     let pool = pool().await;

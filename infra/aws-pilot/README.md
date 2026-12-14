@@ -1,9 +1,9 @@
 # AWS Staging Pilot ($100 / 2–3 Month Credit Target)
 
-This Terraform configuration provisions the AWS staging pilot designed to stay within **~$20–$28/month** on `$100` AWS credits (with `c7i.2xlarge` transcode bursts costing `~$0.34/hr` only while jobs run):
+This Terraform configuration provisions the AWS staging pilot designed to stay within **~$20–$28/month** on `$100` AWS credits (with persistent stoppable Spot `c7i.8xlarge` transcode bursts costing `~$0.84/hr` only while jobs run):
 
 - **1× API EC2 (`t3.small`, `linux/amd64`, `40 GB` root + optional `150 GB` `cache_ebs_size_gb` `gp3` EBS):** Runs Docker + PostgreSQL `18.4` (`:5432` exposed strictly to `worker-sg`) + one-shot `migrate` (`media-server-api migrate`) + `media-server-api` (`MEDIA_SERVER_RUN_MIGRATIONS=false`, `MEDIA_SERVER_RUN_TRANSCODE_WORKER=false`, `/readyz` gated) + Caddy TLS (`public_domain` HTTPS + optional edge `basic_auth`).
-- **1× Dedicated Burst Transcode Worker EC2 (`c7i.2xlarge`, 8 vCPU / 16 GiB RAM, `20 GB` `gp3` root EBS, auto-stop on idle):** Woken automatically by `media-server-api` (`ec2:StartInstances` via `MEDIA_SERVER_BURST_WORKER_INSTANCE_ID`), pulls the pinned `/<project>/IMAGE_REF` tag from SSM, runs `media-server-transcode-worker` across `worker_cpu_chunk_workers` (`2`) concurrent 10-bit `libx265` pipelines (`MEDIA_SERVER_CPU_HEVC_10BIT=true`), publishes `.hls/<hash>/...` to S3, and stops itself (`shutdown -h now`) after `worker_idle_exit_secs` (`600s`) idle (`$0` compute while stopped).
+- **1× Dedicated Burst Transcode Worker EC2 (`c7i.8xlarge` persistent stoppable Spot, 32 vCPU / 64 GiB RAM, `20 GB` `gp3` root EBS, auto-stop on idle):** Woken automatically by `media-server-api` (`ec2:StartInstances` via `MEDIA_SERVER_BURST_WORKER_INSTANCE_ID`), pulls the pinned `/<project>/IMAGE_REF` tag from SSM, runs `media-server-transcode-worker` across `worker_cpu_chunk_workers` (`8`) concurrent 10-bit `libx265` pipelines capped at `worker_cpu_ffmpeg_threads` (`4`) threads each (`MEDIA_SERVER_CPU_HEVC_10BIT=true`), publishes `.hls/<hash>/...` to S3 (with S3-backed chunk resume across restarts/Spot stops), and stops itself (`shutdown -h now`) after `worker_idle_exit_secs` (`600s`) idle (`$0` compute while stopped).
 - **Private Amazon S3 bucket (`media-server-pilot-media-*`):** Stores the full media library (`90+ GiB`), sidecar subtitles, and burst-transcoded `.hls/<hash>/` outputs. Configured with scoped `PUT` CORS (`allowed_origins = ["https://<public_domain>", ...]`, `expose_headers = ["ETag"]`) so browsers upload `16 MiB` × `4` parallel streams directly to S3, and an optional **Amazon CloudFront (OAC)** distribution (`1 TB/month` free internet egress tier once AWS Support verifies the account).
 - **Amazon ECR + GitHub Actions OIDC (`.github/workflows/ecr-release.yml`):** Immutable `sha-<short>` builds pushed keyless via OIDC (`enable_github_oidc = true`, `github_oidc_subjects` supporting GitHub's immutable OIDC claims).
 - **AWS Budgets:** Email alerts at `62.5%` (`$25`) and `100%` (`$40`).
@@ -26,10 +26,12 @@ This Terraform configuration provisions the AWS staging pilot designed to stay w
 | `public_domain` | `""` | Subdomain (e.g. `staging.anisparvez.in`) for Caddy Let's Encrypt HTTPS & S3 `PUT` CORS |
 | `cloudfront_public_key_pem` | `""` | RSA public key PEM enabling CloudFront OAC signed URLs once AWS Support verifies CloudFront |
 | `enable_transcode_worker` | `true` | Provision the auto-waking/auto-stopping burst transcode worker EC2 node |
-| `worker_instance_type` | `"c7i.2xlarge"` | Burst worker instance type (`8` Xeon vCPUs, On-Demand) |
+| `worker_instance_type` | `"c7i.8xlarge"` | Burst worker instance type (`32` Xeon vCPUs, persistent Spot) |
+| `worker_use_spot` | `true` | Run burst worker as persistent stoppable EC2 Spot instance |
 | `worker_ebs_size_gb` | `20` | Burst worker root `gp3` EBS volume (GiB) |
 | `worker_idle_exit_secs` | `600` | Idle seconds before burst worker exits & stops its EC2 instance |
-| `worker_cpu_chunk_workers` | `2` | Concurrent FFmpeg chunk workers per job on the burst node |
+| `worker_cpu_chunk_workers` | `8` | Concurrent FFmpeg chunk workers per job on the burst node |
+| `worker_cpu_ffmpeg_threads` | `4` | FFmpeg/x265 threads per CPU chunk worker |
 | `github_oidc_subjects` | `[]` | Explicit OIDC `sub` patterns (supports immutable `repo:<owner>@<id>:...` claims) |
 
 ## Usage

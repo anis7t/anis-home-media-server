@@ -84,8 +84,41 @@ pub fn cpu_chunk_workers() -> usize {
     std::env::var("MEDIA_SERVER_CPU_CHUNK_WORKERS")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
-        .map(|n| n.clamp(1, 8))
+        .map(|n| n.clamp(1, 16))
         .unwrap_or(1)
+}
+
+/// Optional explicit FFmpeg/x265 thread count per CPU chunk worker (`MEDIA_SERVER_CPU_FFMPEG_THREADS`).
+pub fn cpu_ffmpeg_threads() -> Option<usize> {
+    std::env::var("MEDIA_SERVER_CPU_FFMPEG_THREADS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .map(|n| n.clamp(1, 64))
+}
+
+/// Resolve the per-worker CPU FFmpeg thread budget from an explicit override or
+/// by evenly dividing `host_vcpus` across `chunk_workers` when multi-worker CPU
+/// chunking is active.
+pub fn resolve_cpu_ffmpeg_threads_with(
+    explicit: Option<usize>,
+    host_vcpus: usize,
+    chunk_workers: usize,
+) -> Option<usize> {
+    if let Some(n) = explicit {
+        return Some(n.clamp(1, 64));
+    }
+    if chunk_workers > 1 && host_vcpus > 0 {
+        return Some((host_vcpus / chunk_workers).max(1));
+    }
+    None
+}
+
+/// Resolve the per-worker CPU FFmpeg thread budget for this host.
+pub fn resolve_cpu_ffmpeg_threads() -> Option<usize> {
+    let host_vcpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(0);
+    resolve_cpu_ffmpeg_threads_with(cpu_ffmpeg_threads(), host_vcpus, cpu_chunk_workers())
 }
 
 /// Whether `GpuBackend::Cpu` should encode HLS video as 10-bit HEVC (`libx265`, `main10`, `yuv420p10le`).
