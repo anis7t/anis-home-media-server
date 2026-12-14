@@ -1,55 +1,67 @@
 # AWS Staging Pilot ($100 / 2–3 Month Credit Target)
 
-This Terraform configuration provisions a single-replica AWS staging pilot designed to stay within **~$20–$24/month** on `$100` AWS credits over 2–3 months:
+This Terraform configuration provisions the AWS staging pilot designed to stay within **~$20–$28/month** on `$100` AWS credits (with `c7i.2xlarge` transcode bursts costing `~$0.34/hr` only while jobs run):
 
-- **1× EC2 (`t3.small`, `linux/amd64`, 40 GB `gp3` EBS)** running Docker + PostgreSQL 18.4 + one-shot `migrate` (`media-server-api migrate`) + `media-server-api` (`MEDIA_SERVER_RUN_MIGRATIONS=false`, `/readyz` gated) + Caddy TLS (no EKS `$73/mo` control plane, no `$32/mo` NAT Gateway, no `$18/mo` ALB).
-- **Private Amazon S3 bucket** for the ~180 GB media library (`~$4.14/mo`), fronted by **Amazon CloudFront (OAC)** (`1 TB/month` free internet egress tier).
-- **Amazon ECR** (immutable tags, 5-image lifecycle retention) + **GitHub Actions OIDC** role.
-- **AWS Budgets** alerts at `62.5%` (`$25`) and `100%` (`$40`).
+- **1× API EC2 (`t3.small`, `linux/amd64`, `40 GB` root + optional `150 GB` `cache_ebs_size_gb` `gp3` EBS):** Runs Docker + PostgreSQL `18.4` (`:5432` exposed strictly to `worker-sg`) + one-shot `migrate` (`media-server-api migrate`) + `media-server-api` (`MEDIA_SERVER_RUN_MIGRATIONS=false`, `MEDIA_SERVER_RUN_TRANSCODE_WORKER=false`, `/readyz` gated) + Caddy TLS (`public_domain` HTTPS + optional edge `basic_auth`).
+- **1× Dedicated Burst Transcode Worker EC2 (`c7i.2xlarge`, 8 vCPU / 16 GiB RAM, `20 GB` `gp3` root EBS, auto-stop on idle):** Woken automatically by `media-server-api` (`ec2:StartInstances` via `MEDIA_SERVER_BURST_WORKER_INSTANCE_ID`), pulls the pinned `/<project>/IMAGE_REF` tag from SSM, runs `media-server-transcode-worker` across `worker_cpu_chunk_workers` (`2`) concurrent 10-bit `libx265` pipelines (`MEDIA_SERVER_CPU_HEVC_10BIT=true`), publishes `.hls/<hash>/...` to S3, and stops itself (`shutdown -h now`) after `worker_idle_exit_secs` (`600s`) idle (`$0` compute while stopped).
+- **Private Amazon S3 bucket (`media-server-pilot-media-*`):** Stores the full media library (`90+ GiB`), sidecar subtitles, and burst-transcoded `.hls/<hash>/` outputs. Configured with scoped `PUT` CORS (`allowed_origins = ["https://<public_domain>", ...]`, `expose_headers = ["ETag"]`) so browsers upload `16 MiB` × `4` parallel streams directly to S3, and an optional **Amazon CloudFront (OAC)** distribution (`1 TB/month` free internet egress tier once AWS Support verifies the account).
+- **Amazon ECR + GitHub Actions OIDC (`.github/workflows/ecr-release.yml`):** Immutable `sha-<short>` builds pushed keyless via OIDC (`enable_github_oidc = true`, `github_oidc_subjects` supporting GitHub's immutable OIDC claims).
+- **AWS Budgets:** Email alerts at `62.5%` (`$25`) and `100%` (`$40`).
 
-> **Region Note:** Set `aws_region` to your AWS project's assigned Region (e.g. `ap-southeast-2` or `ap-south-1` in `~/.aws/config`), and set `AWS_PROFILE` if using a named CLI profile (`ahms-aws-project`).
+> **Region Note:** Set `aws_region` to your AWS project's assigned Region (e.g. `ap-southeast-2` in `~/.aws/config`), and set `AWS_PROFILE` if using a named CLI profile (`ahms-aws-project`).
+>
+> **Terraform + `aws login` Note:** `hashicorp/aws` does not natively read `~/.aws/config` `login_session` tokens. Export short-term STS env vars before running `terraform plan` / `apply`:
+> ```powershell
+> aws configure export-credentials --profile ahms-aws-project --format env-no-export |
+>   ForEach-Object { $k, $v = $_ -split '=', 2; Set-Item -Path "Env:$k" -Value $v }
+> ```
+
+## Key Variables (`variables.tf`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `aws_region` | `"ap-south-1"` | Target AWS region (set `ap-southeast-2` for active pilot) |
+| `instance_type` | `"t3.small"` | Always-on API/Postgres/Caddy host |
+| `cache_ebs_size_gb` | `0` | Dedicated `/opt/media-server/cache` `gp3` volume (`150` on active pilot) |
+| `public_domain` | `""` | Subdomain (e.g. `staging.anisparvez.in`) for Caddy Let's Encrypt HTTPS & S3 `PUT` CORS |
+| `cloudfront_public_key_pem` | `""` | RSA public key PEM enabling CloudFront OAC signed URLs once AWS Support verifies CloudFront |
+| `enable_transcode_worker` | `true` | Provision the auto-waking/auto-stopping burst transcode worker EC2 node |
+| `worker_instance_type` | `"c7i.2xlarge"` | Burst worker instance type (`8` Xeon vCPUs, On-Demand) |
+| `worker_ebs_size_gb` | `20` | Burst worker root `gp3` EBS volume (GiB) |
+| `worker_idle_exit_secs` | `600` | Idle seconds before burst worker exits & stops its EC2 instance |
+| `worker_cpu_chunk_workers` | `2` | Concurrent FFmpeg chunk workers per job on the burst node |
+| `github_oidc_subjects` | `[]` | Explicit OIDC `sub` patterns (supports immutable `repo:<owner>@<id>:...` claims) |
 
 ## Usage
 
 ```powershell
-# 1. Authenticate AWS CLI locally (short-term auto-rotating credentials; requires AWS CLI >= 2.32.0)
+# 1. Authenticate AWS CLI locally & export ephemeral credentials for Terraform
 $env:AWS_PROFILE = "ahms-aws-project"
 aws login --profile $env:AWS_PROFILE
 $region = aws configure get region --profile $env:AWS_PROFILE
+aws configure export-credentials --profile $env:AWS_PROFILE --format env-no-export |
+  ForEach-Object { $k, $v = $_ -split '=', 2; Set-Item -Path "Env:$k" -Value $v }
 
-# 2. (Recommended) Generate a CloudFront RSA keypair in gitignored secrets/
+# 2. (Optional, once CloudFront is verified) Generate CloudFront RSA keypair in gitignored secrets/
 openssl genrsa -out secrets/cf-private.pem 2048
 openssl rsa -pubout -in secrets/cf-private.pem -out secrets/cf-public.pem
 
-# 3. Initialize and inspect plan (never commit terraform.tfstate, *.pem, or *.tfvars with emails/keys)
+# 3. Put non-committed overrides in infra/aws-pilot/terraform.tfvars, then init & apply:
 cd infra/aws-pilot
 terraform init
-terraform plan `
-  -var="aws_region=$region" `
-  -var="public_domain=staging.example.com" `
-  -var='budget_alert_emails=["you@example.com"]' `
-  -var="cloudfront_public_key_pem=$(Get-Content -Raw ..\..\secrets\cf-public.pem)"
+terraform apply -input=false
 
-# 4. Provision when ready
-terraform apply `
-  -var="aws_region=$region" `
-  -var="public_domain=staging.example.com" `
-  -var='budget_alert_emails=["you@example.com"]' `
-  -var="cloudfront_public_key_pem=$(Get-Content -Raw ..\..\secrets\cf-public.pem)"
+# 4. Build/push via GitHub Actions OIDC (`.github/workflows/ecr-release.yml`) and update SSM + EC2:
+aws ssm put-parameter --profile $env:AWS_PROFILE --region $region `
+  --name "/media-server-pilot/IMAGE_REF" --type String --overwrite `
+  --value "<ecr_repository_url>:sha-<commit>"
 
-# 5. Build/push the linux/amd64 container image to ECR by immutable digest (@sha256:...),
-#    then update MEDIA_SERVER_IMAGE (and MEDIA_SERVER_CLOUDFRONT_PRIVATE_KEY_PEM / OAuth / TMDb)
-#    in /opt/media-server/.env via SSM without recreating EC2 or wiping pgdata:
-aws ssm start-session --profile $env:AWS_PROFILE --region $region --target <ec2_instance_id>
-# On host:
-#   sudo sed -i 's|^MEDIA_SERVER_IMAGE=.*|MEDIA_SERVER_IMAGE=<ecr_repository_url>@sha256:<digest>|' /opt/media-server/.env
+# On EC2 API host via SSM (without recreating EC2 or wiping pgdata):
+#   sudo sed -i 's|^MEDIA_SERVER_IMAGE=.*|MEDIA_SERVER_IMAGE=<ecr_repository_url>:sha-<commit>|' /opt/media-server/.env
 #   aws ecr get-login-password --region <aws_region> | sudo docker login --username AWS --password-stdin <ecr_registry>
-#   sudo docker compose -f /opt/media-server/compose.yaml up -d
+#   cd /opt/media-server && sudo docker compose -f compose.yaml up -d postgres migrate api
 
-# 6. Upload 1–2 small test clips first before syncing 180 GB
-aws s3 cp sample.mp4 s3://<s3_media_bucket>/sample.mp4 --profile $env:AWS_PROFILE
-
-# 7. Stop compute overnight or tear down cleanly when finished
-aws ec2 stop-instances --profile $env:AWS_PROFILE --region $region --instance-ids <ec2_instance_id>
-terraform destroy -var="aws_region=$region"
+# 5. Stop compute overnight or tear down cleanly when finished
+aws ec2 stop-instances --profile $env:AWS_PROFILE --region $region --instance-ids <ec2_instance_id> <worker_instance_id>
+terraform destroy
 ```

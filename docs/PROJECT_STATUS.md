@@ -1,8 +1,33 @@
 # Project Status, Completed Work, Bugs & Hosting Requirements
 
-Last reviewed: 2026-12-08
+Last reviewed: 2026-12-14
 Repository: `anis7t/media-server`
 Working branch: `main`
+
+---
+
+## 2026-12-14 — AWS Docker Cloud Staging Pilot, S3 Library Migration, Direct-to-S3 4× Multipart Upload, & Extracted `c7i.2xlarge` HEVC 10-Bit Transcode Microservice (PRs #31–#36)
+
+- **AWS Staging Infrastructure & OIDC Supply Chain (PRs #31–#34, `infra/aws-pilot/`):**
+  - Provisioned live staging in `ap-southeast-2` (project `025579956958`, `https://staging.anisparvez.in` via Cloudflare DNS A record + Caddy Let's Encrypt HTTPS + edge `basic_auth` + `$40/mo` AWS Budget alert).
+  - Aligned `infra/aws-pilot/user_data.sh.tftpl` with Container Phase 3 (`migrate` one-shot service, `MEDIA_SERVER_RUN_MIGRATIONS="false"`, `/readyz` healthcheck, `/opt/media-server/secrets:/run/secrets:ro`, PR #31 `c2fd43f`).
+  - Added `.github/workflows/ecr-release.yml` for keyless OIDC immutable `linux/amd64` ECR pushes (`PR #32` `e449751`), added GitHub immutable OIDC `sub` matching (`PR #33` `bfd9abc`), and added `cache_ebs_size_gb = 150` `gp3` EBS volume mounted at `/opt/media-server/cache` (`PR #34` `dbe0f59`).
+  - Configured Google OAuth + `MEDIA_SERVER_ADMIN_EMAILS` + `MEDIA_SERVER_AUTH_ALLOWLIST` + refreshed `TMDB_API_TOKEN` v4 Bearer JWT in `/opt/media-server/.env`.
+- **Full Media Migration & Zero-CPU Pre-Seeded HLS:**
+  - Synced all `31` feature films + `21` subtitles (`52` objects, `90.43 GiB`) from `D:\Flicks` (excluding `.uploads/*` and `.archive/*`) to `s3://media-server-pilot-media-8ff2bf28/` (`~22 MB/s` multi-stream S3 sync).
+  - Mapped and unpacked `20/20` pre-built Windows AMD AMF HLS caches onto `/opt/media-server/cache/hls` (`105 GB` used / `35 GB` free).
+  - Verified full staging catalog via `verify_full_library.py`: unauthenticated `/api/movies -> 401`, `Catalog total=31 (mkvs=20, mp4s=11)`, `hls_cached=20/20`, `tmdb_enriched=31/31`, S3 Direct Play `302 -> 206 bytes=0-511`, 4K HLS `master.m3u8` + `init_chunk_0.mp4` + `segment_000000.m4s`, subtitles, and seek preview metadata (`count=548`).
+- **Direct-to-S3 Presigned Multipart Upload (PR #35, `a43572d`):**
+  - Replaced sequential `8 MiB` proxied chunks (`~1.5 MB/s` over India → Sydney RTT) with `16 MiB` × `4` concurrent XHR `PUT` parts directly to S3 (`POST /api/upload/chunk/init` returning `mode: "s3_multipart"`, `POST /api/upload/s3/{upload_id}/parts`, `POST /api/upload/s3/{upload_id}/complete`, S3 abort cleanup on `DELETE`, plus local `/api/upload/chunk/*` fallback) and scoped S3 `PUT` CORS exposing `ETag`.
+  - Live benchmark (`How.to.Rob.a.Bank.2026...10bits.x265.mkv`, `2.13 GB`, `127` parts): **`~20.1 MB/s` end-to-end** while `media-server-api-1` remained at `3.94%` CPU.
+- **Extracted Transcode Worker Microservice + S3 HLS + 10-Bit `libx265` Burst Node (PR #36, `f1a194a`):**
+  - Baseline `t3.small` (2 vCPU) CPU transcode benchmark ran at `187.18%` API CPU and `0.76×` real-time on 10-bit HEVC → 8-bit `libx264`.
+  - Extracted `media-server-transcode-worker` (`rust/src/transcode_worker_main.rs`), added `MEDIA_SERVER_RUN_TRANSCODE_WORKER=false` on API (`rust/src/main.rs`), `recover_expired_leases()` in `job_service.rs`, multi-chunk CPU concurrency (`MEDIA_SERVER_CPU_CHUNK_WORKERS=2`), opt-in 10-bit HEVC (`MEDIA_SERVER_CPU_HEVC_10BIT=true` → `libx265`, `main10`, `yuv420p10le`, `hvc1`, `master.m3u8` `hvc1.2.4.L123.B0`/`L153.B0`), and S3 `.hls/<hash>/` chunk publishing + `302` segment / S3 playlist serving.
+  - Provisioned auto-waking/auto-stopping `c7i.2xlarge` burst worker (`i-02f37705f8a4aa85c`, 8 Xeon vCPUs, 16 GiB RAM, `20 GB` gp3 EBS) with SG-restricted Postgres `:5432` ingress, `/media-server-pilot/IMAGE_REF` SSM lookup, `burst_worker.rs` (`ec2:StartInstances`), and `600s` idle self-stop.
+  - Live burst benchmark (`sha-f1a194a`): `t3.small` woke `c7i.2xlarge` in `24s` while staying at `0.08%` CPU; `c7i.2xlarge` ran `2` concurrent 10-bit `libx265` encoders at **`804.83%` CPU** and **`1.62×` real-time**, streaming `.hls/...` live to S3.
+- **Verification & Remaining Open Item:**
+  - PR #36: `163` unit + `276` integration Rust tests, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `5/5` CI checks, `ecr-release.yml` (`49296825400`), and `verify_full_library.py` all passed.
+  - **Open Item:** CloudFront distribution creation (`aws_cloudfront_distribution.media[0]`) awaits AWS Support account verification for project `025579956958` (`403 AccessDenied: Your account must be verified before you can add new CloudFront resources`); S3 presigned URLs serve staging in the meantime.
 
 ---
 

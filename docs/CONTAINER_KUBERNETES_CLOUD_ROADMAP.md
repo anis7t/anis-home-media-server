@@ -1,8 +1,8 @@
 # Container, Kubernetes, Cloud, and Microservices Roadmap
 
-**Status:** Roadmap drafted 2026-11-04; Phase 0 local pilot passed all 15/15 gates on 2026-12-06 (PR #22); Phase 1 CI/runtime contract, pure-Rust S3 backend, and pilot Terraform IaC merged in PR #24 (`1a20550`); Phase 3 ordered SQLx migrations, `/livez`/`/readyz` probes, and container lifecycle decoupling implemented on `feat/phase-3-migrations-and-lifecycle`. No live cloud infrastructure has been provisioned yet (paused pending AWS account support ticket).
+**Status:** Roadmap drafted 2026-11-04; Phase 0 local pilot passed all 15/15 gates on 2026-12-06 (PR #22); Phase 1 CI/runtime contract, OIDC ECR release pipeline (`ecr-release.yml`), and AWS Terraform IaC merged across PRs #24, #31–#34; Phase 3 ordered SQLx migrations and `/livez`/`/readyz` probes deployed; AWS staging pilot (`staging.anisparvez.in`, S3 `media-server-pilot-media-8ff2bf28`, 150 GB `/cache` EBS) is **live** (`2026-12-14`); Phase 5/6/7 transcode microservice extraction (`media-server-transcode-worker` on auto-waking `c7i.2xlarge`), S3 `.hls/<hash>/` storage, and 4× parallel Direct-to-S3 multipart uploads shipped in PRs #35–#36 (`f1a194a`). CloudFront OAC distribution creation awaits AWS Support account verification (`025579956958`), and multi-node Kubernetes (Phase 4) remains deferred until cluster scale is needed.
 **Scope:** Move from the current Windows-hosted Rust + React + PostgreSQL application toward a reproducible container platform, Kubernetes deployment, cloud media delivery, and gradual service decomposition.
-**Provider:** Provider-neutral. Select a cloud provider, region, and budget at the decision gate in Phase 2.
+**Provider:** AWS (`ap-southeast-2` for the live staging pilot; provider-neutral Helm chart retained for future Kubernetes targets).
 
 This document is a target-state roadmap, not authorization to provision cloud resources or move production data. Every phase has a gate. Production cutover happens only after the data, network, cost, security, and rollback decisions for that phase are approved.
 
@@ -24,21 +24,23 @@ This document is a target-state roadmap, not authorization to provision cloud re
 - PostgreSQL 18.4 is the system of record.
 - The current workstation uses separate volumes for the media library, application state, cache, and database data.
 - The repository has four CI pillars for Rust, React, Flutter, and secret scanning.
-- A Linux multi-stage Dockerfile, local Compose stack, Helm pilot, and repeatable Phase 0 regression suite (`scripts/phase0/phase0-regression.ps1`) have been added and verified locally against isolated volumes (`node:24-bookworm-slim`, `rust:1.88-bookworm`, CPU transcoding, read-only rootfs in Helm); see [Container Deployment Pilot](CONTAINER_DEPLOYMENT.md) for dated evidence.
-- The Helm pilot is internal-only, has no public Ingress or TLS, and deploys one API replica.
+- A Linux multi-stage Dockerfile (`media-server-api` + `media-server-transcode-worker`), Compose stack, Helm pilot, and repeatable Phase 0 regression suite (`scripts/phase0/phase0-regression.ps1`) are verified (`node:24-bookworm-slim`, `rust:1.88-bookworm`, read-only rootfs in Helm); see [Container Deployment Pilot](CONTAINER_DEPLOYMENT.md) for dated evidence.
+- Live AWS Docker staging pilot (`infra/aws-pilot/`, `https://staging.anisparvez.in`, `ap-southeast-2`): `t3.small` (`postgres` 18.4 + `migrate` + `api` + Caddy), `150 GB` `/cache` EBS (`20/20` pre-seeded HLS caches), `90.43 GiB` (`31` films + `21` subtitles) synced to S3, OIDC ECR pushes (`.github/workflows/ecr-release.yml`), 4× parallel Direct-to-S3 multipart uploads (PR #35), and an extracted auto-waking/auto-stopping `c7i.2xlarge` `media-server-transcode-worker` burst node supporting opt-in 10-bit `libx265` and S3 `.hls/<hash>/` publishing (PR #36).
+- The Helm pilot remains internal-only with one API replica for local Kubernetes development.
 
-### Not yet provisioned
+### Remaining open items
 
-- No cloud account, registry, cluster, domain, object store, or managed database has been selected for this migration (Phase 1+ gates remain open).
+- **CloudFront OAC distribution:** Paused pending AWS Support account verification for project `025579956958`; S3 presigned URLs (`302 -> 206`) serve staging in the meantime.
+- **Scanner/Maintenance extraction & Kubernetes production cluster (Phases 4, 5 remaining, 8):** `ScanService`, `TranscodeSweeperService`, and `StorageService` still run inside `media-server-api` (keeping API `replicaCount = 1`), and managed Kubernetes (EKS) is deferred while the two-node EC2 + S3 architecture meets staging budget targets (`$100` credits).
 
-### Architecture blockers to resolve before scaling
+### Architecture progress and remaining blockers
 
-1. The API process starts the scanner, transcode worker, cache sweeper, and storage maintenance loops. Running multiple API replicas would start duplicate schedulers and workers.
-2. Database schema work runs during application startup in Rust. Some startup DDL removes retired schema objects. This must become a versioned, single-run migration process before multi-replica rollout or service ownership changes.
-3. The current production transcoder uses Windows D3D11 / AMD AMF. The current Linux container uses FFmpeg software encoders. A cloud GPU strategy must be chosen and proven independently.
-4. Media paths, local HLS cache, uploads, archives, and previews currently assume mounted filesystems. Containers and cloud nodes must not treat their local filesystem as durable media storage.
-5. Clients depend on established /api response shapes. Route ownership can move internally, but public contract changes require a separate, versioned client migration.
-6. DLNA discovery and some casting behavior depend on access to the home LAN and multicast. A cloud-only pod cannot discover devices on a private home network by itself.
+1. ~~Transcode worker runs inside the API process.~~ **Resolved for transcoding (`f1a194a`):** `TranscodeWorker` is extracted into `media-server-transcode-worker` (`MEDIA_SERVER_RUN_TRANSCODE_WORKER=false` on API). Scanner/sweeper/storage daemons still stay inside `api` (`replicaCount = 1`) until Phase 5 completes.
+2. ~~Database schema work runs during application startup in Rust.~~ **Resolved (Phase 3):** Versioned SQLx migrations run once via `media-server-api migrate` with `MEDIA_SERVER_RUN_MIGRATIONS=false` at runtime.
+3. ~~Cloud encoding strategy unproven.~~ **Resolved for CPU burst (Phase 7):** Proven on `c7i.2xlarge` (`804.8%` CPU, `1.62×` real-time 10-bit `libx265`, auto-stop after `600s` idle); cloud GPU quota (`L-DB2E81BA`) is `0` in `ap-southeast-2`.
+4. ~~Media paths and HLS caches assume local disks only.~~ **Partially resolved (`a43572d`, `f1a194a`):** Originals stream via S3/CloudFront and burst worker HLS caches publish to S3 (`.hls/<hash>/`); pre-seeded legacy HLS caches and seek previews remain on the `150 GB` `/cache` EBS volume.
+5. Clients depend on established `/api/*` response shapes (`scripts/probe_android_api.py` guards compatibility across all extractions).
+6. DLNA discovery and some casting behavior depend on home-LAN multicast; cloud deployments remain streaming/remote-playback focused.
 
 ## 3. Target architecture
 
@@ -436,16 +438,16 @@ become a separate deployment.
 
 | Decision | Needed by | Options to evaluate | Default posture |
 |---|---|---|---|
-| Cloud provider and region | Phase 2 | Provider capabilities, latency to users, data residency, GPU and PostgreSQL support, egress costs | Keep roadmap provider-neutral until selected |
-| Production Kubernetes vs managed containers first | Phase 2 | Managed Kubernetes, managed container runtime, staged hybrid | Use the simplest option that meets required deployment/worker control; Kubernetes remains the target requested here |
-| PostgreSQL hosting | Phase 2 | Managed PostgreSQL, self-managed StatefulSet | Prefer evaluating managed PostgreSQL for production; retain StatefulSet for local pilot |
-| Durable media store | Phase 2 / 6 | Object store, shared filesystem, home NAS/hybrid | Use object storage for cloud durability, after access-control and egress design |
-| Cloud transcoding | Phase 2 / 7 | CPU, compatible GPU, hybrid GPU workers, pre-transcode | Prove with representative media and cost measurements before commitment |
-| Home LAN casting | Phase 2 / 7 | Retain a local connector, keep cast on home server, retire from cloud mode | Do not assume cloud pods can discover private LAN devices |
-| Public API compatibility | Phase 3 / 8 | Thin Rust edge façade, versioned direct service APIs | Keep existing public paths stable through a Rust façade during migration |
-| Microservice split | Phase 5 / 8 | Modular monolith only, worker services first, selective domain extraction | Extract workers first; create each API service only for a measurable reason |
-| Image architecture | Phase 1 | linux/amd64 only, add linux/arm64 | Start with cluster node architecture; add targets only when required and verified |
-| Cost and recovery objectives | Phase 2 | Monthly budget, RPO/RTO, availability target | Must be explicit before production data leaves the host |
+| Cloud provider and region | Phase 2 | Provider capabilities, latency to users, data residency, GPU and PostgreSQL support, egress costs | **Decided (Staging Pilot):** AWS `ap-southeast-2` (`025579956958`) within `$100` credit target (`$40/mo` budget alert) |
+| Production Kubernetes vs managed containers first | Phase 2 | Managed Kubernetes, managed container runtime, staged hybrid | **Decided (Staging Pilot):** EC2 + Docker Compose (`t3.small` API + auto-stop `c7i.2xlarge` worker); Helm chart maintained for Phase 4 Kubernetes |
+| PostgreSQL hosting | Phase 2 | Managed PostgreSQL, self-managed StatefulSet | **Staging Pilot:** PostgreSQL 18.4 in Docker Compose (`pgdata` EBS, `:5432` SG-restricted to worker); managed RDS evaluated before prod |
+| Durable media store | Phase 2 / 6 | Object store, shared filesystem, home NAS/hybrid | **Decided & Live:** Amazon S3 (`media-server-pilot-media-8ff2bf28`) with 4× parallel multipart upload & `.hls/<hash>/` storage; `150 GB` EBS `/cache` holds pre-seeded HLS |
+| Cloud transcoding | Phase 2 / 7 | CPU, compatible GPU, hybrid GPU workers, pre-transcode | **Decided & Live:** Extracted `media-server-transcode-worker` on on-demand `c7i.2xlarge` (2× concurrent 10-bit `libx265`, auto-stop 10m idle); `G/VT` GPU quota currently `0` |
+| Home LAN casting | Phase 2 / 7 | Retain a local connector, keep cast on home server, retire from cloud mode | Do not assume cloud pods can discover private LAN devices; Windows workstation remains primary home LAN cast host |
+| Public API compatibility | Phase 3 / 8 | Thin Rust edge façade, versioned direct service APIs | Enforced (`scripts/probe_android_api.py` + `openapi.yaml`) |
+| Microservice split | Phase 5 / 8 | Modular monolith only, worker services first, selective domain extraction | **In Progress:** Transcode worker extracted first (`f1a194a`); scanner/sweeper extraction deferred until multi-replica API is needed |
+| Image architecture | Phase 1 | linux/amd64 only, add linux/arm64 | **Decided:** `linux/amd64` immutable ECR images (`sha-<short>`) via `.github/workflows/ecr-release.yml` |
+| Cost and recovery objectives | Phase 2 | Monthly budget, RPO/RTO, availability target | Staging protected by `$40/mo` AWS Budget + `aws_s3_bucket_versioning` + 7-day incomplete MPU / noncurrent lifecycle |
 
 ## 7. Major risks and mitigations
 
