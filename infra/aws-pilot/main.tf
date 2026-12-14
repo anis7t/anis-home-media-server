@@ -122,6 +122,10 @@ resource "aws_security_group" "api" {
     protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
+
+  lifecycle {
+    ignore_changes = [ingress]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -610,6 +614,10 @@ resource "aws_security_group" "worker" {
     protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
+
+  lifecycle {
+    ignore_changes = [ingress]
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "postgres_from_worker" {
@@ -703,7 +711,7 @@ resource "aws_instance" "worker" {
   vpc_security_group_ids               = [aws_security_group.worker[0].id]
   iam_instance_profile                 = aws_iam_instance_profile.worker[0].name
   associate_public_ip_address          = true
-  instance_initiated_shutdown_behavior = "stop"
+  instance_initiated_shutdown_behavior = var.worker_use_spot ? null : "stop"
 
   dynamic "instance_market_options" {
     for_each = var.worker_use_spot ? [1] : []
