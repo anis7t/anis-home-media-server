@@ -81,3 +81,33 @@ variable "github_oidc_subjects" {
   type        = list(string)
   default     = []
 }
+
+variable "enable_transcode_worker" {
+  description = "Provision an on-demand high-CPU burst EC2 worker running media-server-transcode-worker."
+  type        = bool
+  default     = true
+}
+
+variable "worker_instance_type" {
+  description = "EC2 instance type for the burst transcode worker (linux/amd64)."
+  type        = string
+  default     = "c7i.2xlarge"
+}
+
+variable "worker_ebs_size_gb" {
+  description = "Root gp3 EBS size in GiB for the burst transcode worker."
+  type        = number
+  default     = 20
+}
+
+variable "worker_idle_exit_secs" {
+  description = "Idle seconds before the burst worker container exits and stops its EC2 instance."
+  type        = number
+  default     = 600
+}
+
+variable "worker_cpu_chunk_workers" {
+  description = "Concurrent FFmpeg chunk workers on CPU-only multi-core worker nodes."
+  type        = number
+  default     = 2
+}

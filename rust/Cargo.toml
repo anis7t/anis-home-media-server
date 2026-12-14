@@ -83,3 +83,7 @@ path = "tests/integration/main.rs"
 name = "media-server-oauth-mock"
 path = "src/phase0_oauth_mock.rs"
 required-features = ["phase0-oauth-test"]
+
+[[bin]]
+name = "media-server-transcode-worker"
+path = "src/transcode_worker_main.rs"

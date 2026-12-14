@@ -244,22 +244,24 @@ pub async fn transcode_status_handler(
         }
     }
 
-    // If no quality specified, also check aggregate completion across tiers via is_hls_complete
-    if q_norm.is_none() {
-        let base_dir = media.hls_dir(&state.roots, &state.cache_dir);
-        if HlsService::is_hls_complete(&base_dir) {
-            return Ok(Json(TranscodeStatusResponse {
-                status: "complete".to_string(),
-                progress: Some(100.0),
-                percent: Some(100.0),
-                eta: Some(0.0),
-                remaining: Some(0.0),
-                is_complete: true,
-                ..Default::default()
-            }));
-        }
+    let base_dir = media.hls_dir(&state.roots, &state.cache_dir);
+    if HlsService::is_hls_complete_with_s3(&base_dir).await
+        || (q_norm.is_some()
+            && HlsService::is_quality_complete_with_s3(&base_dir, q_norm.unwrap_or_default()).await)
+    {
+        return Ok(Json(TranscodeStatusResponse {
+            status: "complete".to_string(),
+            progress: Some(100.0),
+            percent: Some(100.0),
+            eta: Some(0.0),
+            remaining: Some(0.0),
+            is_complete: true,
+            ..Default::default()
+        }));
+    }
 
-        // 2. Check if direct transcode cache file exists
+    // If no quality specified, also check legacy direct transcode cache file
+    if q_norm.is_none() {
         let direct_cache = media.transcode_cache_path("direct", &state.cache_dir);
         if direct_cache.is_file() {
             return Ok(Json(TranscodeStatusResponse {
@@ -272,6 +274,26 @@ pub async fn transcode_status_handler(
                 ..Default::default()
             }));
         }
+    }
+
+    // Check active playlist in S3 when transcoding on a remote burst worker
+    if let Some(s3_pl) = HlsService::get_quality_playlist_from_s3(&base_dir, q_norm).await {
+        if s3_pl.contains("#EXT-X-ENDLIST") {
+            return Ok(Json(TranscodeStatusResponse {
+                status: "complete".to_string(),
+                progress: Some(100.0),
+                percent: Some(100.0),
+                eta: Some(0.0),
+                remaining: Some(0.0),
+                is_complete: true,
+                ..Default::default()
+            }));
+        }
+        return Ok(Json(TranscodeStatusResponse {
+            status: "transcoding".to_string(),
+            is_complete: false,
+            ..Default::default()
+        }));
     }
 
     // 3. Otherwise idle
@@ -386,7 +408,7 @@ pub async fn transcode_start_handler(
             }
         }
     }
-    if HlsService::is_hls_complete(&hls_dir) {
+    if HlsService::is_hls_complete_with_s3(&hls_dir).await {
         return Ok(Json(serde_json::json!({
             "status": "ready",
             "message": "Media is already fully transcoded"

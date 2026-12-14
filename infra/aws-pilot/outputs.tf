@@ -37,3 +37,8 @@ output "cache_ebs_volume_id" {
   description = "Dedicated /cache EBS volume ID (null when cache_ebs_size_gb = 0)."
   value       = var.cache_ebs_size_gb > 0 ? aws_ebs_volume.cache[0].id : null
 }
+
+output "worker_instance_id" {
+  description = "Dedicated burst transcode worker EC2 instance ID (null when enable_transcode_worker = false)."
+  value       = var.enable_transcode_worker ? aws_instance.worker[0].id : null
+}

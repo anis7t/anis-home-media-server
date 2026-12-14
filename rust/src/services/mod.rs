@@ -18,4 +18,4 @@ pub use media_pipeline::{
     chunk_transcode, gpu_service, gpu_thermal, hls_service, preview_service, probe_service,
     range_service, subtitle_service, transcode_sweeper, transcode_worker,
 };
-pub use ops::{job_service, storage_service, system_service, upload_service};
+pub use ops::{burst_worker, job_service, storage_service, system_service, upload_service};

@@ -49,9 +49,60 @@ pub fn admin_emails() -> Vec<String> {
     out
 }
 
+/// Whether `media-server-api` should spawn the in-process `TranscodeWorker`.
+/// Defaults to `true` for single-node installs; set to `false` when offloading
+/// transcoding to the dedicated `media-server-transcode-worker` microservice.
+pub fn run_transcode_worker_enabled() -> bool {
+    parse_bool_flag(
+        std::env::var("MEDIA_SERVER_RUN_TRANSCODE_WORKER")
+            .ok()
+            .as_deref(),
+        true,
+    )
+}
+
+/// Optional idle timeout (seconds) after which `media-server-transcode-worker`
+/// exits cleanly when `transcode_jobs` has no queued or running work.
+pub fn worker_idle_exit_secs() -> u64 {
+    std::env::var("MEDIA_SERVER_IDLE_EXIT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+/// Optional EC2 instance ID of the burst transcode worker to wake automatically
+/// via `ec2:StartInstances` when a job is queued.
+pub fn burst_worker_instance_id() -> Option<String> {
+    std::env::var("MEDIA_SERVER_BURST_WORKER_INSTANCE_ID")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Number of concurrent FFmpeg chunk workers to run on CPU-only multi-core hosts.
+pub fn cpu_chunk_workers() -> usize {
+    std::env::var("MEDIA_SERVER_CPU_CHUNK_WORKERS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .map(|n| n.clamp(1, 8))
+        .unwrap_or(1)
+}
+
+fn parse_bool_flag(raw: Option<&str>, default: bool) -> bool {
+    let Some(val) = raw else {
+        return default;
+    };
+    match val.trim().to_ascii_lowercase().as_str() {
+        "" => default,
+        "1" | "true" | "yes" | "on" => true,
+        "0" | "false" | "no" | "off" => false,
+        _ => default,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::normalise_public_base_url;
+    use super::{normalise_public_base_url, parse_bool_flag};
 
     #[test]
     fn test_public_base_url_normalisation() {
@@ -72,6 +123,16 @@ mod tests {
         assert_eq!(normalise_public_base_url(""), None);
         assert_eq!(normalise_public_base_url("   "), None);
         assert_eq!(normalise_public_base_url("/"), None);
+    }
+
+    #[test]
+    fn test_bool_flag_parsing() {
+        assert!(parse_bool_flag(None, true));
+        assert!(!parse_bool_flag(None, false));
+        assert!(!parse_bool_flag(Some("false"), true));
+        assert!(!parse_bool_flag(Some("0"), true));
+        assert!(parse_bool_flag(Some("1"), false));
+        assert!(parse_bool_flag(Some("true"), false));
     }
 }
 
