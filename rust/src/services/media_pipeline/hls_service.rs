@@ -76,6 +76,18 @@ impl HlsService {
             .unwrap_or_default();
 
         if let (Some(s), Some(mt)) = (size, mtime_ns) {
+            Self::insert_s3_candidates(&mut candidates, &file_name, s, mt);
+
+            if let Some(ref r) = rel {
+                Self::insert_s3_candidates(&mut candidates, &r.to_string_lossy(), s, mt);
+            }
+
+            if let Some(ref rc) = rel_clean {
+                let rc_str = rc.to_string_lossy();
+                Self::insert_s3_candidates(&mut candidates, &rc_str, s, mt);
+                Self::insert_s3_candidates(&mut candidates, &format!(".archive/{}", rc_str), s, mt);
+            }
+
             for root in roots {
                 let root_file = root.join(&file_name);
                 let k1 = format!(
@@ -353,6 +365,25 @@ impl HlsService {
             }
         }
         None
+    }
+
+    fn insert_s3_candidates(
+        candidates: &mut HashSet<String>,
+        rel_str: &str,
+        size: u64,
+        mtime_ns: u128,
+    ) {
+        let normalized = rel_str.replace('\\', "/");
+        let trimmed = normalized.trim_start_matches('/');
+        if trimmed.is_empty() {
+            return;
+        }
+        for mt in [mtime_ns, (mtime_ns / 1_000_000_000) * 1_000_000_000] {
+            let k = format!("hls:s3:{}:{}:{}", trimmed, size, mt);
+            let mut h = Sha256::new();
+            h.update(k.as_bytes());
+            candidates.insert(hex::encode(h.finalize()));
+        }
     }
 
     /// Check if base HLS directory contains multiple active quality tiers.
@@ -850,5 +881,76 @@ impl HlsService {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HlsService;
+    use std::fs;
+    use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn get_hls_candidates_includes_s3_keys_and_find_hls_dir_resolves_them() {
+        let tmp = std::env::temp_dir().join(format!("hls_s3_cand_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("Flicks");
+        let nested_dir = root.join("Action");
+        let cache_dir = tmp.join("cache");
+        fs::create_dir_all(&nested_dir).unwrap();
+        fs::create_dir_all(&cache_dir).unwrap();
+
+        let movie_path = nested_dir.join("Test.Movie.2026.mkv");
+        fs::write(&movie_path, b"dummy-mkv-bytes").unwrap();
+
+        let meta = fs::metadata(&movie_path).unwrap();
+        let size = meta.len();
+        let mtime_ns = meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        let roots = vec![root.clone()];
+        let candidates = HlsService::get_hls_candidates(&movie_path, &roots);
+
+        let s3_nested_dir = HlsService::find_hls_dir_for_s3(
+            "Action/Test.Movie.2026.mkv",
+            size,
+            mtime_ns,
+            &cache_dir,
+        );
+        let s3_nested_hash = s3_nested_dir
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        assert!(
+            candidates.contains(&s3_nested_hash),
+            "candidates should include S3 nested rel_path hash"
+        );
+
+        let s3_root_dir =
+            HlsService::find_hls_dir_for_s3("Test.Movie.2026.mkv", size, mtime_ns, &cache_dir);
+        let s3_root_hash = s3_root_dir
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        assert!(
+            candidates.contains(&s3_root_hash),
+            "candidates should include S3 basename hash"
+        );
+
+        // Simulate a synced S3 HLS cache directory with a completed playlist
+        let tier_dir = s3_nested_dir.join("1080p");
+        fs::create_dir_all(&tier_dir).unwrap();
+        fs::write(tier_dir.join("playlist.m3u8"), "#EXTM3U\n#EXT-X-ENDLIST\n").unwrap();
+
+        let resolved = HlsService::find_hls_dir(&movie_path, &roots, &cache_dir);
+        assert_eq!(resolved, s3_nested_dir);
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

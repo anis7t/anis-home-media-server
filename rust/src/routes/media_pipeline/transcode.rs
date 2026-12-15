@@ -329,13 +329,15 @@ pub async fn transcode_start_handler(
         return Err(AppError::NotFound("Not a video file".to_string()));
     }
 
+    #[derive(serde::Deserialize)]
+    struct StartTranscodeBody {
+        quality: Option<String>,
+    }
+
     let body_quality = if !body.is_empty() {
-        serde_json::from_slice::<serde_json::Value>(&body)
+        serde_json::from_slice::<StartTranscodeBody>(&body)
             .ok()
-            .and_then(|v| {
-                v.get("quality")
-                    .and_then(|q| q.as_str().map(|s| s.to_string()))
-            })
+            .and_then(|v| v.quality)
     } else {
         None
     };

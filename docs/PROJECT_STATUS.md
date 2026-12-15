@@ -1,8 +1,22 @@
 # Project Status, Completed Work, Bugs & Hosting Requirements
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-15
 Repository: `anis7t/media-server`
 Working branch: `main`
+
+---
+
+## 2026-12-15 — CloudFront OAC Cutover, S3-to-Local HLS Cache Recognition, Repo Quality Gates & Security Triage (PRs #40–#44)
+
+- **CloudFront OAC Live & Systemd Boot Auto-Start (`6ce324c`, PR #41):**
+  - Enabled CloudFront Origin Access Control (OAC) signed URL delivery on AWS staging (`https://staging.anisparvez.in`) and added `systemd` boot auto-start for the Docker Compose stack in `infra/aws-pilot/user_data.sh.tftpl`.
+- **S3-Keyed HLS Cache Recognition on Local Windows Server (`rust/src/services/media_pipeline/hls_service.rs`):**
+  - Updated `HlsService::get_hls_candidates` to emit deterministic S3 HLS candidate hashes (`hls:s3:<rel_path>:<size>:<mtime_ns>`) with forward-slash normalization so HLS caches synced from `s3://media-server-pilot-media-8ff2bf28/.hls/` to `E:\MediaServer\cache\hls` are recognized by `/api/media-info` (`is_transcode_ready: true`) and protected from `StorageService` orphan purging.
+  - Added unit test `get_hls_candidates_includes_s3_keys_and_find_hls_dir_resolves_them`, rebuilt, and deployed to `MediaServerRust`.
+- **Dependency, CI & CodeQL Quality Gates (PRs #40, #42, #43, #44):**
+  - Upgraded `rsa` (`0.10.0`) and `react-router` (`7.18.7`) in PR #40 (`08f457e`); resolved `oxlint`, Vitest `act()`, Vite chunk, and Dockerfile warnings in PR #42 (`8f2978a`).
+  - Added `.github/workflows/codeql.yml` (PR #43 `9a89c6e`) and repository-wide quality gates in PR #44 (`feat/repo-quality-gates`: Ruff, Pyright, `PSScriptAnalyzer`, `actionlint`, and CodeQL `rust` `build-mode: none`).
+  - Fixed CodeQL alert #14 (`rust/unsafe-deserialization` in `rust/src/routes/media_pipeline/transcode.rs`) using typed `StartTranscodeBody`, and triaged/dismissed intentional/false-positive CodeQL alerts (#1–#13).
 
 ---
 
