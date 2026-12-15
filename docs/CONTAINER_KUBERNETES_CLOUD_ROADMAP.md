@@ -1,6 +1,6 @@
 # Container, Kubernetes, Cloud, and Microservices Roadmap
 
-**Status:** Roadmap drafted 2026-11-04; Phase 0 local pilot passed all 15/15 gates on 2026-12-06 (PR #22); Phase 1 CI/runtime contract, OIDC ECR release pipeline (`ecr-release.yml`), and AWS Terraform IaC merged across PRs #24, #31–#34; Phase 3 ordered SQLx migrations and `/livez`/`/readyz` probes deployed; AWS staging pilot (`staging.anisparvez.in`, S3 `media-server-pilot-media-8ff2bf28`, 150 GB `/cache` EBS) is **live** (`2026-12-14`); Phase 5/6/7 transcode microservice extraction (`media-server-transcode-worker` on persistent stoppable Spot `c7i.8xlarge`, 8×4 workers/threads with S3 chunk resume), S3 `.hls/<hash>/` storage, and 4× parallel Direct-to-S3 multipart uploads shipped in PRs #35–#39. CloudFront OAC distribution creation awaits AWS Support account verification (`025579956958`), and multi-node Kubernetes (Phase 4) remains deferred until cluster scale is needed.
+**Status:** Roadmap drafted 2026-11-04; Phase 0 local pilot passed all 15/15 gates on 2026-12-06 (PR #22); Phase 1 CI/runtime contract, OIDC ECR release pipeline (`ecr-release.yml`), and AWS Terraform IaC merged across PRs #24, #31–#34; Phase 3 ordered SQLx migrations and `/livez`/`/readyz` probes deployed; AWS staging pilot (`staging.anisparvez.in`, S3 `media-server-pilot-media-8ff2bf28`, 150 GB `/cache` EBS) is **live** (`2026-12-14`); Phase 5/6/7 transcode microservice extraction (`media-server-transcode-worker` on persistent stoppable Spot `c7i.8xlarge`, 8×4 workers/threads with S3 chunk resume), S3 `.hls/<hash>/` storage, and 4× parallel Direct-to-S3 multipart uploads shipped in PRs #35–#39. CloudFront OAC distribution (`EAIPNP7GJLR55` / `d1xmetl6g5cupf.cloudfront.net`, key pair `K1VHNODUQD38YU`) is **live** (`2026-12-15`), while multi-node Kubernetes (Phase 4) remains deferred until cluster scale is needed.
 **Scope:** Move from the current Windows-hosted Rust + React + PostgreSQL application toward a reproducible container platform, Kubernetes deployment, cloud media delivery, and gradual service decomposition.
 **Provider:** AWS (`ap-southeast-2` for the live staging pilot; provider-neutral Helm chart retained for future Kubernetes targets).
 
@@ -30,7 +30,7 @@ This document is a target-state roadmap, not authorization to provision cloud re
 
 ### Remaining open items
 
-- **CloudFront OAC distribution:** Paused pending AWS Support account verification for project `025579956958`; S3 presigned URLs (`302 -> 206`) serve staging in the meantime.
+- **CloudFront OAC distribution:** **Live (`2026-12-15`):** `EAIPNP7GJLR55` (`d1xmetl6g5cupf.cloudfront.net`, OAC `E2FN9HQ7OXUVT8`, key pair `K1VHNODUQD38YU`).
 - **Scanner/Maintenance extraction & Kubernetes production cluster (Phases 4, 5 remaining, 8):** `ScanService`, `TranscodeSweeperService`, and `StorageService` still run inside `media-server-api` (keeping API `replicaCount = 1`), and managed Kubernetes (EKS) is deferred while the two-node EC2 + S3 architecture meets staging budget targets (`$100` credits).
 
 ### Architecture progress and remaining blockers

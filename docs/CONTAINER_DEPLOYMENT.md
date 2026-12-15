@@ -104,7 +104,7 @@ Live cloud staging infrastructure is provisioned in `ap-southeast-2` via [`infra
   - `media-server-api` invokes `ec2:StartInstances` (`burst_worker.rs`) whenever a job enters `transcode_jobs`, waking the persistent stoppable Spot `c7i.8xlarge` worker (`32` Intel Xeon vCPUs, `64 GiB` RAM, `20 GB` gp3 EBS).
   - The worker pulls the pinned `/media-server-pilot/IMAGE_REF` tag, claims `transcode_jobs` over SG-restricted `:5432` Postgres, encodes `8` concurrent 10-bit HEVC (`libx265`, `main10`, `yuv420p10le`, `hvc1`) chunk pipelines capped at `4` FFmpeg/x265 threads each (`373%–390%` CPU per worker, ~30s per 60s chunk per slot), publishes `.hls/<hash>/...` to S3 (with S3-backed chunk resume and shutdown re-queueing), and stops itself after `600s` idle.
   - `/hls/*` on `media-server-api` serves pre-seeded EBS caches directly and falls back to S3 playlists + `302` presigned S3 segment redirects for burst-transcoded titles.
-- **Pending AWS Item:** CloudFront OAC distribution creation remains paused until AWS Support approves CloudFront verification for project `025579956958`; S3 presigned GET URLs (`302 -> 206`) serve staging in the interim.
+- **CloudFront OAC Distribution (`2026-12-15`):** Provisioned `EAIPNP7GJLR55` (`d1xmetl6g5cupf.cloudfront.net`) with OAC (`E2FN9HQ7OXUVT8`), key pair `K1VHNODUQD38YU`, S3 `AllowCloudFrontOACRead` bucket policy, and `/opt/media-server/secrets/cf-private.pem` staged on `i-07d48c296711f6d44` (`Deployed`, `/readyz` `200`, unsigned CloudFront `403`).
 
 ## Kubernetes with Helm
 
