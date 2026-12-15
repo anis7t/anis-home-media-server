@@ -166,6 +166,27 @@ docker compose -f /opt/media-server/compose.yaml up -d postgres
 
 # Authenticate to ECR and start the full stack when a real immutable image ref is configured.
 aws ecr get-login-password --region "${aws_region}" | docker login --username AWS --password-stdin "${split("/", ecr_repository_url)[0]}" || true
+
+cat >/etc/systemd/system/media-server-compose.service <<'EOF'
+[Unit]
+Description=Media Server Staging Docker Compose Stack
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/media-server
+ExecStart=/usr/bin/docker compose -f /opt/media-server/compose.yaml up -d postgres migrate api caddy
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable media-server-compose.service
+
 case "${image_ref}" in
   *:sha-placeholder) ;;
   *) docker compose -f /opt/media-server/compose.yaml up -d || true ;;
