@@ -64,7 +64,7 @@ class ReleaseAndroidTests(unittest.TestCase):
     def test_build_apk_passes_obfuscate_and_split_debug_info(self) -> None:
         captured: list[list[str]] = []
 
-        def fake_run(cmd: list[str], cwd: str | None = None):
+        def fake_run(cmd: list[str], cwd: str | None = None, **_kwargs):
             captured.append(cmd)
             return mock.Mock(returncode=0)
 
