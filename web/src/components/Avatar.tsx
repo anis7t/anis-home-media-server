@@ -1,4 +1,4 @@
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth } from '../auth/authContext';
 
 export interface AvatarProps {
   /** Small (menu), medium (header trigger), or large (profile) sizing. */

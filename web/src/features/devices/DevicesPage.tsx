@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { NavLink } from 'react-router';
 import { Icon } from '../../components/icons';
 import { useDeviceId } from '../../lib/useDeviceId';
-import { useOptionalAuth } from '../../auth/AuthProvider';
+import { useOptionalAuth } from '../../auth/authContext';
 
 export interface WatchHistoryItem {
   filename: string;
@@ -186,9 +186,19 @@ export function DevicesPage() {
     }
   };
 
+  const [prevIsAdmin, setPrevIsAdmin] = useState(isAdmin);
+  if (isAdmin !== prevIsAdmin) {
+    setPrevIsAdmin(isAdmin);
+    if (!isAdmin) {
+      setAdminData(null);
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
-    void loadDevices(controller.signal);
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void loadDevices(controller.signal);
+    });
     // Poll keepalive devices every 15s
     const timer = setInterval(() => void loadDevices(controller.signal), 15000);
     return () => {
@@ -200,12 +210,11 @@ export function DevicesPage() {
   // The account list is the admin probe: it answers 200 only for a caller who
   // is actually authorised, so its success is what unlocks the oversight UI.
   useEffect(() => {
-    if (!isAdmin) {
-      setAdminData(null);
-      return;
-    }
+    if (!isAdmin) return;
     const controller = new AbortController();
-    void loadAccounts(controller.signal);
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void loadAccounts(controller.signal);
+    });
     return () => controller.abort();
   }, [isAdmin, loadAccounts]);
 

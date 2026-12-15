@@ -233,14 +233,16 @@ export function useSubtitles(
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestPrefsRef = useRef(prefs);
-  latestPrefsRef.current = prefs;
   const tracksRef = useRef(tracks);
-  tracksRef.current = tracks;
   const resolvedSrcsRef = useRef(resolvedSrcs);
-  resolvedSrcsRef.current = resolvedSrcs;
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
   const onShowHudRef = useRef(onShowHud);
-  onShowHudRef.current = onShowHud;
+  useEffect(() => {
+    latestPrefsRef.current = prefs;
+    tracksRef.current = tracks;
+    resolvedSrcsRef.current = resolvedSrcs;
+    onShowHudRef.current = onShowHud;
+  }, [prefs, tracks, resolvedSrcs, onShowHud]);
 
   const revokeAllBlobUrls = useCallback(() => {
     if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
@@ -274,14 +276,15 @@ export function useSubtitles(
   }, [revokeAllBlobUrls]);
 
   // Sync visual cue styles (color, opacity, font-size, align) ONLY when visual prefs change
+  const { color, bgOpacity, size, align, verticalPos, pos } = prefs;
   useEffect(() => {
-    applySubStyles(prefs);
-  }, [prefs.color, prefs.bgOpacity, prefs.size, prefs.align]);
+    applySubStyles({ ...latestPrefsRef.current, color, bgOpacity, size, align });
+  }, [color, bgOpacity, size, align]);
 
   // Sync cue positioning when vertical position, alignment, or size changes
   useEffect(() => {
-    elevateCues(videoRef.current, prefs);
-  }, [prefs.verticalPos, prefs.pos, prefs.align, prefs.size, videoRef]);
+    elevateCues(videoRef.current, { ...latestPrefsRef.current, verticalPos, pos, align, size });
+  }, [verticalPos, pos, align, size, videoRef]);
 
   // Shift cue timestamps dynamically on offset changes without touching stylesheet or cue layout
   useEffect(() => {
@@ -521,8 +524,11 @@ export function useSubtitles(
     initializedRef.current = false;
     revokeAllBlobUrls();
     resolvedSrcsRef.current = {};
-    setResolvedSrcs({});
-    void refreshTracks(undefined, controller.signal);
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      setResolvedSrcs({});
+      void refreshTracks(undefined, controller.signal);
+    });
     return () => controller.abort();
   }, [filename, refreshTracks, revokeAllBlobUrls]);
 

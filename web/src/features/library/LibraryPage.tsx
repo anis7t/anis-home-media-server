@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import { createPortal } from 'react-dom';
 import { listMovies } from '../../lib/api/client';
 import { verifyAdminPin } from '../../lib/api/manage';
-import { useOptionalAuth } from '../../auth/AuthProvider';
+import { useOptionalAuth } from '../../auth/authContext';
 import { useDeviceId } from '../../lib/useDeviceId';
 import { useHeaderActionsTarget } from '../../lib/useHeaderActionsTarget';
 import { StateMessage } from '../../components/StateMessage';

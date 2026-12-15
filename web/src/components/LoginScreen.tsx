@@ -1,4 +1,4 @@
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth } from '../auth/authContext';
 import { GoogleMark } from './GoogleMark';
 
 export function LoginScreen() {

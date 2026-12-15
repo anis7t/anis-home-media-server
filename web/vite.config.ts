@@ -21,6 +21,10 @@ const SERVER_ORIGIN = process.env.MEDIA_SERVER_ORIGIN ?? 'http://127.0.0.1:8000'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    // hls.js is lazy-loaded only on /watch/* and sits at ~574 kB minified (~179 kB gzipped).
+    chunkSizeWarningLimit: 600,
+  },
   server: {
     port: 5173,
     /**

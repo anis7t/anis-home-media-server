@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -68,10 +68,16 @@ describe('QrSignInPanel', () => {
     const { unmount } = render(
       <QrSignInPanel onGoogleSignIn={() => {}} onPinSignIn={() => {}} oauthConfigured={true} />,
     );
-    expect(screen.getByRole('button', { name: /sign in with google/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /sign in with google/i })).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+    });
     unmount();
 
     render(<QrSignInPanel onGoogleSignIn={() => {}} onPinSignIn={() => {}} oauthConfigured={false} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.queryByRole('button', { name: /sign in with google/i })).not.toBeInTheDocument();
   });
 
@@ -81,7 +87,10 @@ describe('QrSignInPanel', () => {
     );
 
     // The accessible name is part of the contract other suites assert on.
-    expect(screen.getByRole('button', { name: /sign in with admin pin/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /sign in with admin pin/i })).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 
   it('invokes the sign-in callbacks', async () => {

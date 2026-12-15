@@ -69,20 +69,31 @@ export function CastModal({
     }
   };
 
+  const onCloseRef = useRef(onClose);
+  const fetchDevicesRef = useRef(fetchDevices);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    fetchDevicesRef.current = fetchDevices;
+  });
+
   useEffect(() => {
     if (!open) {
       stopPolling();
       return;
     }
-    void fetchDevices(false);
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void fetchDevicesRef.current(false);
+    });
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      active = false;
       stopPolling();
       window.removeEventListener('keydown', handleKeyDown);
     };

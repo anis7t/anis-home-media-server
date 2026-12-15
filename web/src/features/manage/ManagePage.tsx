@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink } from 'react-router';
-import { useAuth } from '../../auth/AuthProvider';
+import { useAuth } from '../../auth/authContext';
 import { Icon } from '../../components/icons';
 import {
   archiveMovieMedia,
@@ -101,7 +101,13 @@ export function ManagePage() {
   }, [isAdmin]);
 
   useEffect(() => {
-    void loadData();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadData();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   // Escape key handler for dialogs
@@ -123,7 +129,7 @@ export function ManagePage() {
       for (const item of auditData.audit.active_hls) {
         if (item.source_file) {
           map.set(item.source_file.toLowerCase(), item);
-          const base = item.source_file.split(/[\/\\]/).pop()?.toLowerCase();
+          const base = item.source_file.split(/[/\\]/).pop()?.toLowerCase();
           if (base) map.set(base, item);
         }
       }
@@ -147,7 +153,7 @@ export function ManagePage() {
         const hasHls =
           m.hls_cached === true ||
           activeHlsMap.has(m.filename.toLowerCase()) ||
-          activeHlsMap.has((m.filename.split(/[\/\\]/).pop() ?? '').toLowerCase());
+          activeHlsMap.has((m.filename.split(/[/\\]/).pop() ?? '').toLowerCase());
 
         switch (activeFilter) {
           case 'needs_transcode':

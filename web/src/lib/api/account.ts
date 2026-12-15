@@ -1,4 +1,4 @@
-import { notifyAuthLocked } from '../../auth/AuthProvider';
+import { notifyAuthLocked } from '../../auth/authEvents';
 import type { ApiError } from './client';
 
 export interface AccountResponse {

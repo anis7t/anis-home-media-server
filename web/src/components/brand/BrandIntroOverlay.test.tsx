@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,7 +85,9 @@ describe('the intro modes', () => {
     expect(document.querySelector('.intro-stage')).not.toBeNull();
 
     // The play button starts it, and the card goes away.
-    screen.getByRole('button', { name: /play/i }).click();
+    act(() => {
+      screen.getByRole('button', { name: /play/i }).click();
+    });
     await waitFor(() => expect(document.querySelector('.intro-gate')).toBeNull());
   });
 
@@ -178,7 +180,9 @@ describe('dismissal', () => {
     );
     const stage = document.querySelector('.intro-stage') as HTMLElement;
     expect(stage).not.toBeNull();
-    stage.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    act(() => {
+      stage.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    });
     await waitFor(() => expect(finished).toHaveBeenCalled());
   });
 
@@ -189,7 +193,9 @@ describe('dismissal', () => {
         <BrandIntroOverlay mode="auto" onFinished={finished} />
       </MemoryRouter>,
     );
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    });
     await waitFor(() => expect(finished).toHaveBeenCalled());
   });
 });

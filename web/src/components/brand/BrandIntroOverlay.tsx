@@ -127,8 +127,10 @@ const BrandIntroOverlay = forwardRef<BrandIntroOverlayHandle, BrandIntroOverlayP
     const consumedRef = useRef(false);
     const onStartedRef = useRef(onStarted);
     const onFinishedRef = useRef(onFinished);
-    onStartedRef.current = onStarted;
-    onFinishedRef.current = onFinished;
+    useEffect(() => {
+      onStartedRef.current = onStarted;
+      onFinishedRef.current = onFinished;
+    }, [onStarted, onFinished]);
 
     /**
      * The score.

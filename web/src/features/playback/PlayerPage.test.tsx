@@ -1,12 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PlayerPage,
-  findIncompatibleHlsLevelIndices,
-  hlsVideoCodecFamily,
-} from './PlayerPage';
+import { PlayerPage } from './PlayerPage';
+import { findIncompatibleHlsLevelIndices, hlsVideoCodecFamily } from './hlsCodecFilter';
 
 /*
  * hls.js reports `isSupported() === false` under jsdom because jsdom
@@ -1095,12 +1092,14 @@ describe('PlayerPage mixed-codec HLS ABR isolation & error recovery', () => {
     await waitFor(() => expect(mockHlsHandlers.has('hlsManifestParsed')).toBe(true));
 
     const onManifestParsed = mockHlsHandlers.get('hlsManifestParsed')!;
-    onManifestParsed('hlsManifestParsed', {
-      levels: [
-        { videoCodec: 'hvc1.1.6.L153.B0' },
-        { videoCodec: 'avc1.640032' },
-        { videoCodec: 'avc1.64001f' },
-      ],
+    act(() => {
+      onManifestParsed('hlsManifestParsed', {
+        levels: [
+          { videoCodec: 'hvc1.1.6.L153.B0' },
+          { videoCodec: 'avc1.640032' },
+          { videoCodec: 'avc1.64001f' },
+        ],
+      });
     });
 
     expect(mockRemoveLevel).toHaveBeenCalledTimes(1);
@@ -1109,10 +1108,14 @@ describe('PlayerPage mixed-codec HLS ABR isolation & error recovery', () => {
 
     // First fatal MEDIA_ERROR tries recoverMediaError once; second surfaces playback error
     const onError = mockHlsHandlers.get('hlsError')!;
-    onError('hlsError', { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+    act(() => {
+      onError('hlsError', { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+    });
     expect(mockRecoverMediaError).toHaveBeenCalledTimes(1);
 
-    onError('hlsError', { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+    act(() => {
+      onError('hlsError', { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+    });
     expect(await screen.findByRole('alert')).toHaveTextContent('Adaptive playback failed: bufferAppendError');
   });
 
