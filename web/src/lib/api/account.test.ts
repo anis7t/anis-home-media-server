@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
   AUTH_LOCKED_EVENT,
   notifyAuthLocked,
-} from '../../auth/AuthProvider';
+} from '../../auth/authEvents';
 import { fetchMe, loginWithPin } from './account';
 
 function jsonResponse(body: unknown, status = 200) {

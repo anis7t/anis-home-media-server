@@ -102,7 +102,7 @@ export function PlayerSeekbar({
   // Load seek preview metadata only when canPreview is true
   useEffect(() => {
     if (!filename || !canPreview) {
-      setPreviewMeta(null);
+      queueMicrotask(() => setPreviewMeta(null));
       return;
     }
     const controller = new AbortController();

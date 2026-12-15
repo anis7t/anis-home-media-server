@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Icon } from '../../components/icons';
 import { PlayerSeekbar } from './PlayerSeekbar';
+import { findIncompatibleHlsLevelIndices } from './hlsCodecFilter';
 import {
   getMediaInfo,
   getMovieDetails,
@@ -122,60 +123,6 @@ function formatClock(seconds: number): string {
     : `${m}:${String(s).padStart(2, '0')}`;
 }
 
-export interface HlsLevelLike {
-  videoCodec?: string;
-  codecSet?: string;
-  codecs?: string;
-}
-
-const AUDIO_CODEC_PREFIXES = ['mp4a', 'ac-3', 'ec-3', 'opus', 'flac'];
-
-/**
- * Extract the normalized video codec family (e.g. 'avc1', 'hvc1', 'vp09', 'av01')
- * from an HLS variant level.
- */
-export function hlsVideoCodecFamily(level: HlsLevelLike): string | null {
-  const raw = (level.videoCodec || level.codecs || level.codecSet || '').toLowerCase();
-  const videoPart = raw
-    .split(',')
-    .map((p) => p.trim())
-    .find((p) => p && !AUDIO_CODEC_PREFIXES.some((audio) => p.startsWith(audio)));
-  if (!videoPart) return null;
-  const prefix = videoPart.split('.')[0];
-  if (prefix === 'hev1' || prefix === 'hvc1') return 'hvc1';
-  if (prefix === 'avc3' || prefix === 'avc1') return 'avc1';
-  return prefix;
-}
-
-/**
- * Return descending indices of HLS levels to prune when a master playlist mixes
- * incompatible video codec families (such as 2160p hvc1 alongside 1440p/1080p/720p avc1).
- * Chromium MSE rejects mid-stream avc1 <-> hvc1 switches in the same SourceBuffer.
- */
-export function findIncompatibleHlsLevelIndices(
-  levels: readonly HlsLevelLike[],
-  preferredFamily = 'avc1',
-): number[] {
-  if (levels.length <= 1) return [];
-  const families = levels.map(hlsVideoCodecFamily);
-  const distinct = new Set(families.filter((f): f is string => Boolean(f)));
-  if (distinct.size <= 1) return [];
-
-  const targetFamily = distinct.has(preferredFamily)
-    ? preferredFamily
-    : (families.find((f): f is string => Boolean(f)) ?? null);
-  if (!targetFamily) return [];
-
-  const toRemove: number[] = [];
-  for (let i = levels.length - 1; i >= 0; i -= 1) {
-    const fam = families[i];
-    if (fam && fam !== targetFamily) {
-      toRemove.push(i);
-    }
-  }
-  return toRemove;
-}
-
 export function PlayerPage() {
   // Splat route: the filename is a relative path and contains slashes.
   const params = useParams();
@@ -247,9 +194,11 @@ export function PlayerPage() {
   const isControlsHoveredRef = useRef(false);
   const isSeekbarHoveredRef = useRef(false);
   const isSettingsMenuOpenRef = useRef(false);
-  isControlsHoveredRef.current = isControlsHovered;
-  isSeekbarHoveredRef.current = isSeekbarHovered;
-  isSettingsMenuOpenRef.current = isSettingsMenuOpen;
+  useEffect(() => {
+    isControlsHoveredRef.current = isControlsHovered;
+    isSeekbarHoveredRef.current = isSeekbarHovered;
+    isSettingsMenuOpenRef.current = isSettingsMenuOpen;
+  }, [isControlsHovered, isSeekbarHovered, isSettingsMenuOpen]);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Cast state
@@ -377,12 +326,21 @@ export function PlayerPage() {
   }, [decoded, deviceId]);
 
   // --- Probe: decide direct play vs HLS -----------------------------------
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
+  const [prevDecoded, setPrevDecoded] = useState(decoded);
+  if (decoded !== prevDecoded) {
+    setPrevDecoded(decoded);
     setLoading(true);
     setError(undefined);
     setInfo(undefined);
+  }
+  const infoDurationRef = useRef(info?.duration ?? 0);
+  useEffect(() => {
+    infoDurationRef.current = info?.duration ?? 0;
+  }, [info?.duration]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
 
     getMediaInfo(decoded, { signal: controller.signal })
       .then(async (result) => {
@@ -596,9 +554,11 @@ export function PlayerPage() {
   };
 
   const activeCastDeviceRef = useRef(activeCastDevice);
-  activeCastDeviceRef.current = activeCastDevice;
   const handleCastControlRef = useRef(handleCastControl);
-  handleCastControlRef.current = handleCastControl;
+  useEffect(() => {
+    activeCastDeviceRef.current = activeCastDevice;
+    handleCastControlRef.current = handleCastControl;
+  });
 
   const handleDisconnectCast = async () => {
     if (!activeCastDevice) return;
@@ -620,8 +580,8 @@ export function PlayerPage() {
 
   // --- Attach the media source (strictly locked until 100% ready) -----------
   useEffect(() => {
-    const video = videoEl;
-    if (!video || !mode || !isPlaybackReady) return;
+    const video = videoRef.current;
+    if (!video || !videoEl || !mode || !isPlaybackReady) return;
 
     const src = playbackUrlFor(decoded, effectiveMode, selectedQuality);
     let destroyed = false;
@@ -687,7 +647,7 @@ export function PlayerPage() {
               setActiveHlsAudioTrack(hlsInst.audioTrack);
             }
           };
-          const knownDuration = info?.duration ?? 0;
+          const knownDuration = infoDurationRef.current;
           const resolveInitialStartPosition = (): number => {
             const pendingSeek = pendingQualityRestoreRef.current?.seekTime;
             if (typeof pendingSeek === 'number' && pendingSeek > 0) {
@@ -903,7 +863,7 @@ export function PlayerPage() {
     }
   };
 
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
@@ -921,7 +881,7 @@ export function PlayerPage() {
       video.pause();
     }
     resetControlsTimer();
-  };
+  }, [resetControlsTimer, showHud]);
 
   const handleSelectQuality = useCallback(
     async (quality: string, option?: QualityOption) => {
@@ -976,13 +936,16 @@ export function PlayerPage() {
    * seek-bar drag event; the range input's own value drives the UI and the
    * assignment happens here, on the committed event.
    */
-  const onSeek = (value: number) => {
-    const video = videoRef.current;
-    lastPositionRef.current = value;
-    setPosition(value);
-    if (video) video.currentTime = value;
-    resetControlsTimer();
-  };
+  const onSeek = useCallback(
+    (value: number) => {
+      const video = videoRef.current;
+      lastPositionRef.current = value;
+      setPosition(value);
+      if (video) video.currentTime = value;
+      resetControlsTimer();
+    },
+    [resetControlsTimer],
+  );
 
   const handleSkip = useCallback(
     (deltaSeconds: number) => {
@@ -999,33 +962,39 @@ export function PlayerPage() {
     [duration, info?.duration, position, onSeek, triggerRipple],
   );
 
-  const toggleMute = () => {
+  const toggleMute = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
     v.muted = !v.muted;
     setMuted(v.muted);
     showHud(v.muted ? '🔇 Muted' : `🔊 ${Math.round(v.volume * 100)}%`);
     resetControlsTimer();
-  };
+  }, [resetControlsTimer, showHud]);
 
-  const handleVolumeChange = (newVol: number) => {
-    const v = videoRef.current;
-    if (!v) return;
-    v.volume = newVol;
-    v.muted = false;
-    setVolume(newVol);
-    setMuted(false);
-    showHud(`🔊 ${Math.round(newVol * 100)}%`);
-    resetControlsTimer();
-  };
+  const handleVolumeChange = useCallback(
+    (newVol: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      v.volume = newVol;
+      v.muted = false;
+      setVolume(newVol);
+      setMuted(false);
+      showHud(`🔊 ${Math.round(newVol * 100)}%`);
+      resetControlsTimer();
+    },
+    [resetControlsTimer, showHud],
+  );
 
-  const handleSpeedChange = (newSpeed: number) => {
-    const v = videoRef.current;
-    if (!v) return;
-    v.playbackRate = newSpeed;
-    setSpeed(newSpeed);
-    resetControlsTimer();
-  };
+  const handleSpeedChange = useCallback(
+    (newSpeed: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      v.playbackRate = newSpeed;
+      setSpeed(newSpeed);
+      resetControlsTimer();
+    },
+    [resetControlsTimer],
+  );
 
   const toggleRemainingTime = () => {
     setShowRemainingTime((prev) => {
@@ -1590,6 +1559,7 @@ export function PlayerPage() {
     toggleFullscreen,
     togglePip,
     toggleCC,
+    adjustOffset,
     resetControlsTimer,
     showHud,
     setIsQualityModalOpen,

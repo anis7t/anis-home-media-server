@@ -68,7 +68,7 @@ export function InventoryList({
         const isMkv = m.filename.toLowerCase().endsWith('.mkv') || m.needs_transcode === true;
         const hlsItem =
           activeHlsMap.get(m.filename.toLowerCase()) ||
-          activeHlsMap.get((m.filename.split(/[\/\\]/).pop() ?? '').toLowerCase());
+          activeHlsMap.get((m.filename.split(/[/\\]/).pop() ?? '').toLowerCase());
         const hasHlsCache = m.hls_cached === true || Boolean(hlsItem);
         const pUrl = posterUrl(m.poster);
         const isWatched = (m.percent ?? 0) > 0;

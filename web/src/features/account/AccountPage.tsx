@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 
-import { useAuth } from '../../auth/AuthProvider';
+import { useAuth } from '../../auth/authContext';
 import Avatar from '../../components/Avatar';
 import { Icon } from '../../components/icons';
 import { QrSignInPanel } from '../../components/QrSignInPanel';

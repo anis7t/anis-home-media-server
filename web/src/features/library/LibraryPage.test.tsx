@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -65,10 +65,13 @@ function renderLibrary() {
 }
 
 describe('LibraryPage states', () => {
-  it('shows a loading state before the catalog arrives', () => {
+  it('shows a loading state before the catalog arrives', async () => {
     fetchMock.mockImplementation(() => new Promise(() => {}));
     renderLibrary();
     expect(screen.getByRole('status')).toHaveTextContent(/loading library/i);
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 
   it('renders one card per movie from the live contract', async () => {

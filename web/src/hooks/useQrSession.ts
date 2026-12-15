@@ -195,8 +195,14 @@ export function useQrSession(): UseQrSessionResult {
 
   // Initial fetch
   useEffect(() => {
-    void fetchSession();
-    return cleanup;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void fetchSession();
+    });
+    return () => {
+      active = false;
+      cleanup();
+    };
   }, [fetchSession, cleanup]);
 
   return {

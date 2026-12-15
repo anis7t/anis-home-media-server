@@ -1,30 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { fetchMe } from '../lib/api/account';
 import { AUTH_LOCKED_EVENT } from './authEvents';
+import { AuthContext, type Account, type AuthState } from './authContext';
 import AdminPinSignInModal from '../components/AdminPinSignInModal';
-
-export { AUTH_LOCKED_EVENT, notifyAuthLocked } from './authEvents';
-
-export interface Account {
-  readonly authenticated: boolean;
-  readonly email: string | null;
-  readonly name: string | null;
-  readonly picture: string | null;
-  readonly role: string | null;
-  readonly oauthConfigured: boolean;
-}
-
-export interface AuthState extends Account {
-  readonly loading: boolean;
-  readonly refresh: () => Promise<void>;
-  /** True once the server has refused an API call with 401. */
-  readonly locked: boolean;
-  readonly signIn: () => void;
-  readonly signOut: () => void;
-  readonly openPinSignIn: () => void;
-}
 
 const UNKNOWN: Account = {
   authenticated: false,
@@ -35,7 +15,23 @@ const UNKNOWN: Account = {
   oauthConfigured: true,
 };
 
-const AuthContext = createContext<AuthState | null>(null);
+async function loadAccount(): Promise<Account> {
+  try {
+    const body = await fetchMe();
+    // Normalise undefined -> null so the shape matches Account exactly;
+    // otherwise the state type lies about what the server sends.
+    return {
+      authenticated: body.authenticated,
+      email: body.email ?? null,
+      name: body.name ?? null,
+      picture: body.picture ?? null,
+      role: body.role ?? null,
+      oauthConfigured: body.oauth_configured ?? true,
+    };
+  } catch {
+    return UNKNOWN;
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account>(UNKNOWN);
@@ -44,28 +40,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [pinModalOpen, setPinModalOpen] = useState(false);
 
   const refresh = useCallback(async () => {
-    try {
-      const body = await fetchMe();
-      // Normalise undefined -> null so the shape matches Account exactly;
-      // otherwise the state type lies about what the server sends.
-      setAccount({
-        authenticated: body.authenticated,
-        email: body.email ?? null,
-        name: body.name ?? null,
-        picture: body.picture ?? null,
-        role: body.role ?? null,
-        oauthConfigured: body.oauth_configured ?? true,
-      });
-    } catch {
-      setAccount(UNKNOWN);
-    } finally {
-      setLoading(false);
-    }
+    const next = await loadAccount();
+    setAccount(next);
+    setLoading(false);
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let active = true;
+    void loadAccount().then((next) => {
+      if (!active) return;
+      setAccount(next);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onLocked = () => setLocked(true);
@@ -114,14 +104,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       />
     </AuthContext.Provider>
   );
-}
-
-export function useOptionalAuth(): AuthState | null {
-  return useContext(AuthContext);
-}
-
-export function useAuth(): AuthState {
-  const context = useOptionalAuth();
-  if (!context) throw new Error('useAuth must be used inside <AuthProvider>');
-  return context;
 }

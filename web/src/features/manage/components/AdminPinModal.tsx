@@ -22,12 +22,13 @@ export function AdminPinModal({
   onClose,
 }: AdminPinModalProps) {
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [prevOpen, setPrevOpen] = useState(isOpen);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const titleId = useId();
   const descId = useId();
 
-  // Synchronize internal cells when modal opens
-  useEffect(() => {
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
     if (isOpen) {
       const chars = (pinValue || '').split('').slice(0, 6);
       const newDigits = ['', '', '', '', '', ''];
@@ -35,15 +36,20 @@ export function AdminPinModal({
         if (/^\d$/.test(c)) newDigits[i] = c;
       });
       setDigits(newDigits);
-      const timer = setTimeout(() => {
-        if (!document.activeElement || !inputRefs.current.includes(document.activeElement as HTMLInputElement)) {
-          inputRefs.current[0]?.focus();
-        }
-      }, 50);
-      return () => clearTimeout(timer);
     } else {
       setDigits(['', '', '', '', '', '']);
     }
+  }
+
+  // Focus first cell when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
+      if (!document.activeElement || !inputRefs.current.includes(document.activeElement as HTMLInputElement)) {
+        inputRefs.current[0]?.focus();
+      }
+    }, 50);
+    return () => clearTimeout(timer);
   }, [isOpen]);
 
   // Handle escape key

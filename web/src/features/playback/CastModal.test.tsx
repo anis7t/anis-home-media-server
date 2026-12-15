@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CastModal } from './CastModal';
 import type { CastDevice } from '../../lib/api/cast';
@@ -102,6 +102,7 @@ describe('CastModal', () => {
       />,
     );
 
+    expect(await screen.findByText('Living Room TV')).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
@@ -141,6 +142,9 @@ describe('CastModal', () => {
     );
 
     // Initial fetch triggers scanning: true
+    await act(async () => {
+      await Promise.resolve();
+    });
     await vi.waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('/api/cast/devices'),
@@ -149,7 +153,9 @@ describe('CastModal', () => {
     });
 
     // Advance 1s to trigger poll
-    await vi.advanceTimersByTimeAsync(1000);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
 
     await vi.waitFor(() => {
       expect(screen.getByText('Living Room TV')).toBeInTheDocument();

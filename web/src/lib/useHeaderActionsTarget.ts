@@ -22,7 +22,13 @@ export function useHeaderActionsTarget(): HTMLElement | null {
   const [target, setTarget] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    setTarget(document.getElementById(HEADER_ACTIONS_SLOT_ID));
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setTarget(document.getElementById(HEADER_ACTIONS_SLOT_ID));
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return target;

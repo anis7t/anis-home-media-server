@@ -2,7 +2,7 @@
 FROM node:24-bookworm-slim AS web-build
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
-RUN npm ci
+RUN npm ci --no-update-notifier
 COPY web/ ./
 RUN npm run build
 
@@ -22,7 +22,7 @@ FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg libssl3 mkvtoolnix procps \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --create-home --home-dir /var/lib/media-server media-server \
+    && useradd --uid 10001 --create-home --home-dir /var/lib/media-server media-server \
     && install -d -o media-server -g media-server /app /media /cache /tmp
 
 WORKDIR /app
@@ -67,7 +67,7 @@ FROM debian:bookworm-slim AS phase0-oauth-mock
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --create-home --home-dir /var/lib/media-server media-server
+    && useradd --uid 10001 --create-home --home-dir /var/lib/media-server media-server
 COPY --from=phase0-oauth-build --chown=media-server:media-server \
     /src/rust/target/release/media-server-oauth-mock /usr/local/bin/media-server-oauth-mock
 USER 10001:10001

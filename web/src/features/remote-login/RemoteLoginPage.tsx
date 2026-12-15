@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { confirmQrSession, lookupQrCode } from '../../lib/api/account';
 import BrandMark from '../../components/BrandMark';
@@ -292,7 +292,7 @@ export function RemoteLoginPage() {
   const googleSignInUrl = `/auth/google?next=${encodeURIComponent(googleReturnUrl)}`;
 
   // Handle pair code entry
-  const handleCodeSubmit = useCallback(async (code: string) => {
+  const handleCodeSubmit = async (code: string) => {
     setBusy(true);
     setError(null);
     try {
@@ -309,36 +309,33 @@ export function RemoteLoginPage() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  };
 
   // Handle final pairing confirm
-  const handlePairConfirm = useCallback(
-    async (name: string) => {
-      if (!resolvedQrId) {
-        setError('Session ID missing. Please scan the QR code again.');
-        return;
-      }
-      setBusy(true);
-      setError(null);
-      try {
-        await confirmQrSession(resolvedQrId, name, {
-          code: resolvedCode ?? undefined,
-          sig: resolvedSig ?? undefined,
-        });
-        setDeviceName(name);
-        setStep('success');
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Something went wrong. Please check the code and try again.';
-        setError(msg);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [resolvedQrId, resolvedCode, resolvedSig],
-  );
+  const handlePairConfirm = async (name: string) => {
+    if (!resolvedQrId) {
+      setError('Session ID missing. Please scan the QR code again.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await confirmQrSession(resolvedQrId, name, {
+        code: resolvedCode ?? undefined,
+        sig: resolvedSig ?? undefined,
+      });
+      setDeviceName(name);
+      setStep('success');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Something went wrong. Please check the code and try again.';
+      setError(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div

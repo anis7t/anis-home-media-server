@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import type { FormEvent, ReactNode } from 'react';
 
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth } from '../auth/authContext';
 import Avatar from '../components/Avatar';
 import BrandIntroOverlay from '../components/brand/BrandIntroOverlay';
 import { Icon } from '../components/icons';
@@ -32,6 +32,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [headerSearchOpen, setHeaderSearchOpen] = useState(false);
+  const [prevSearch, setPrevSearch] = useState(location.search);
   const [headerSearchValue, setHeaderSearchValue] = useState(
     () => new URLSearchParams(location.search).get('q') ?? '',
   );
@@ -40,9 +41,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  if (location.search !== prevSearch) {
+    setPrevSearch(location.search);
     setHeaderSearchValue(new URLSearchParams(location.search).get('q') ?? '');
-  }, [location.search]);
+  }
 
   useEffect(() => {
     if (headerSearchOpen) searchInputRef.current?.focus();

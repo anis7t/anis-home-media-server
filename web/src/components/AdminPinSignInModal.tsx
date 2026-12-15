@@ -20,19 +20,28 @@ export default function AdminPinSignInModal({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showConfigGuide, setShowConfigGuide] = useState(!oauthConfigured);
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  const [prevOauth, setPrevOauth] = useState(oauthConfigured);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const titleId = useId();
   const descId = useId();
 
-  useEffect(() => {
+  if (isOpen !== prevOpen || (isOpen && oauthConfigured !== prevOauth)) {
+    setPrevOpen(isOpen);
+    setPrevOauth(oauthConfigured);
     if (isOpen) {
       setDigits(['', '', '', '', '', '']);
       setError(null);
       setBusy(false);
       setShowConfigGuide(!oauthConfigured);
-      setTimeout(() => inputRefs.current[0]?.focus(), 50);
     }
-  }, [isOpen, oauthConfigured]);
+  }
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => inputRefs.current[0]?.focus(), 50);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;

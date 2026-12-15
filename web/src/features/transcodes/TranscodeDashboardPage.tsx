@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink } from 'react-router';
-import { useAuth } from '../../auth/AuthProvider';
+import { useAuth } from '../../auth/authContext';
 import { Icon } from '../../components/icons';
 import { AdminAccessGate } from '../manage/components/AdminAccessGate';
 import { AdminPinModal } from '../manage/components/AdminPinModal';
@@ -13,7 +13,7 @@ import {
   type TranscodeDashboardResponse,
   type ActiveTranscodeJob,
 } from '../../lib/api/transcodes';
-import { fetchManageMovies, type MovieItem } from '../../lib/api/manage';
+import { fetchManageMovies, verifyAdminPin, type MovieItem } from '../../lib/api/manage';
 
 export function TranscodeDashboardPage() {
   const { role, authenticated, signIn } = useAuth();
@@ -63,13 +63,19 @@ export function TranscodeDashboardPage() {
   }, [isAdmin]);
 
   useEffect(() => {
-    loadDashboard();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadDashboard();
+    });
     const interval = setInterval(() => {
       if (isAdmin && document.visibilityState === 'visible') {
-        loadDashboard();
+        void loadDashboard();
       }
     }, 2000);
-    return () => clearInterval(interval);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, [loadDashboard, isAdmin]);
 
   // Lazy load library movies for Queue Transcode modal
@@ -82,8 +88,9 @@ export function TranscodeDashboardPage() {
   }, [isAdmin, queueModalOpen, allMovies.length]);
 
   // Sorted active/queued transcode jobs (unconditional hook before early returns)
+  const activeJobsData = data?.active_jobs;
   const activeJobs = useMemo(() => {
-    const list = data?.active_jobs ? [...data.active_jobs] : [];
+    const list = activeJobsData ? [...activeJobsData] : [];
     return list.sort((a, b) => {
       // 1. Actively running streams always come first
       if (a.status === 'running' && b.status !== 'running') return -1;
@@ -98,7 +105,7 @@ export function TranscodeDashboardPage() {
       }
       return 0;
     });
-  }, [data?.active_jobs]);
+  }, [activeJobsData]);
 
   const handleVerifyPin = async (candidateCode?: string, e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -111,7 +118,6 @@ export function TranscodeDashboardPage() {
 
     try {
       setBusy(true);
-      const { verifyAdminPin } = await import('../../lib/api/manage');
       const res = await verifyAdminPin(code);
       if (res.success) {
         sessionStorage.setItem('ms_admin_unlocked', 'true');

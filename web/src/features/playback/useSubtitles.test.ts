@@ -138,7 +138,7 @@ describe('useSubtitles helpers & flicker-free offset logic', () => {
     expect(mockTrack.addEventListener).toHaveBeenCalledWith('cuechange', expect.any(Function));
   });
 
-  it('useSubtitles adjustOffset modifies offset, clamps bounds, and triggers HUD message', () => {
+  it('useSubtitles adjustOffset modifies offset, clamps bounds, and triggers HUD message', async () => {
     const mockVideoRef = { current: null };
     const hudMessages: string[] = [];
     const showHud = (msg: string) => hudMessages.push(msg);
@@ -179,6 +179,9 @@ describe('useSubtitles helpers & flicker-free offset logic', () => {
       expect(next).toBe(-5);
     });
     expect(result.current.prefs.offset).toBe(-5);
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 
   it('fetches /api/subtitles once per filename and resolves active track asynchronously without looping', async () => {
@@ -208,16 +211,22 @@ describe('useSubtitles helpers & flicker-free offset logic', () => {
     try {
       const mockVideoRef = { current: null };
       const showHud = vi.fn();
-      const { result } = renderHook(() =>
-        useSubtitles(mockVideoRef, 'odyssey.mkv', showHud)
-      );
+      let hookResult!: ReturnType<typeof renderHook<ReturnType<typeof useSubtitles>, unknown>>;
+      await act(async () => {
+        hookResult = renderHook(() => useSubtitles(mockVideoRef, 'odyssey.mkv', showHud));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const { result } = hookResult;
 
       await vi.waitFor(() => {
         expect(result.current.tracks).toHaveLength(2);
         expect(result.current.resolvedSrcs['/subtitles/embedded/odyssey.mkv/3.vtt']).toBeTruthy();
       });
       // Allow any microtasks/effects to settle and assert no re-fetch loop occurred
-      await new Promise((r) => setTimeout(r, 50));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
       const listCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).startsWith('/api/subtitles/'));
       const vttCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).endsWith('/3.vtt'));
       expect(listCalls).toHaveLength(1);

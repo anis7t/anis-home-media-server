@@ -22,16 +22,23 @@ export function ChangeAdminPinModal({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Sync defaultCurrentPin if prop changes or when modal opens
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  const [prevDefaultPin, setPrevDefaultPin] = useState(defaultCurrentPin);
+
+  if (isOpen !== prevOpen || (isOpen && defaultCurrentPin !== prevDefaultPin)) {
+    setPrevOpen(isOpen);
+    setPrevDefaultPin(defaultCurrentPin);
     if (isOpen) {
-      setCurrentPin(defaultCurrentPin || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ms_admin_pin') || '' : ''));
+      setCurrentPin(
+        defaultCurrentPin ||
+          (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ms_admin_pin') || '' : ''),
+      );
       setNewPin('');
       setConfirmPin('');
       setError(null);
       setSubmitting(false);
     }
-  }, [isOpen, defaultCurrentPin]);
+  }
 
   // Handle escape key
   useEffect(() => {

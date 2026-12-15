@@ -55,20 +55,29 @@ export function MediaUploadModal({
   const [localError, setLocalError] = useState<string | null>(null);
   const notifiedRef = useRef(false);
 
+  const [prevOpen, setPrevOpen] = useState(open);
   const isBusy = state.phase === 'uploading' || state.phase === 'processing';
 
-  const handleClose = useCallback(() => {
-    if (state.phase === 'uploading') abort();
-    onClose();
-  }, [abort, onClose, state.phase]);
-
-  useEffect(() => {
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
       setFile(null);
       setTitle('');
       setOverwrite(false);
       setLocalError(null);
-      reset();
+    }
+  }
+
+  const handleClose = useCallback(() => {
+    if (state.phase === 'uploading') abort();
+    reset();
+    onClose();
+  }, [abort, onClose, reset, state.phase]);
+
+  useEffect(() => {
+    if (!open) {
+      const id = queueMicrotask(() => reset());
+      void id;
     }
   }, [open, reset]);
 
