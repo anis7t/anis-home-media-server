@@ -15,9 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -73,7 +71,7 @@ def parse_badging(text: str) -> dict:
                 end = line.find("'", start)
                 if end > start:
                     identity[target] = line[start:end]
-        elif line.startswith("minSdkVersion:") or line.startswith("sdkVersion:"):
+        elif line.startswith(("minSdkVersion:", "sdkVersion:")):
             # aapt2 (build-tools 30+) prints `minSdkVersion:`; the legacy aapt printed `sdkVersion:`.
             identity["minSdk"] = line.split(":", 1)[1].strip().strip("'")
         elif line.startswith("targetSdkVersion:"):
@@ -96,6 +94,7 @@ def read_apk_identity(apk_path: Path) -> dict:
 
     result = subprocess.run(
         [str(aapt2), "dump", "badging", str(apk_path)],
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -125,7 +124,7 @@ def load_registry(registry_path: Path) -> dict:
     if registry_path.is_file():
         try:
             return json.loads(registry_path.read_text(encoding="utf-8"))
-        except Exception as e:
+        except (OSError, json.JSONDecodeError) as e:
             raise ValueError(f"Failed to parse registry at {registry_path}: {e}")
     return {
         "lastVersionCode": 100,
@@ -235,20 +234,21 @@ def publish_release(
 
     # 4. Resolve Git Commit if available
     if not git_commit:
+        import subprocess
         try:
-            import subprocess
             res = subprocess.run(
                 ["git", "rev-parse", "--short", "HEAD"],
+                check=False,
                 capture_output=True,
                 text=True,
                 cwd=REPO_ROOT,
             )
             if res.returncode == 0:
                 git_commit = res.stdout.strip()
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"Warning: could not resolve git commit: {e}", file=sys.stderr)
 
-    release_date = datetime.now(timezone.utc).isoformat()
+    release_date = datetime.now(UTC).isoformat()
 
     manifest = {
         "channel": channel,
@@ -329,7 +329,7 @@ def main():
         print(f"Size:         {manifest['fileSizeBytes']} bytes")
         print(f"APK URL:      {manifest['apkUrl']}")
         print("=" * 60)
-    except Exception as e:
+    except (OSError, ValueError, ApkIdentityError, RuntimeError) as e:
         print(f"ERROR: Publication failed: {e}", file=sys.stderr)
         sys.exit(1)
 

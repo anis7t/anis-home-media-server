@@ -15,12 +15,11 @@ import json
 import os
 import statistics
 import subprocess
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -147,7 +146,8 @@ class SystemMonitor:
             used_mb = total_mb - avail_mb
 
             # Load
-            load1, load5, _ = os.getloadavg()
+            getloadavg = getattr(os, "getloadavg", None)
+            load1, load5, _ = getloadavg() if getloadavg else (0.0, 0.0, 0.0)
 
             # Disk I/O (sectors are 512 bytes)
             rd, wr = _read_diskstats()
@@ -214,9 +214,9 @@ def simulate_stream(stream_id: int, base_url: str) -> StreamResult:
     random-ish offsets within the file. This models how a real player
     buffers ahead in segments.
     """
-    import urllib.request
-    import urllib.error
     import ssl
+    import urllib.error
+    import urllib.request
 
     result = StreamResult(stream_id=stream_id)
     url = f"{base_url}/media/{ENCODED_PATH}"
@@ -264,7 +264,7 @@ def simulate_stream(stream_id: int, base_url: str) -> StreamResult:
             result.http_codes.append(e.code)
             result.chunks_failed += 1
             result.error = f"HTTP {e.code}: {e.reason}"
-        except Exception as e:
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError) as e:
             result.chunks_failed += 1
             result.error = str(e)[:200]
 
@@ -294,10 +294,11 @@ def curl_ttfb(base_url: str) -> float:
              "-w", "%{time_starttransfer}",
              "-H", "Range: bytes=0-1048575",
              url],
+            check=False,
             capture_output=True, text=True, timeout=30
         )
         return float(r.stdout.strip())
-    except Exception:
+    except (OSError, subprocess.SubprocessError, ValueError):
         return -1.0
 
 
@@ -354,7 +355,7 @@ def run_level(concurrency: int, base_url: str, label: str) -> LevelResult:
                       f"Throughput={r.throughput_mbps:.1f} Mbps  "
                       f"Chunks={r.chunks_ok}/{r.chunks_ok + r.chunks_failed}  "
                       f"{'ERROR: ' + r.error if r.error else ''}")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 print(f"  Stream {futures[future]}: EXCEPTION: {e}")
 
     elapsed = time.monotonic() - t0
@@ -451,7 +452,7 @@ def main():
 
     all_results = {
         "test_metadata": {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "media_file": MEDIA_PATH,
             "chunk_size_bytes": CHUNK_SIZE,
             "chunks_per_stream": CHUNKS_PER_STREAM,
@@ -472,7 +473,7 @@ def main():
         print(f"{'#'*70}")
 
         # Baseline TTFB via curl
-        print(f"\nBaseline TTFB (curl, single request):")
+        print("\nBaseline TTFB (curl, single request):")
         baseline_ttfb = curl_ttfb(base_url)
         print(f"  {baseline_ttfb:.4f}s")
 

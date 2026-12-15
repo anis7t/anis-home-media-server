@@ -98,7 +98,7 @@ for method, path, ok_codes, note in CALLS:
             code = r.status
     except urllib.error.HTTPError as e:
         code = e.code
-    except Exception as e:
+    except (urllib.error.URLError, OSError, TimeoutError) as e:
         code = f"ERR {e}"
     ok = code in ok_codes
     print(f"{'OK ' if ok else 'FAIL'}  {method:4} {code}  {path[:56]:58} {note}")

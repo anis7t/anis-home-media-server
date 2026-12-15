@@ -213,7 +213,7 @@ jobs:
           flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols
           rm -f "$CI_KEYSTORE"
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          BUILD_TOOLS_DIR=$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$BUILD_TOOLS_DIR" ]; then
             echo "Android build-tools not found under $SDK_ROOT"
             exit 1
@@ -254,6 +254,66 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  python-quality:
+    name: Python Script Quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned quality tools
+        run: python -m pip install --requirement requirements-ci.txt
+
+      - name: Lint Python scripts (Ruff)
+        run: ruff check scripts tests/load
+
+      - name: Type-check Python scripts (Pyright)
+        run: pyright
+
+  powershell-quality:
+    name: PowerShell Script Analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Analyze PowerShell scripts
+        shell: pwsh
+        run: |
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force -Repository PSGallery
+          $scripts = @(git ls-files '*.ps1' '*.psm1' '*.psd1')
+          if (-not $scripts) {
+            throw "No tracked PowerShell scripts were found."
+          }
+          $findings = foreach ($s in $scripts) {
+            Invoke-ScriptAnalyzer -Path $s -Severity Error
+          }
+          if ($findings) {
+            $findings | Format-Table -AutoSize
+            exit 1
+          }
+
+  workflow-quality:
+    name: GitHub Actions Workflow Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint workflow files (actionlint)
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+
   container:
     name: Container Image & Helm Contract
     runs-on: ubuntu-latest
@@ -286,7 +346,7 @@ jobs:
           fi
           IMAGE_ENV=$(docker image inspect -f '{{json .Config.Env}}' media-server-api:ci-check)
           echo "Image Env: $IMAGE_ENV"
-          for forbidden in MEDIA_SERVER_SECRET MEDIA_SERVER_DATABASE_URL GOOGLE_CLIENT_SECRET TMDB_API_TOKEN AWS_SECRET_ACCESS_KEY 'E:\' 'D:\'; do
+          for forbidden in MEDIA_SERVER_SECRET MEDIA_SERVER_DATABASE_URL GOOGLE_CLIENT_SECRET TMDB_API_TOKEN AWS_SECRET_ACCESS_KEY "E:\\" "D:\\"; do
             if echo "$IMAGE_ENV" | grep -Fq "$forbidden"; then
               echo "Forbidden secret or host path found in image Env: $forbidden"
               exit 1

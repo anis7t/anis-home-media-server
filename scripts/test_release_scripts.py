@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts import publish_update, release_android  # noqa: E402
+from scripts import publish_update, release_android
 
 
 class PublishUpdateTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class ReleaseAndroidTests(unittest.TestCase):
     def test_build_apk_passes_obfuscate_and_split_debug_info(self) -> None:
         captured: list[list[str]] = []
 
-        def fake_run(cmd: list[str], cwd: str | None = None):
+        def fake_run(cmd: list[str], cwd: str | None = None, **_kwargs):
             captured.append(cmd)
             return mock.Mock(returncode=0)
 

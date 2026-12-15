@@ -1184,12 +1184,16 @@ Rules:
 
 ## 10. Continuous Integration, Branch Protection & Repository Security Guardrails
 
-- **Unified 4-Pillar CI Pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):**
+- **Unified CI Pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):**
   Automated validation runs concurrently on every pull request targeting `main` and on pushes to `main`:
   1. `Rust Backend (Axum)`: Ephemeral PostgreSQL 17 container, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, synthetic media fixture, `cargo test --no-fail-fast -- --test-threads=1`.
   2. `React 19 Frontend (SPA)`: Node 24 LTS, `npm ci`, `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`.
   3. `Flutter Client (Android / TV)`: Java 17 Temurin, Flutter stable, `libmpv-dev libmpv2`, `flutter analyze`, and 417 offline unit/widget/contract/intro tests via `flutter test`.
   4. `Secrets & Security Scan`: Gitleaks full history audit (`gitleaks/gitleaks-action@v3.0.0`) configured via [`.gitleaks.toml`](.gitleaks.toml).
+- **Additional CI Quality Gates:**
+  - Pinned Ruff and Pyright checks cover `scripts/` and `tests/load/`.
+  - PSScriptAnalyzer checks tracked PowerShell scripts, and actionlint validates GitHub Actions workflow files.
+  - The standalone [CodeQL workflow](.github/workflows/codeql.yml) analyzes Java/Kotlin, Rust, JavaScript/TypeScript, Python, and GitHub Actions workflows.
 - **Mandatory Branch Protection on `main`:**
   - Enforces all 4 required status checks (`Rust Backend (Axum)`, `React 19 Frontend (SPA)`, `Flutter Client (Android / TV)`, `Secrets & Security Scan`).
   - Requires branches to be strictly up-to-date with `main` (`strict: true`).

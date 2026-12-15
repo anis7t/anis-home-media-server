@@ -13,15 +13,15 @@ import os
 import subprocess
 import sys
 import time
-from pathlib import Path
-import urllib.request
 import urllib.error
+import urllib.request
+from pathlib import Path
 
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
+from selenium import webdriver  # type: ignore[import-not-found]
+from selenium.webdriver.chrome.options import Options  # type: ignore[import-not-found]
+from selenium.webdriver.common.by import By  # type: ignore[import-not-found]
+from selenium.webdriver.support import expected_conditions as EC  # type: ignore[import-not-found]
+from selenium.webdriver.support.ui import WebDriverWait  # type: ignore[import-not-found]
 
 BASE_DIR = Path(r"E:\MediaServer")
 BINARY_PATH = BASE_DIR / "rust" / "target" / "debug" / "media-server-api.exe"
@@ -39,7 +39,7 @@ def wait_for_server(url: str, timeout: float = 12.0) -> bool:
                     data = json.loads(resp.read().decode())
                     if data.get("status") == "healthy":
                         return True
-        except Exception:
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError):
             time.sleep(0.3)
     return False
 
@@ -152,7 +152,7 @@ def main():
             try:
                 driver.quit()
                 print("  -> Chrome WebDriver session terminated cleanly.")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 print(f"  -> Error terminating driver: {e}")
 
         if server_proc:
@@ -160,7 +160,7 @@ def main():
                 server_proc.terminate()
                 server_proc.wait(timeout=5)
                 print("  -> Rust server process terminated cleanly.")
-            except Exception:
+            except (OSError, subprocess.SubprocessError):
                 server_proc.kill()
                 print("  -> Rust server process killed.")
 

@@ -11,8 +11,8 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
+from selenium import webdriver  # type: ignore[import-not-found]
+from selenium.webdriver.chrome.options import Options  # type: ignore[import-not-found]
 
 MOVIE = "Spider-Man- Brand New Day 2026.1080p.HQ Pre.Multi.AAC 2.0.x264.mkv"
 OUT = Path(r"E:\MediaServer\_browser_evidence")
