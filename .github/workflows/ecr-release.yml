@@ -52,10 +52,12 @@ jobs:
             exit 1
           fi
           SHORT_SHA=$(git rev-parse --short=7 HEAD)
-          echo "aws_region=$REGION" >> "$GITHUB_OUTPUT"
-          echo "ecr_repository=$REPO" >> "$GITHUB_OUTPUT"
-          echo "role_arn=$ROLE" >> "$GITHUB_OUTPUT"
-          echo "image_tag=sha-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "aws_region=$REGION"
+            echo "ecr_repository=$REPO"
+            echo "role_arn=$ROLE"
+            echo "image_tag=sha-$SHORT_SHA"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build Linux runtime container image (amd64)
         run: |
@@ -69,7 +71,7 @@ jobs:
             exit 1
           fi
           IMAGE_ENV=$(docker image inspect -f '{{json .Config.Env}}' "media-server-api:${{ steps.meta.outputs.image_tag }}")
-          for forbidden in MEDIA_SERVER_SECRET MEDIA_SERVER_DATABASE_URL GOOGLE_CLIENT_SECRET TMDB_API_TOKEN AWS_SECRET_ACCESS_KEY 'E:\' 'D:\'; do
+          for forbidden in MEDIA_SERVER_SECRET MEDIA_SERVER_DATABASE_URL GOOGLE_CLIENT_SECRET TMDB_API_TOKEN AWS_SECRET_ACCESS_KEY "E:\\" "D:\\"; do
             if echo "$IMAGE_ENV" | grep -Fq "$forbidden"; then
               echo "Forbidden secret or host path found in image Env: $forbidden"
               exit 1

@@ -213,7 +213,7 @@ jobs:
           flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols
           rm -f "$CI_KEYSTORE"
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          BUILD_TOOLS_DIR=$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$BUILD_TOOLS_DIR" ]; then
             echo "Android build-tools not found under $SDK_ROOT"
             exit 1
@@ -290,11 +290,17 @@ jobs:
         shell: pwsh
         run: |
           Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force -Repository PSGallery
-          $scripts = git ls-files '*.ps1' '*.psm1' '*.psd1'
+          $scripts = @(git ls-files '*.ps1' '*.psm1' '*.psd1')
           if (-not $scripts) {
             throw "No tracked PowerShell scripts were found."
           }
-          Invoke-ScriptAnalyzer -Path $scripts -Severity Error -EnableExit
+          $findings = foreach ($s in $scripts) {
+            Invoke-ScriptAnalyzer -Path $s -Severity Error
+          }
+          if ($findings) {
+            $findings | Format-Table -AutoSize
+            exit 1
+          }
 
   workflow-quality:
     name: GitHub Actions Workflow Lint
@@ -340,7 +346,7 @@ jobs:
           fi
           IMAGE_ENV=$(docker image inspect -f '{{json .Config.Env}}' media-server-api:ci-check)
           echo "Image Env: $IMAGE_ENV"
-          for forbidden in MEDIA_SERVER_SECRET MEDIA_SERVER_DATABASE_URL GOOGLE_CLIENT_SECRET TMDB_API_TOKEN AWS_SECRET_ACCESS_KEY 'E:\' 'D:\'; do
+          for forbidden in MEDIA_SERVER_SECRET MEDIA_SERVER_DATABASE_URL GOOGLE_CLIENT_SECRET TMDB_API_TOKEN AWS_SECRET_ACCESS_KEY "E:\\" "D:\\"; do
             if echo "$IMAGE_ENV" | grep -Fq "$forbidden"; then
               echo "Forbidden secret or host path found in image Env: $forbidden"
               exit 1

@@ -48,9 +48,9 @@ def try_call(base, path, payload=None, timeout=120):
     except urllib.error.HTTPError as exc:
         try:
             return json.loads(exc.read().decode())
-        except Exception:
+        except (ValueError, UnicodeDecodeError):
             return {"ok": False, "error": f"HTTP {exc.code}"}
-    except Exception as exc:
+    except (urllib.error.URLError, OSError, TimeoutError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
 
 
@@ -174,7 +174,11 @@ def main():
         started = bool(played.get("ok"))
         results.append(report("play accepted", started, json.dumps(played)[:160]))
 
-        st = wait_for(lambda: (lambda s: s if s.get("state") == "playing" else None)(status(base, device_id)))
+        def is_playing():
+            s = status(base, device_id)
+            return s if s.get("state") == "playing" else None
+
+        st = wait_for(is_playing)
         results.append(report(
             "playing", bool(st and st.get("state") == "playing"),
             f"state={st.get('state') if st else None} pos={st.get('position') if st else None}"))

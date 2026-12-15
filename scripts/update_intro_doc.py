@@ -1,4 +1,3 @@
-import sys
 
 path = "docs/OPENING_SEQUENCE.md"
 with open(path, "r", encoding="utf-8") as f:

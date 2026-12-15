@@ -4,9 +4,9 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
-import urllib.error
 
 BASE = "http://127.0.0.1:8000"
 SAMPLE_CLIP = r"D:\Flicks\test_phase8_fmp4_sample.mkv"
@@ -46,7 +46,7 @@ try:
         assert start_res.get("status") in ("queued", "transcoding", "ready")
 
     # 3. Poll transcode-status until completion
-    print(f"\n[Step 3] Monitoring transcode progress...")
+    print("\n[Step 3] Monitoring transcode progress...")
     status_url = f"{BASE}/api/transcode-status/{enc_name}?quality=720p"
     max_wait = 120
     start_time = time.time()
@@ -68,7 +68,7 @@ try:
                 if is_comp or status == "complete":
                     completed = True
                     break
-        except Exception as e:
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError) as e:
             print(f"  Transient polling error: {e}")
 
     if not completed:
@@ -78,7 +78,7 @@ try:
     print(f"[OK] Transcode completed successfully in {int(time.time() - start_time)} seconds!")
 
     # 4. Validate Delivery of Master Playlist & Tier Playlist over HTTP
-    print(f"\n[Step 4] Validating HTTP Manifest endpoints...")
+    print("\n[Step 4] Validating HTTP Manifest endpoints...")
     master_url = f"{BASE}/hls/{enc_name}/master.m3u8"
     with urllib.request.urlopen(master_url, timeout=10) as resp:
         master_content = resp.read().decode()
@@ -103,7 +103,7 @@ try:
     print("[OK] 720p/playlist.m3u8 verified over HTTP")
 
     # 5. Locate Cache Directory on Disk & Validate fMP4 Segments with ffprobe
-    print(f"\n[Step 5] Locating on-disk fMP4 cache artifacts...")
+    print("\n[Step 5] Locating on-disk fMP4 cache artifacts...")
     found_cache_dir = None
     for entry in os.listdir(CACHE_ROOT):
         cand = os.path.join(CACHE_ROOT, entry)
@@ -150,7 +150,7 @@ try:
     assert v_stream.get("codec_name") == "h264", f"Expected h264, got {v_stream.get('codec_name')}"
     assert v_stream.get("width") == 1280, f"Expected width 1280, got {v_stream.get('width')}"
     assert v_stream.get("height") == 720, f"Expected height 720, got {v_stream.get('height')}"
-    print(f"[OK] ffprobe verified 1280x720 H.264 stream in fMP4 container!")
+    print("[OK] ffprobe verified 1280x720 H.264 stream in fMP4 container!")
 
     if os.path.exists(temp_probe_file):
         os.remove(temp_probe_file)
@@ -159,19 +159,19 @@ try:
 
 finally:
     # 6. Teardown & Purge: Clean up sample clip and cache directory
-    print(f"\n[Step 6] Teardown & Cleanup...")
+    print("\n[Step 6] Teardown & Cleanup...")
     if os.path.exists(SAMPLE_CLIP):
         try:
             os.remove(SAMPLE_CLIP)
             print(f"[OK] Removed sample clip {SAMPLE_CLIP}")
-        except Exception as e:
+        except OSError as e:
             print(f"Warning: could not delete {SAMPLE_CLIP}: {e}")
 
     if 'found_cache_dir' in locals() and found_cache_dir and os.path.exists(found_cache_dir):
         try:
             shutil.rmtree(found_cache_dir)
             print(f"[OK] Purged cache directory {found_cache_dir}")
-        except Exception as e:
+        except OSError as e:
             print(f"Warning: could not delete cache {found_cache_dir}: {e}")
 
     print("Cleanup complete. Zero storage pollution remaining.")

@@ -48,7 +48,7 @@ FLUTTER_FALLBACKS = (Path("D:/src/flutter/bin/flutter.bat"), Path("C:/src/flutte
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.publish_update import (  # noqa: E402  (sys.path is extended just above)
+from scripts.publish_update import (
     DEFAULT_REGISTRY_PATH,
     load_registry,
     publish_release,
@@ -78,7 +78,7 @@ def probe_connected_device_max_version_code() -> int:
         adb = shutil.which("adb")
         if not adb:
             return 0
-        devices_out = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=5)
+        devices_out = subprocess.run([adb, "devices"], check=False, capture_output=True, text=True, timeout=5)
         if devices_out.returncode != 0:
             return 0
         lines = [l.strip() for l in devices_out.stdout.splitlines()[1:] if l.strip() and not l.startswith("*")]
@@ -87,6 +87,7 @@ def probe_connected_device_max_version_code() -> int:
         for dev in device_ids:
             pkg_out = subprocess.run(
                 [adb, "-s", dev, "shell", "dumpsys", "package", "in.anisparvez.media_server_client"],
+                check=False,
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -100,12 +101,11 @@ def probe_connected_device_max_version_code() -> int:
                             val = parts[1].split()[0]
                             try:
                                 code = int(val)
-                                if code > max_installed:
-                                    max_installed = code
+                                max_installed = max(max_installed, code)
                             except ValueError:
                                 pass
         return max_installed
-    except Exception:
+    except (OSError, subprocess.SubprocessError, ValueError):
         return 0
 
 
@@ -151,7 +151,7 @@ def build_apk(flutter: str, version: str, version_code: int) -> Path:
     else:
         command = [flutter] + command
     print(f"[release] building: {' '.join(command)}", flush=True)
-    result = subprocess.run(command, cwd=str(FLUTTER_CLIENT_DIR))
+    result = subprocess.run(command, check=False, cwd=str(FLUTTER_CLIENT_DIR))
     if result.returncode != 0:
         raise SystemExit(f"[release] flutter build failed with exit code {result.returncode}")
     apk_path = FLUTTER_CLIENT_DIR / APK_RELATIVE_PATH

@@ -2,9 +2,9 @@ import argparse
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
-import urllib.error
 
 parser = argparse.ArgumentParser(description="Probe Phase 8 Contracts")
 parser.add_argument("--base", default=os.environ.get("BASE", "http://127.0.0.1:8000"), help="Base URL of server")
@@ -35,7 +35,7 @@ with urllib.request.urlopen(req_web, timeout=10) as resp:
     assert resp.status == 200, f"Expected 200, got {resp.status}"
     info_web = json.loads(resp.read().decode())
 
-print(f"Web client response:")
+print("Web client response:")
 print(f"  direct_play: {info_web.get('direct_play')}")
 print(f"  needs_transcode: {info_web.get('needs_transcode')}")
 print(f"  quality_ladder count: {len(info_web.get('quality_ladder', []))}")
@@ -67,7 +67,7 @@ with urllib.request.urlopen(req_android, timeout=10) as resp:
     assert resp.status == 200, f"Expected 200, got {resp.status}"
     info_android = json.loads(resp.read().decode())
 
-print(f"Android client response:")
+print("Android client response:")
 print(f"  direct_play: {info_android.get('direct_play')}")
 print(f"  needs_transcode: {info_android.get('needs_transcode')}")
 assert info_android.get("direct_play") is True, "Android MKV direct_play must be true"
@@ -96,6 +96,6 @@ try:
         sys.exit(1)
 except urllib.error.HTTPError as e:
     assert e.code == 404, f"Expected HTTP 404 for synthetic file, got {e.code}"
-    print(f"[OK] Quality-specific start endpoint verified (HTTP 404 on synthetic target).")
+    print("[OK] Quality-specific start endpoint verified (HTTP 404 on synthetic target).")
 
 print("\n--- ALL PHASE 8 API & CLIENT CONTRACT PROBES PASSED ---")
