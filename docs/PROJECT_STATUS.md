@@ -43,7 +43,7 @@ Working branch: `main`
   - Live burst benchmark (`sha-f1a194a`): `t3.small` woke `c7i.2xlarge` in `24s` while staying at `0.08%` CPU; `c7i.2xlarge` ran `2` concurrent 10-bit `libx265` encoders at **`804.83%` CPU** and **`1.62×` real-time**, streaming `.hls/...` live to S3.
 - **Verification & Remaining Open Item:**
   - PR #36: `163` unit + `276` integration Rust tests, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `5/5` CI checks, `ecr-release.yml` (`49296825400`), and `verify_full_library.py` all passed.
-  - **Open Item:** CloudFront distribution creation (`aws_cloudfront_distribution.media[0]`) awaits AWS Support account verification for project `025579956958` (`403 AccessDenied: Your account must be verified before you can add new CloudFront resources`); S3 presigned URLs serve staging in the meantime.
+  - **CloudFront OAC Distribution (`2026-12-15`):** AWS Support verified CloudFront for project `025579956958`; provisioned `aws_cloudfront_origin_access_control.media[0]` (`E2FN9HQ7OXUVT8`), `aws_cloudfront_public_key.media[0]` (`K1VHNODUQD38YU`), `aws_cloudfront_key_group.media[0]`, `aws_cloudfront_distribution.media[0]` (`EAIPNP7GJLR55` / `d1xmetl6g5cupf.cloudfront.net`), and S3 `AllowCloudFrontOACRead` policy. Staged `/opt/media-server/secrets/cf-private.pem` (`10001:10001`, `0400`) on `i-07d48c296711f6d44`, verified `Deployed` status, `/readyz` (`200`), and unsigned CloudFront `403` enforcement.
 
 ---
 
