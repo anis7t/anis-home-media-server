@@ -16,6 +16,7 @@ print("==================================================================")
 print(" Phase 8 Tier 3: Live Real-Hardware fMP4 Transcode Verification   ")
 print("==================================================================")
 
+found_cache_dir = None
 try:
     # 1. Synthesize 40s sample clip with ffmpeg
     print(f"\n[Step 1] Synthesizing 40s 1080p sample clip: {SAMPLE_CLIP}")

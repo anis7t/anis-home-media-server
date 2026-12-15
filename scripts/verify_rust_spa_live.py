@@ -17,11 +17,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium import webdriver  # type: ignore[import-not-found]
+from selenium.webdriver.chrome.options import Options  # type: ignore[import-not-found]
+from selenium.webdriver.common.by import By  # type: ignore[import-not-found]
+from selenium.webdriver.support import expected_conditions as EC  # type: ignore[import-not-found]
+from selenium.webdriver.support.ui import WebDriverWait  # type: ignore[import-not-found]
 
 BASE_DIR = Path(r"E:\MediaServer")
 BINARY_PATH = BASE_DIR / "rust" / "target" / "debug" / "media-server-api.exe"

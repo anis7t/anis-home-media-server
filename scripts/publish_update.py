@@ -234,8 +234,8 @@ def publish_release(
 
     # 4. Resolve Git Commit if available
     if not git_commit:
+        import subprocess
         try:
-            import subprocess
             res = subprocess.run(
                 ["git", "rev-parse", "--short", "HEAD"],
                 check=False,

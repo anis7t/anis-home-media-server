@@ -146,7 +146,8 @@ class SystemMonitor:
             used_mb = total_mb - avail_mb
 
             # Load
-            load1, load5, _ = os.getloadavg()
+            getloadavg = getattr(os, "getloadavg", None)
+            load1, load5, _ = getloadavg() if getloadavg else (0.0, 0.0, 0.0)
 
             # Disk I/O (sectors are 512 bytes)
             rd, wr = _read_diskstats()
