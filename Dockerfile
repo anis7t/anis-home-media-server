@@ -1,5 +1,5 @@
 # Build the React SPA with the same Node.js major used by CI.
-FROM node:24-bookworm-slim AS web-build
+FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS web-build
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-update-notifier
@@ -7,7 +7,7 @@ COPY web/ ./
 RUN npm run build
 
 # Build the Axum server on Debian so native TLS dependencies match the runtime.
-FROM rust:1.88-bookworm AS api-build
+FROM public.ecr.aws/docker/library/rust:1.88-bookworm AS api-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -18,7 +18,7 @@ RUN cargo build --locked --release --manifest-path rust/Cargo.toml --bin media-s
 # Runtime includes software FFmpeg, MKVToolNix (fast Matroska subtitle demux),
 # TLS certificates, health-check tooling, and procps for terminating FFmpeg
 # subprocesses on Linux.
-FROM debian:bookworm-slim AS runtime
+FROM public.ecr.aws/docker/library/debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg libssl3 mkvtoolnix procps \
     && rm -rf /var/lib/apt/lists/* \
@@ -63,7 +63,7 @@ LABEL org.anisparvez.media-server.image-purpose="phase0-oauth-test-only"
 COPY --from=phase0-oauth-build --chown=media-server:media-server \
     /src/rust/target/release/media-server-api /usr/local/bin/media-server-api
 
-FROM debian:bookworm-slim AS phase0-oauth-mock
+FROM public.ecr.aws/docker/library/debian:bookworm-slim AS phase0-oauth-mock
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
