@@ -406,8 +406,6 @@ class _DelayStepButton extends StatelessWidget {
       builder: (context, isFocused, child) {
         return Container(
           constraints: const BoxConstraints(minWidth: 64, minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isFocused
                 ? const Color(0x44FF334B)
@@ -424,14 +422,21 @@ class _DelayStepButton extends StatelessWidget {
               width: isFocused ? 2.0 : 1.0,
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isPrimary || isFocused
-                  ? Colors.white
-                  : Colors.white.withValues(alpha: 0.9),
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
+          child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: isPrimary || isFocused
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.9),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         );

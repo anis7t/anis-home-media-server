@@ -824,14 +824,23 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                             width: isFocused ? 2.0 : 1.0,
                           ),
                         ),
-                        child: Text(
-                          tab.label,
-                          style: TextStyle(
-                            color: isTabActive ? Colors.white : Colors.white70,
-                            fontSize: 13,
-                            fontWeight: isTabActive || isFocused
-                                ? FontWeight.bold
-                                : FontWeight.w500,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              tab.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: isTabActive
+                                    ? Colors.white
+                                    : Colors.white70,
+                                fontSize: 13,
+                                fontWeight: isTabActive || isFocused
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                              ),
+                            ),
                           ),
                         ),
                       );
