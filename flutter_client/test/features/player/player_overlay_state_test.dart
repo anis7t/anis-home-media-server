@@ -18,6 +18,7 @@ class _FakePlayerController implements PlayerControllerInterface {
   final _bufferingController = StreamController<bool>.broadcast();
   final _tracksController = StreamController<PlayerTrackInfo>.broadcast();
   final _dimensionsController = StreamController<VideoDimensions>.broadcast();
+  final _subtitleController = StreamController<List<String>>.broadcast();
 
   Duration _position = Duration.zero;
   Duration _duration = const Duration(minutes: 90);
@@ -68,6 +69,10 @@ class _FakePlayerController implements PlayerControllerInterface {
   Stream<PlayerTrackInfo> get tracksStream => _tracksController.stream;
   @override
   Stream<VideoDimensions> get dimensionsStream => _dimensionsController.stream;
+  @override
+  Stream<List<String>> get subtitleStream => _subtitleController.stream;
+  @override
+  List<String> get currentSubtitle => const [];
 
   void emitState(PlayerPlaybackState s) {
     _state = s;
@@ -139,6 +144,12 @@ class _FakePlayerController implements PlayerControllerInterface {
   Future<void> setSubtitleTrack(PlayerSubtitleTrack track) async {}
 
   @override
+  Future<void> setSubtitleDelay(double seconds) async {}
+
+  @override
+  Future<void> setSubtitlePosition(int percent) async {}
+
+  @override
   Future<void> setAudioTrack(PlayerAudioTrack track) async {}
 
   @override
@@ -155,6 +166,7 @@ class _FakePlayerController implements PlayerControllerInterface {
     await _bufferingController.close();
     await _tracksController.close();
     await _dimensionsController.close();
+    await _subtitleController.close();
   }
 }
 

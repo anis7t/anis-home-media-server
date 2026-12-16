@@ -159,12 +159,13 @@ void main() {
         await tester.tap(find.byTooltip('Back to Settings'));
         await tester.pumpAndSettle();
 
-        // 2. Subtitles (Tracks, Size, Position)
+        // 2. Subtitles (Tracks, Style, Position, Sync)
         await tester.tap(find.text('Subtitles'));
         await tester.pumpAndSettle();
         expect(find.text('Tracks'), findsOneWidget);
-        expect(find.text('Size'), findsOneWidget);
+        expect(find.text('Style'), findsOneWidget);
         expect(find.text('Position'), findsOneWidget);
+        expect(find.text('Sync'), findsOneWidget);
         expect(find.text('English (Local)'), findsOneWidget);
         expect(find.text('Local'), findsOneWidget);
 
@@ -172,9 +173,14 @@ void main() {
         await tester.pump();
         expect(pickedSub?.isExternal, isTrue);
 
-        await tester.tap(find.text('Size'));
+        await tester.tap(find.text('Style'));
         await tester.pump();
         expect(find.text(SubtitleFontSize.large.label), findsOneWidget);
+        expect(find.text(SubtitleTextColor.yellow.label), findsOneWidget);
+        expect(
+          find.text(SubtitleBackgroundOpacity.medium.label),
+          findsOneWidget,
+        );
 
         await tester.tap(find.text('Position'));
         await tester.pump();
@@ -182,6 +188,14 @@ void main() {
           find.text(SubtitleVerticalPosition.raised.label),
           findsOneWidget,
         );
+        expect(find.text(SubtitleHorizontalAlign.left.label), findsOneWidget);
+
+        await tester.tap(find.text('Sync'));
+        await tester.pump();
+        expect(find.text('0.00s (In Sync)'), findsOneWidget);
+        await tester.tap(find.text('+250ms'));
+        await tester.pump();
+        expect(find.text('+0.25s (Delayed)'), findsOneWidget);
 
         await tester.tap(find.byTooltip('Back to Settings'));
         await tester.pumpAndSettle();

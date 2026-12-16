@@ -36,6 +36,7 @@ import '../widgets/player_hud_toast.dart';
 import '../widgets/player_key_dispatcher.dart';
 import '../widgets/player_loading_indicator.dart';
 import '../widgets/player_settings_sheet.dart';
+import '../widgets/player_subtitle_overlay.dart';
 import '../widgets/player_surface.dart';
 import '../widgets/quality_selector_sheet.dart';
 import '../widgets/track_selector_sheet.dart';
@@ -116,6 +117,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   // Track state
   PlayerTrackInfo _trackInfo = const PlayerTrackInfo();
   List<PlayerSubtitleTrack> _sidecarSubtitles = [];
+  List<String> _subtitleLines = const [];
 
   // In-player coordinated overlay status
   PlaybackOverlayType _overlayType = PlaybackOverlayType.none;
@@ -242,6 +244,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _lastPreMuteVolume = _volume;
     _rate = _controller.rate > 0 ? _controller.rate : 1.0;
     _trackInfo = _controller.trackInfo;
+    _subtitleLines = _controller.currentSubtitle;
 
     // Initialize canonical SeekPreviewController
     _seekPreviewController = SeekPreviewController(
@@ -399,6 +402,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       _controller.tracksStream.listen((t) {
         if (!mounted) return;
         setState(() => _trackInfo = t);
+      }),
+    );
+
+    _subscriptions.add(
+      _controller.subtitleStream.listen((lines) {
+        if (!mounted) return;
+        setState(() => _subtitleLines = lines);
       }),
     );
   }
@@ -685,6 +695,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         externalSubtitleUrl: widget.externalSubtitleUrl,
       );
       if (mounted) {
+        final subPrefs = ref.read(subtitleSettingsProvider);
+        unawaited(_controller.setSubtitleDelay(subPrefs.delaySeconds));
+        unawaited(
+          _controller.setSubtitlePosition(subPrefs.verticalPosition.mpvSubPos),
+        );
         _keyboardFocusNode.requestFocus();
       }
     } catch (e) {
@@ -1621,6 +1636,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   }) {
     final castState = ref.watch(castControllerProvider);
     final isTv = ref.watch(isTvModeProvider);
+    final subSettings = ref.watch(subtitleSettingsProvider);
     final overlayStatus = _currentOverlayStatus;
     return Stack(
       fit: StackFit.expand,
@@ -1637,11 +1653,22 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                 ? PlayerSurface(
                     controller: _videoController!,
                     fit: _videoFit,
-                    subtitleSettings: ref.watch(subtitleSettingsProvider),
+                    subtitleSettings: subSettings,
                   )
                 : Container(color: Colors.black),
           ),
         ),
+
+        // 1b. Deterministic Flutter subtitle overlay (Phone + 10-foot TV)
+        if (hasSubtitles && _subtitleLines.isNotEmpty)
+          Positioned.fill(
+            child: PlayerSubtitleOverlay(
+              lines: _subtitleLines,
+              settings: subSettings,
+              controlsVisible: _controlsVisible,
+              isTv: isTv,
+            ),
+          ),
 
         // 2. Loading / Buffering indicator (rendered exclusively when status is opening or buffering)
         if (overlayStatus.isOpening || overlayStatus.isBuffering)
@@ -1759,6 +1786,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     final isTv = ref.watch(isTvModeProvider);
     final castState = ref.watch(castControllerProvider);
     final showFullscreen = isTv || _isFullscreen;
+
+    ref.listen<SubtitleSettings>(subtitleSettingsProvider, (prev, next) {
+      if (prev == null || prev.delaySeconds != next.delaySeconds) {
+        unawaited(_controller.setSubtitleDelay(next.delaySeconds));
+      }
+      if (prev == null || prev.verticalPosition != next.verticalPosition) {
+        unawaited(
+          _controller.setSubtitlePosition(next.verticalPosition.mpvSubPos),
+        );
+      }
+    });
 
     final isActuallyPlaying = castState.isCasting
         ? castState.playbackState == 'playing'
