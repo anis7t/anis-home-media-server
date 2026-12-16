@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -543,7 +544,7 @@ def _set_env_ci(env: dict[str, str], key: str, value: str) -> None:
     env[key] = value
 
 
-def _get_env_ci(env: dict[str, str], key: str, default: str = "") -> str:
+def _get_env_ci(env: Mapping[str, str], key: str, default: str = "") -> str:
     if os.name == "nt":
         for existing, val in env.items():
             if existing.lower() == key.lower():
@@ -603,7 +604,7 @@ def _build_subprocess_env(*, include_msvc: bool = False) -> dict[str, str]:
     return env
 
 
-def _git_command_args(git_args: list[str], env: dict[str, str] | None = None) -> list[str]:
+def _git_command_args(git_args: list[str], env: Mapping[str, str] | None = None) -> list[str]:
     """Build git argv, wiring `gh auth git-credential` for github.com when GH_TOKEN is set."""
     source_env = env if env is not None else os.environ
     gh_token = (
