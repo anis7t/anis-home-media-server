@@ -1937,6 +1937,7 @@ def build_mcp_server(
                     inv_data = json.loads(inv_res["stdout"] or "{}")
                     ssm_status = str(inv_data.get("Status", "Unknown"))
                     if ssm_status in _SSM_TERMINAL_STATUSES:
+                        status_details = redact_text(str(inv_data.get("StatusDetails", ""))).strip()
                         raw_rc = inv_data.get("ResponseCode", -1)
                         response_code = int(raw_rc) if isinstance(raw_rc, int) else -1
                         remote_stdout = redact_text(str(inv_data.get("StandardOutputContent", "")))
@@ -1946,8 +1947,10 @@ def build_mcp_server(
                             f"command_id: {command_id}",
                             f"instance_id: {clean_id}",
                             f"ssm_status: {ssm_status}",
-                            f"response_code: {response_code}",
                         ]
+                        if status_details:
+                            lines.append(f"status_details: {status_details}")
+                        lines.append(f"response_code: {response_code}")
                         if remote_stdout.strip():
                             lines.append(f"stdout:\n{remote_stdout.rstrip()}")
                         if remote_stderr.strip():

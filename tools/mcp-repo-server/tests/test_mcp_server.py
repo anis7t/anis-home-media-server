@@ -748,7 +748,7 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
     monkeypatch.setattr(srv.asyncio, "sleep", _fast_sleep)
 
     poll_count = 0
-    remote_fail_mode = False
+    remote_mode = "success"
     captured_send_args: list[str] = []
 
     async def _fake_run_command_args(args: list[str], **kwargs: Any) -> dict[str, Any]:
@@ -764,7 +764,7 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
 
         if args[:3] == ["/usr/local/bin/aws", "ssm", "get-command-invocation"]:
             poll_count += 1
-            if not remote_fail_mode:
+            if remote_mode == "success":
                 if poll_count == 1:
                     return {
                         "returncode": 254,
@@ -776,7 +776,7 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
                     return {
                         "returncode": 0,
                         "timed_out": False,
-                        "stdout": json.dumps({"Status": "InProgress"}),
+                        "stdout": json.dumps({"Status": "InProgress", "StatusDetails": "InProgress"}),
                         "stderr": "",
                     }
                 return {
@@ -785,8 +785,24 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
                     "stdout": json.dumps(
                         {
                             "Status": "Success",
+                            "StatusDetails": "Success",
                             "ResponseCode": 0,
                             "StandardOutputContent": "api-healthy\nKEY=ASIAIOSFODNN7EXAMPLE\n",
+                            "StandardErrorContent": "",
+                        }
+                    ),
+                    "stderr": "",
+                }
+            if remote_mode == "agent_fail":
+                return {
+                    "returncode": 0,
+                    "timed_out": False,
+                    "stdout": json.dumps(
+                        {
+                            "Status": "Failed",
+                            "StatusDetails": "Undeliverable",
+                            "ResponseCode": -1,
+                            "StandardOutputContent": "",
                             "StandardErrorContent": "",
                         }
                     ),
@@ -798,6 +814,7 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
                 "stdout": json.dumps(
                     {
                         "Status": "Failed",
+                        "StatusDetails": "Failed",
                         "ResponseCode": 127,
                         "StandardOutputContent": "",
                         "StandardErrorContent": "docker: command not found",
@@ -842,6 +859,7 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
         assert "status: completed" in out_text
         assert "command_id: cmd-abcdef12-3456" in out_text
         assert "ssm_status: Success" in out_text
+        assert "status_details: Success" in out_text
         assert "response_code: 0" in out_text
         assert "api-healthy" in out_text
         assert "ASIAIOSFODNN7EXAMPLE" not in out_text
@@ -853,8 +871,8 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
         assert sent_params["commands"] == ["docker compose -f compose.yaml ps"]
         assert sent_params["workingDirectory"] == ["/opt/media-server"]
 
-        # 2. Failed remote shell exit surfaces status: failed and stderr
-        remote_fail_mode = True
+        # 2. Failed remote shell exit surfaces status: failed, status_details, and stderr
+        remote_mode = "shell_fail"
         fail_res = client.post(
             "/mcp",
             json={
@@ -876,10 +894,37 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
         fail_text = fail_res.json()["result"]["content"][0]["text"]
         assert "status: failed" in fail_text
         assert "ssm_status: Failed" in fail_text
+        assert "status_details: Failed" in fail_text
         assert "response_code: 127" in fail_text
         assert "docker: command not found" in fail_text
 
-        # 3. Input validation guards reject invalid instance_id, empty commands, >50 commands, and null bytes
+        # 3. Agent-level SSM failure with empty stdout/stderr surfaces StatusDetails
+        remote_mode = "agent_fail"
+        agent_fail_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 32,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ssm_run",
+                    "arguments": {
+                        "instance_id": "i-07d48c296711f6d44",
+                        "commands": ["echo hello"],
+                        "wait_seconds": 5,
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert agent_fail_res.status_code == 200
+        agent_fail_text = agent_fail_res.json()["result"]["content"][0]["text"]
+        assert "status: failed" in agent_fail_text
+        assert "ssm_status: Failed" in agent_fail_text
+        assert "status_details: Undeliverable" in agent_fail_text
+        assert "response_code: -1" in agent_fail_text
+
+        # 4. Input validation guards reject invalid instance_id, empty commands, >50 commands, and null bytes
         for bad_args in (
             {"instance_id": "bad-id", "commands": ["uptime"]},
             {"instance_id": "i-07d48c296711f6d44", "commands": []},
