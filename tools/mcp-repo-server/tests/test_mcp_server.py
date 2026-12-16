@@ -62,10 +62,38 @@ def test_main_branch_protections() -> None:
 
 
 def test_redact_text() -> None:
-    raw = "token ghp_1234567890abcdef and secret my_super_secret_pw"
+    fine_grained = "github_pat_11ABCDEF0123456789_abcdefghijklmnop"
+    raw = f"token ghp_1234567890abcdef and {fine_grained} and secret my_super_secret_pw"
     masked = redact_text(raw, ["my_super_secret_pw"])
     assert "ghp_1234567890abcdef" not in masked
+    assert fine_grained not in masked
     assert "my_super_secret_pw" not in masked
+    assert masked.count("***REDACTED_GH_TOKEN***") == 2
+
+
+def test_git_command_args_injects_gh_credential_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    import server as srv
+
+    monkeypatch.setattr(srv, "GH_BIN", r"C:\Program Files\GitHub CLI\gh.exe")
+
+    no_tok = srv._git_command_args(["push", "-u", "origin", "feat/x"], env={})
+    assert no_tok == ["git", "push", "-u", "origin", "feat/x"]
+
+    with_tok = srv._git_command_args(
+        ["push", "-u", "origin", "feat/x"],
+        env={"GH_TOKEN": "github_pat_11ABCDEF0123456789_abcdefghijklmnop"},
+    )
+    assert with_tok == [
+        "git",
+        "-c",
+        "credential.https://github.com.helper=",
+        "-c",
+        "credential.https://github.com.helper=!'C:/Program Files/GitHub CLI/gh.exe' auth git-credential",
+        "push",
+        "-u",
+        "origin",
+        "feat/x",
+    ]
 
 
 def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None:

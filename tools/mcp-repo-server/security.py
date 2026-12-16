@@ -241,6 +241,7 @@ def redact_text(text: str, secrets_to_mask: list[str] | None = None) -> str:
         if secret and len(secret) >= 6:
             masked = masked.replace(secret, "***REDACTED***")
     masked = re.sub(r"(gh[pousr]_[A-Za-z0-9_]{10,})", "***REDACTED_GH_TOKEN***", masked)
+    masked = re.sub(r"(github_pat_[A-Za-z0-9_]{20,})", "***REDACTED_GH_TOKEN***", masked)
     masked = re.sub(r"(AKIA[0-9A-Z]{16})", "***REDACTED_AWS_KEY***", masked)
     return masked
 

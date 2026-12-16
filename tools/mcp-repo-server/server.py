@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -601,6 +602,25 @@ def _build_subprocess_env(*, include_msvc: bool = False) -> dict[str, str]:
     return env
 
 
+def _git_command_args(git_args: list[str], env: dict[str, str] | None = None) -> list[str]:
+    """Build git argv, wiring `gh auth git-credential` for github.com when GH_TOKEN is set."""
+    source_env = env if env is not None else os.environ
+    gh_token = (
+        _get_env_ci(source_env, "GH_TOKEN", "") or _get_env_ci(source_env, "GITHUB_TOKEN", "")
+    ).strip()
+    if not gh_token:
+        return ["git", *git_args]
+    gh_cmd = shlex.quote(GH_BIN.replace("\\", "/"))
+    return [
+        "git",
+        "-c",
+        "credential.https://github.com.helper=",
+        "-c",
+        f"credential.https://github.com.helper=!{gh_cmd} auth git-credential",
+        *git_args,
+    ]
+
+
 def _format_cmd_result(res: dict[str, Any]) -> str:
     parts = [f"exit_code: {res['returncode']}"]
     if res.get("timed_out"):
@@ -785,11 +805,21 @@ def build_mcp_server(
         )
 
     async def _run_git(git_args: list[str], timeout: int = 60) -> str:
+        env = _build_subprocess_env()
+        secrets = [
+            tok
+            for tok in (
+                _get_env_ci(env, "GH_TOKEN", "").strip(),
+                _get_env_ci(env, "GITHUB_TOKEN", "").strip(),
+            )
+            if tok
+        ]
         res = await run_command_args(
-            ["git", *git_args],
+            _git_command_args(git_args, env=env),
             cwd=repo_root,
             timeout=timeout,
-            env=_build_subprocess_env(),
+            env=env,
+            redact_secrets=secrets or None,
         )
         return _format_cmd_result(res)
 
