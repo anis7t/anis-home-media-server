@@ -676,6 +676,15 @@ def _validate_ec2_instance_id(instance_id: str) -> str:
     return clean_id
 
 
+def _validate_ec2_instance_ids(instance_ids: list[str]) -> list[str]:
+    if not instance_ids or not isinstance(instance_ids, list):
+        raise ValueError("instance_ids must be a non-empty list of EC2 instance IDs.")
+    clean_ids = list(dict.fromkeys(_validate_ec2_instance_id(iid) for iid in instance_ids))
+    if len(clean_ids) > 20:
+        raise ValueError("instance_ids cannot exceed 20 instances per invocation.")
+    return clean_ids
+
+
 def _format_aws_cli_error(prefix: str, res: dict[str, Any], aws_profile: str) -> str:
     msg = f"{prefix}:\n{_format_cmd_result(res)}"
     stderr_lower = str(res.get("stderr", "")).lower()
@@ -1647,6 +1656,127 @@ def build_mcp_server(
             {
                 "instance_ids": instance_ids or [],
                 "project_tag": project_tag,
+                "aws_region": aws_region,
+                "aws_profile": aws_profile,
+            },
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_REMOTE)
+    async def aws_ec2_start(
+        instance_ids: list[str],
+        aws_region: str = "ap-southeast-2",
+        aws_profile: str = "ahms-aws-project",
+    ) -> str:
+        """Start one or more stopped AWS EC2 instances (`ec2:StartInstances`)."""
+        async def _op() -> str:
+            clean_region, clean_profile = _validate_aws_profile_and_region(aws_region, aws_profile)
+            clean_ids = _validate_ec2_instance_ids(instance_ids)
+
+            args = [
+                AWS_BIN,
+                "ec2",
+                "start-instances",
+                "--region",
+                clean_region,
+                "--profile",
+                clean_profile,
+                "--instance-ids",
+                *clean_ids,
+                "--output",
+                "json",
+            ]
+            env = await asyncio.to_thread(_build_subprocess_env)
+            res = await run_command_args(args, cwd=repo_root, timeout=30, env=env)
+            if res["returncode"] != 0:
+                return _format_aws_cli_error("AWS EC2 start-instances failed", res, clean_profile)
+
+            data = json.loads(res["stdout"] or "{}")
+            transitions = [
+                {
+                    "instance_id": str(item.get("InstanceId", "")),
+                    "previous_state": (item.get("PreviousState") or {}).get("Name", "unknown"),
+                    "current_state": (item.get("CurrentState") or {}).get("Name", "unknown"),
+                }
+                for item in data.get("StartingInstances", [])
+            ]
+            transitions.sort(key=lambda item: item["instance_id"])
+            report = {
+                "action": "start",
+                "region": clean_region,
+                "profile": clean_profile,
+                "count": len(transitions),
+                "instances": transitions,
+            }
+            return json.dumps(report, indent=2)
+
+        return await _audited(
+            "aws_ec2_start",
+            {
+                "instance_ids": instance_ids,
+                "aws_region": aws_region,
+                "aws_profile": aws_profile,
+            },
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_REMOTE)
+    async def aws_ec2_stop(
+        instance_ids: list[str],
+        force: bool = False,
+        aws_region: str = "ap-southeast-2",
+        aws_profile: str = "ahms-aws-project",
+    ) -> str:
+        """Stop one or more running AWS EC2 instances (`ec2:StopInstances`)."""
+        async def _op() -> str:
+            clean_region, clean_profile = _validate_aws_profile_and_region(aws_region, aws_profile)
+            clean_ids = _validate_ec2_instance_ids(instance_ids)
+
+            args = [
+                AWS_BIN,
+                "ec2",
+                "stop-instances",
+                "--region",
+                clean_region,
+                "--profile",
+                clean_profile,
+                "--instance-ids",
+                *clean_ids,
+                "--output",
+                "json",
+            ]
+            if force:
+                args.append("--force")
+
+            env = await asyncio.to_thread(_build_subprocess_env)
+            res = await run_command_args(args, cwd=repo_root, timeout=30, env=env)
+            if res["returncode"] != 0:
+                return _format_aws_cli_error("AWS EC2 stop-instances failed", res, clean_profile)
+
+            data = json.loads(res["stdout"] or "{}")
+            transitions = [
+                {
+                    "instance_id": str(item.get("InstanceId", "")),
+                    "previous_state": (item.get("PreviousState") or {}).get("Name", "unknown"),
+                    "current_state": (item.get("CurrentState") or {}).get("Name", "unknown"),
+                }
+                for item in data.get("StoppingInstances", [])
+            ]
+            transitions.sort(key=lambda item: item["instance_id"])
+            report = {
+                "action": "stop",
+                "region": clean_region,
+                "profile": clean_profile,
+                "count": len(transitions),
+                "instances": transitions,
+            }
+            return json.dumps(report, indent=2)
+
+        return await _audited(
+            "aws_ec2_stop",
+            {
+                "instance_ids": instance_ids,
+                "force": force,
                 "aws_region": aws_region,
                 "aws_profile": aws_profile,
             },

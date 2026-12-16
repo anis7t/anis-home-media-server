@@ -174,6 +174,8 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
             "trigger_ecr_release",
             "build_and_push_ecr",
             "aws_ec2_status",
+            "aws_ec2_start",
+            "aws_ec2_stop",
             "aws_ssm_run",
         ):
             assert expected in tools_by_name
@@ -196,6 +198,10 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
         assert tools_by_name["build_and_push_ecr"]["annotations"]["destructiveHint"] is True
         assert tools_by_name["aws_ec2_status"]["annotations"]["readOnlyHint"] is True
         assert tools_by_name["aws_ec2_status"]["annotations"]["destructiveHint"] is False
+        assert tools_by_name["aws_ec2_start"]["annotations"]["readOnlyHint"] is False
+        assert tools_by_name["aws_ec2_start"]["annotations"]["destructiveHint"] is True
+        assert tools_by_name["aws_ec2_stop"]["annotations"]["readOnlyHint"] is False
+        assert tools_by_name["aws_ec2_stop"]["annotations"]["destructiveHint"] is True
         assert tools_by_name["aws_ssm_run"]["annotations"]["readOnlyHint"] is False
         assert tools_by_name["aws_ssm_run"]["annotations"]["destructiveHint"] is True
 
@@ -893,3 +899,205 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
             )
             assert bad_res.status_code == 200
             assert bad_res.json()["result"].get("isError") is True
+
+
+def test_aws_ec2_start_and_stop_mocked_and_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    from typing import Any
+
+    import server as srv
+
+    monkeypatch.setenv("MCP_BEARER_TOKEN", "aws-ec2-power-token-12345")
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "testserver,127.0.0.1:8787")
+    monkeypatch.setattr(srv, "AWS_BIN", "/usr/local/bin/aws")
+
+    recorded_calls: list[list[str]] = []
+    fail_mode = False
+
+    async def _fake_run_command_args(args: list[str], **kwargs: Any) -> dict[str, Any]:
+        recorded_calls.append(list(args))
+        if fail_mode:
+            return {
+                "returncode": 254,
+                "timed_out": False,
+                "stdout": "",
+                "stderr": "Error loading login session: Token has expired",
+            }
+
+        if args[:3] == ["/usr/local/bin/aws", "ec2", "start-instances"]:
+            payload = {
+                "StartingInstances": [
+                    {
+                        "InstanceId": "i-07d48c296711f6d44",
+                        "PreviousState": {"Code": 80, "Name": "stopped"},
+                        "CurrentState": {"Code": 0, "Name": "pending"},
+                    }
+                ]
+            }
+            return {"returncode": 0, "timed_out": False, "stdout": json.dumps(payload), "stderr": ""}
+
+        if args[:3] == ["/usr/local/bin/aws", "ec2", "stop-instances"]:
+            payload = {
+                "StoppingInstances": [
+                    {
+                        "InstanceId": "i-07d48c296711f6d44",
+                        "PreviousState": {"Code": 16, "Name": "running"},
+                        "CurrentState": {"Code": 64, "Name": "stopping"},
+                    }
+                ]
+            }
+            return {"returncode": 0, "timed_out": False, "stdout": json.dumps(payload), "stderr": ""}
+
+        raise AssertionError(f"Unexpected command invocation: {args}")
+
+    monkeypatch.setattr(srv, "run_command_args", _fake_run_command_args)
+
+    app = create_app()
+    headers = {
+        "Authorization": "Bearer aws-ec2-power-token-12345",
+        "Accept": "application/json, text/event-stream",
+    }
+    with TestClient(app) as client:
+        # 1. aws_ec2_start deduplicates IDs and parses StartingInstances
+        start_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 40,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ec2_start",
+                    "arguments": {
+                        "instance_ids": ["i-07d48c296711f6d44", "i-07d48c296711f6d44"],
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert start_res.status_code == 200
+        start_payload = start_res.json()["result"]
+        assert start_payload.get("isError") is not True
+        start_report = json.loads(start_payload["content"][0]["text"])
+        assert start_report == {
+            "action": "start",
+            "region": "ap-southeast-2",
+            "profile": "ahms-aws-project",
+            "count": 1,
+            "instances": [
+                {
+                    "instance_id": "i-07d48c296711f6d44",
+                    "previous_state": "stopped",
+                    "current_state": "pending",
+                }
+            ],
+        }
+        assert recorded_calls[-1] == [
+            "/usr/local/bin/aws",
+            "ec2",
+            "start-instances",
+            "--region",
+            "ap-southeast-2",
+            "--profile",
+            "ahms-aws-project",
+            "--instance-ids",
+            "i-07d48c296711f6d44",
+            "--output",
+            "json",
+        ]
+
+        # 2. aws_ec2_stop (default force=False) omits --force and parses StoppingInstances
+        stop_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 41,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ec2_stop",
+                    "arguments": {
+                        "instance_ids": ["i-07d48c296711f6d44"],
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert stop_res.status_code == 200
+        stop_payload = stop_res.json()["result"]
+        assert stop_payload.get("isError") is not True
+        stop_report = json.loads(stop_payload["content"][0]["text"])
+        assert stop_report == {
+            "action": "stop",
+            "region": "ap-southeast-2",
+            "profile": "ahms-aws-project",
+            "count": 1,
+            "instances": [
+                {
+                    "instance_id": "i-07d48c296711f6d44",
+                    "previous_state": "running",
+                    "current_state": "stopping",
+                }
+            ],
+        }
+        assert "--force" not in recorded_calls[-1]
+
+        # 3. aws_ec2_stop with force=True includes --force
+        force_stop_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 42,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ec2_stop",
+                    "arguments": {
+                        "instance_ids": ["i-07d48c296711f6d44"],
+                        "force": True,
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert force_stop_res.status_code == 200
+        assert "--force" in recorded_calls[-1]
+
+        # 4. Expired credentials surface actionable aws login hint
+        fail_mode = True
+        exp_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 43,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ec2_start",
+                    "arguments": {"instance_ids": ["i-07d48c296711f6d44"]},
+                },
+            },
+            headers=headers,
+        )
+        assert exp_res.status_code == 200
+        exp_text = exp_res.json()["result"]["content"][0]["text"]
+        assert "AWS EC2 start-instances failed" in exp_text
+        assert "aws login --profile ahms-aws-project" in exp_text
+
+        # 5. Validation guards reject empty list, malformed IDs, >20 IDs, and bad region/profile
+        for tool_name in ("aws_ec2_start", "aws_ec2_stop"):
+            for bad_args in (
+                {"instance_ids": []},
+                {"instance_ids": ["not-an-instance-id"]},
+                {"instance_ids": [f"i-{i:08x}" for i in range(21)]},
+                {"instance_ids": ["i-07d48c296711f6d44"], "aws_region": "ap-southeast-2; rm -rf /"},
+                {"instance_ids": ["i-07d48c296711f6d44"], "aws_profile": "--bad-profile"},
+            ):
+                bad_res = client.post(
+                    "/mcp",
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 44,
+                        "method": "tools/call",
+                        "params": {"name": tool_name, "arguments": bad_args},
+                    },
+                    headers=headers,
+                )
+                assert bad_res.status_code == 200
+                assert bad_res.json()["result"].get("isError") is True
