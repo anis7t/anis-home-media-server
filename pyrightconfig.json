@@ -1,7 +1,8 @@
 {
   "include": [
     "scripts",
-    "tests/load"
+    "tests/load",
+    "tools/mcp-repo-server"
   ],
   "exclude": [
     "**/__pycache__",

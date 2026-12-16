@@ -700,9 +700,10 @@ impl HlsService {
 
     /// Deterministic cache file path for transcoded MP4 matching Python transcode_cache_path
     pub fn get_transcode_cache_path(path: &Path, mode: &str, cache_dir: &Path) -> PathBuf {
-        let path_lossy = path.to_string_lossy();
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let path_lossy = canonical.to_string_lossy();
         let path_str = Self::strip_verbatim(&path_lossy);
-        let (size, mtime_ns) = match std::fs::metadata(path) {
+        let (size, mtime_ns) = match std::fs::metadata(&canonical) {
             Ok(m) => {
                 let size = m.len();
                 let mtime_ns = m

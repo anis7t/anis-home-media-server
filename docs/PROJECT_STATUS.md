@@ -1,8 +1,25 @@
 # Project Status, Completed Work, Bugs & Hosting Requirements
 
-Last reviewed: 2026-12-15
+Last reviewed: 2026-12-16
 Repository: `anis7t/media-server`
-Working branch: `main`
+Working branch: `feat/mcp-repo-server-rebased`
+
+---
+
+## 2026-12-16 — Self-Hosted Streamable HTTP MCP Server, Async Job Runner, GitHub CLI Tools & Non-Interactive `GH_TOKEN` Auth (`feat/mcp-repo-server-rebased`)
+
+- **Self-Hosted Streamable HTTP MCP Server (`tools/mcp-repo-server/`, `7878e4b`):**
+  - Deployed `MediaServerMCP` NSSM service on `127.0.0.1:8787` exposed via Cloudflare Tunnel (`https://mcp.anisparvez.in/mcp`) with Bearer and OAuth 2.0 PKCE JWT authentication (`oauth.py`), workspace-jailed file tools, secret-path guards (`security.py`), JSONL audit logging (`logs/audit.jsonl`), and the repo architecture skill (`.agents/skills/mediaserver-architecture/SKILL.md`).
+- **HLS Path Canonicalization & Async Non-Blocking MCP Runner (`e3eeef1`):**
+  - Canonicalized media paths before HLS cache hashing and added `BackgroundJobManager` (`runner.py`) with `wait_seconds` fast-path + `get_job_status` / `list_jobs` / `cancel_job` polling so long-running `run_cargo_test`, `run_web_typecheck`, `run_web_test`, `run_flutter_analyze`, `run_mcp_tests`, and `build_and_push_ecr` calls avoid HTTP `DEADLINE_EXCEEDED` timeouts.
+  - Added `inspect_toolchain` and Windows media/MSVC environment auto-discovery (`ffmpeg`, `ffprobe`, `mkvextract`, MSVC `vcvars64`).
+- **GitHub CLI Tools & Policy Guards (`2b8efaa`):**
+  - Added `gh_auth_status`, `gh_pr_list`, `gh_pr_create`, and `gh_run` with explicit `ToolAnnotations` and policy guards blocking interactive `gh auth login` and destructive `gh repo delete`.
+- **Non-Interactive `GH_TOKEN` Git Credential Helper, Fine-Grained PAT Redaction & CI Coverage (`2b07ddf`+):**
+  - Added `_git_command_args()` in `tools/mcp-repo-server/server.py` to inject ephemeral `-c credential.https://github.com.helper=` and `-c credential.https://github.com.helper=!<GH_BIN> auth git-credential` flags whenever `GH_TOKEN` or `GITHUB_TOKEN` is present, enabling non-interactive `git_push`/`git_fetch` under `LocalSystem` without mutating host `.gitconfig`.
+  - Extended `security.redact_text()` to mask fine-grained GitHub PATs (`github_pat_[A-Za-z0-9_]{20,}`) alongside classic `gh[pousr]_` tokens and passed active `GH_TOKEN`/`GITHUB_TOKEN` values into `run_command_args(..., redact_secrets=...)`.
+  - Added `tools/mcp-repo-server/requirements.txt` and wired `tools/mcp-repo-server` into Ruff, Pyright (`pyrightconfig.json`), and `pytest tools/mcp-repo-server/tests -v` inside the `python-quality` CI job (`.github/workflows/ci.yml`).
+  - **Verification:** `14/14` MCP pytest unit/integration tests passed locally, live `gh_auth_status` confirmed `anis7t` authenticated via `GH_TOKEN` with masked token output, and live `git_push` succeeded.
 
 ---
 
