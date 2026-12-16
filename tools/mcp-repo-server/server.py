@@ -1831,8 +1831,10 @@ def build_mcp_server(
 
                 await _cancel_ssm_command(command_id)
                 return (
-                    f"command_id: {command_id}\ninstance_id: {clean_id}\nssm_status: TimedOut\n"
-                    f"stderr:\nTimed out waiting {exec_timeout}s for SSM command completion.",
+                    (
+                        f"command_id: {command_id}\ninstance_id: {clean_id}\nssm_status: TimedOut\n"
+                        f"stderr:\nTimed out waiting {exec_timeout}s for SSM command completion."
+                    ),
                     -1,
                     True,
                 )
