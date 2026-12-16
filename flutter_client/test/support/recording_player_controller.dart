@@ -31,6 +31,10 @@ class RecordingPlayerController implements PlayerControllerInterface {
   final _bufferingController = StreamController<bool>.broadcast();
   final _tracksController = StreamController<PlayerTrackInfo>.broadcast();
   final _dimensionsController = StreamController<VideoDimensions>.broadcast();
+  final _subtitleController = StreamController<List<String>>.broadcast();
+  List<String> _currentSubtitle = const [];
+  double lastSubtitleDelay = 0.0;
+  int lastSubtitlePosition = 96;
 
   @override
   Duration get position => _position;
@@ -70,6 +74,15 @@ class RecordingPlayerController implements PlayerControllerInterface {
   Stream<PlayerTrackInfo> get tracksStream => _tracksController.stream;
   @override
   Stream<VideoDimensions> get dimensionsStream => _dimensionsController.stream;
+  @override
+  Stream<List<String>> get subtitleStream => _subtitleController.stream;
+  @override
+  List<String> get currentSubtitle => _currentSubtitle;
+
+  void emitSubtitle(List<String> lines) {
+    _currentSubtitle = List<String>.unmodifiable(lines);
+    _subtitleController.add(_currentSubtitle);
+  }
 
   void emitState(PlayerPlaybackState s) {
     _state = s;
@@ -155,6 +168,16 @@ class RecordingPlayerController implements PlayerControllerInterface {
   }
 
   @override
+  Future<void> setSubtitleDelay(double seconds) async {
+    lastSubtitleDelay = seconds;
+  }
+
+  @override
+  Future<void> setSubtitlePosition(int percent) async {
+    lastSubtitlePosition = percent;
+  }
+
+  @override
   Future<void> stop() async {
     _state = PlayerPlaybackState.idle;
     _stateController.add(_state);
@@ -168,5 +191,6 @@ class RecordingPlayerController implements PlayerControllerInterface {
     await _bufferingController.close();
     await _tracksController.close();
     await _dimensionsController.close();
+    await _subtitleController.close();
   }
 }

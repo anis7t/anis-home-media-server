@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/widgets/tv_focusable.dart';
 import '../../domain/player_models.dart';
-import '../../domain/subtitle_settings.dart';
+import 'subtitle_settings_sections.dart';
 
 /// Modal bottom sheet for choosing between available Audio Tracks.
 class AudioTrackSheet extends StatelessWidget {
@@ -250,11 +250,12 @@ class AudioTrackSheet extends StatelessWidget {
   }
 }
 
-/// Tabs available inside [SubtitleTrackSheet].
+/// Tabs available inside [SubtitleTrackSheet] and [PlayerSettingsSheet].
 enum SubtitleSheetTab {
   tracks('Tracks'),
-  size('Size'),
-  position('Position');
+  style('Style'),
+  position('Position'),
+  sync('Sync');
 
   final String label;
   const SubtitleSheetTab(this.label);
@@ -334,7 +335,6 @@ class _SubtitleTrackSheetState extends ConsumerState<SubtitleTrackSheet> {
   Widget build(BuildContext context) {
     final displayTracks = _getDeduplicatedTracks();
     final hasMatch = displayTracks.any((t) => t.id == widget.currentTrack.id);
-    final subSettings = ref.watch(subtitleSettingsProvider);
 
     return Container(
       decoration: const BoxDecoration(
@@ -434,16 +434,25 @@ class _SubtitleTrackSheetState extends ConsumerState<SubtitleTrackSheet> {
                                 width: isFocused ? 2.0 : 1.0,
                               ),
                             ),
-                            child: Text(
-                              tab.label,
-                              style: TextStyle(
-                                color: isTabActive
-                                    ? Colors.white
-                                    : Colors.white70,
-                                fontSize: 13,
-                                fontWeight: isTabActive || isFocused
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  tab.label,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    color: isTabActive
+                                        ? Colors.white
+                                        : Colors.white70,
+                                    fontSize: 13,
+                                    fontWeight: isTabActive || isFocused
+                                        ? FontWeight.bold
+                                        : FontWeight.normal,
+                                  ),
+                                ),
                               ),
                             ),
                           );
@@ -585,153 +594,12 @@ class _SubtitleTrackSheetState extends ConsumerState<SubtitleTrackSheet> {
                       ],
                     ),
 
-                    SubtitleSheetTab.size => Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: SubtitleFontSize.values.map((size) {
-                        final isSelected = subSettings.fontSize == size;
-                        return TvFocusable(
-                          autofocus: isSelected,
-                          borderRadius: BorderRadius.circular(10),
-                          onPressed: () {
-                            ref
-                                .read(subtitleSettingsProvider.notifier)
-                                .setFontSize(size);
-                          },
-                          builder: (context, isFocused, child) {
-                            return Container(
-                              height: 50,
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 2,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isFocused
-                                    ? const Color(0x33FF334B)
-                                    : (isSelected
-                                          ? Colors.white10
-                                          : Colors.transparent),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: isFocused
-                                      ? const Color(0xFFFF334B)
-                                      : Colors.transparent,
-                                  width: isFocused ? 2.5 : 1.0,
-                                ),
-                                boxShadow: isFocused
-                                    ? const [
-                                        BoxShadow(
-                                          color: Color(0x99FF334B),
-                                          blurRadius: 14.0,
-                                          spreadRadius: 1.0,
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    size.label,
-                                    style: TextStyle(
-                                      color: isSelected
-                                          ? const Color(0xFFFF334B)
-                                          : Colors.white,
-                                      fontSize: 15,
-                                      fontWeight: isSelected || isFocused
-                                          ? FontWeight.bold
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  if (isSelected)
-                                    const Icon(
-                                      Icons.check_rounded,
-                                      color: Color(0xFFFF334B),
-                                      size: 20,
-                                    ),
-                                ],
-                              ),
-                            );
-                          },
-                        );
-                      }).toList(),
-                    ),
+                    SubtitleSheetTab.style => const SubtitleStyleSection(),
 
-                    SubtitleSheetTab.position => Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: SubtitleVerticalPosition.values.map((pos) {
-                        final isSelected = subSettings.verticalPosition == pos;
-                        return TvFocusable(
-                          autofocus: isSelected,
-                          borderRadius: BorderRadius.circular(10),
-                          onPressed: () {
-                            ref
-                                .read(subtitleSettingsProvider.notifier)
-                                .setVerticalPosition(pos);
-                          },
-                          builder: (context, isFocused, child) {
-                            return Container(
-                              height: 50,
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 2,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isFocused
-                                    ? const Color(0x33FF334B)
-                                    : (isSelected
-                                          ? Colors.white10
-                                          : Colors.transparent),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: isFocused
-                                      ? const Color(0xFFFF334B)
-                                      : Colors.transparent,
-                                  width: isFocused ? 2.5 : 1.0,
-                                ),
-                                boxShadow: isFocused
-                                    ? const [
-                                        BoxShadow(
-                                          color: Color(0x99FF334B),
-                                          blurRadius: 14.0,
-                                          spreadRadius: 1.0,
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    pos.label,
-                                    style: TextStyle(
-                                      color: isSelected
-                                          ? const Color(0xFFFF334B)
-                                          : Colors.white,
-                                      fontSize: 15,
-                                      fontWeight: isSelected || isFocused
-                                          ? FontWeight.bold
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  if (isSelected)
-                                    const Icon(
-                                      Icons.check_rounded,
-                                      color: Color(0xFFFF334B),
-                                      size: 20,
-                                    ),
-                                ],
-                              ),
-                            );
-                          },
-                        );
-                      }).toList(),
-                    ),
+                    SubtitleSheetTab.position =>
+                      const SubtitlePositionSection(),
+
+                    SubtitleSheetTab.sync => const SubtitleSyncSection(),
                   },
                 ),
               ),

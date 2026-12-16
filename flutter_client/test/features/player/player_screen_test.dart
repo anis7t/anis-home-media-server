@@ -28,6 +28,10 @@ class FakePlayerController implements PlayerControllerInterface {
   final _bufferingController = StreamController<bool>.broadcast();
   final _tracksController = StreamController<PlayerTrackInfo>.broadcast();
   final _dimensionsController = StreamController<VideoDimensions>.broadcast();
+  final _subtitleController = StreamController<List<String>>.broadcast();
+  List<String> _currentSubtitle = const [];
+  double? lastSubtitleDelay;
+  int? lastSubtitlePosition;
 
   bool playCalled = false;
   bool pauseCalled = false;
@@ -72,6 +76,15 @@ class FakePlayerController implements PlayerControllerInterface {
   Stream<PlayerTrackInfo> get tracksStream => _tracksController.stream;
   @override
   Stream<VideoDimensions> get dimensionsStream => _dimensionsController.stream;
+  @override
+  Stream<List<String>> get subtitleStream => _subtitleController.stream;
+  @override
+  List<String> get currentSubtitle => _currentSubtitle;
+
+  void emitSubtitle(List<String> lines) {
+    _currentSubtitle = List<String>.unmodifiable(lines);
+    _subtitleController.add(_currentSubtitle);
+  }
 
   void emitState(PlayerPlaybackState s) {
     _state = s;
@@ -162,6 +175,16 @@ class FakePlayerController implements PlayerControllerInterface {
   }
 
   @override
+  Future<void> setSubtitleDelay(double seconds) async {
+    lastSubtitleDelay = seconds;
+  }
+
+  @override
+  Future<void> setSubtitlePosition(int percent) async {
+    lastSubtitlePosition = percent;
+  }
+
+  @override
   Future<void> stop() async {
     stopCalled = true;
     _state = PlayerPlaybackState.idle;
@@ -177,6 +200,7 @@ class FakePlayerController implements PlayerControllerInterface {
     await _bufferingController.close();
     await _tracksController.close();
     await _dimensionsController.close();
+    await _subtitleController.close();
   }
 }
 

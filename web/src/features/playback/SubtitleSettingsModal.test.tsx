@@ -183,4 +183,34 @@ describe('SubtitleSettingsModal', () => {
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('differentiates all 5 vertical presets in the preview box and supports -5s..+5s range slider', () => {
+    const presets = ['lowered', 'bottom', 'raised', 'middle', 'top'] as const;
+    const renderedLayouts: string[] = [];
+
+    for (const verticalPos of presets) {
+      const { container, unmount } = render(
+        <SubtitleSettingsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          tracks={MOCK_TRACKS}
+          activeTrackIndex={0}
+          onSelectTrack={vi.fn()}
+          prefs={{ ...DEFAULT_PREFS, verticalPos }}
+          onUpdatePref={vi.fn()}
+          onUploadSubtitle={vi.fn()}
+        />
+      );
+      const previewBox = container.querySelector('#subPreviewBox') as HTMLDivElement;
+      renderedLayouts.push(
+        `${previewBox.style.alignItems}|${previewBox.style.paddingTop}|${previewBox.style.paddingBottom}`
+      );
+      const slider = container.querySelector('#subOffsetRange') as HTMLInputElement;
+      expect(slider.min).toBe('-5');
+      expect(slider.max).toBe('5');
+      unmount();
+    }
+
+    expect(new Set(renderedLayouts).size).toBe(5);
+  });
 });

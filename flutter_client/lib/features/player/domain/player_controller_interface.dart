@@ -24,6 +24,9 @@ abstract class PlayerControllerInterface {
   /// Stream of video dimensions.
   Stream<VideoDimensions> get dimensionsStream;
 
+  /// Stream of active text subtitle cue lines.
+  Stream<List<String>> get subtitleStream;
+
   /// Current position.
   Duration get position;
 
@@ -47,6 +50,9 @@ abstract class PlayerControllerInterface {
 
   /// Current track information.
   PlayerTrackInfo get trackInfo;
+
+  /// Active text subtitle cue lines.
+  List<String> get currentSubtitle;
 
   /// Current decoder acceleration mode.
   DecoderMode get decoderMode;
@@ -77,6 +83,13 @@ abstract class PlayerControllerInterface {
 
   /// Sets subtitle track.
   Future<void> setSubtitleTrack(PlayerSubtitleTrack track);
+
+  /// Shifts subtitle timing in seconds (positive delays, negative advances).
+  Future<void> setSubtitleDelay(double seconds);
+
+  /// Sets vertical subtitle position percentage (0 = top, 100 = bottom) for
+  /// native/bitmap tracks rendered inside the video frame.
+  Future<void> setSubtitlePosition(int percent);
 
   /// Sets audio track.
   Future<void> setAudioTrack(PlayerAudioTrack track);

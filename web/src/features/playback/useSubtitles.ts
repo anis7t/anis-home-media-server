@@ -9,6 +9,8 @@ export interface SubtitleTrack {
   default?: boolean;
 }
 
+export type SubtitleVerticalPos = 'lowered' | 'bottom' | 'raised' | 'middle' | 'top';
+
 export interface SubtitlePrefs {
   enabled: boolean;
   trackIndex: number;
@@ -17,12 +19,28 @@ export interface SubtitlePrefs {
   size: string;
   align: 'center' | 'left' | 'right';
   pos: number;
-  verticalPos: 'lowered' | 'bottom' | 'raised' | 'middle' | 'top';
+  verticalPos: SubtitleVerticalPos;
   offset: number;
+}
+
+export interface UseSubtitlesOptions {
+  videoEl?: HTMLVideoElement | null;
+  controlsVisible?: boolean;
+  isPipActive?: boolean;
 }
 
 const SUB_KEY = 'media_sub_settings';
 export const DEFAULT_SUB_SIZE = 'clamp(22px, 2.8vw, 36px)';
+
+const VALID_VERTICAL_POS: ReadonlySet<string> = new Set<SubtitleVerticalPos>([
+  'lowered',
+  'bottom',
+  'raised',
+  'middle',
+  'top',
+]);
+
+const VALID_ALIGN: ReadonlySet<string> = new Set(['center', 'left', 'right']);
 
 export const SUB_SIZE_MAP: Record<string, string> = {
   '75%': 'clamp(17px, 2.1vw, 27px)',
@@ -44,7 +62,17 @@ const DEFAULT_PREFS: SubtitlePrefs = {
   offset: 0,
 };
 
-function loadSavedPrefs(): SubtitlePrefs {
+interface LiveCueConfig {
+  prefs: SubtitlePrefs;
+  controlsVisible: boolean;
+}
+
+const liveCueConfigByVideo = new WeakMap<HTMLVideoElement, LiveCueConfig>();
+
+type TrackWithElevationFlag = TextTrack & { _cueElevated?: boolean };
+type CueWithOrigTiming = VTTCue & { _origStartTime?: number; _origEndTime?: number };
+
+export function loadSavedPrefs(): SubtitlePrefs {
   try {
     if (typeof localStorage === 'undefined' || typeof localStorage?.getItem !== 'function') {
       return DEFAULT_PREFS;
@@ -59,12 +87,14 @@ function loadSavedPrefs(): SubtitlePrefs {
     } else if (!prefs.size || !prefs.size.includes('clamp')) {
       prefs.size = DEFAULT_SUB_SIZE;
     }
-    if (!prefs.align) prefs.align = 'center';
-    if (prefs.pos == null) prefs.pos = 50;
-    if (!prefs.verticalPos || (prefs.verticalPos as string) === 'bottom') {
+    if (!VALID_ALIGN.has(prefs.align)) prefs.align = 'center';
+    if (typeof prefs.pos !== 'number' || Number.isNaN(prefs.pos)) {
+      prefs.pos = prefs.align === 'left' ? 20 : prefs.align === 'right' ? 80 : 50;
+    }
+    if (!VALID_VERTICAL_POS.has(prefs.verticalPos)) {
       prefs.verticalPos = 'lowered';
     }
-    if (typeof prefs.offset !== 'number' || isNaN(prefs.offset)) {
+    if (typeof prefs.offset !== 'number' || Number.isNaN(prefs.offset)) {
       prefs.offset = 0;
     }
     return prefs;
@@ -78,7 +108,9 @@ function savePrefs(prefs: SubtitlePrefs) {
     if (typeof localStorage !== 'undefined' && typeof localStorage?.setItem === 'function') {
       localStorage.setItem(SUB_KEY, JSON.stringify(prefs));
     }
-  } catch {}
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
 }
 
 export function applySubStyles(prefs: SubtitlePrefs) {
@@ -111,87 +143,184 @@ export function applyCueLayout(
   targetAlign: AlignSetting,
   targetPos: number
 ) {
-  if (c.snapToLines !== snap) c.snapToLines = snap;
-  if (c.line !== targetLine) c.line = targetLine;
+  if (c.snapToLines !== snap) {
+    try {
+      c.line = 'auto';
+    } catch {
+      // Ignore read-only / mock errors
+    }
+    try {
+      c.snapToLines = snap;
+    } catch {
+      // Ignore read-only / mock errors
+    }
+  }
+  if (c.line !== targetLine) {
+    try {
+      c.line = targetLine;
+    } catch {
+      // Ignore out-of-range browser clamping errors
+    }
+  }
   if (c.align !== targetAlign) {
     try {
       c.align = targetAlign;
-    } catch {}
+    } catch {
+      // Ignore browser enum differences
+    }
   }
   if (c.position !== targetPos) {
     try {
       c.position = targetPos;
-    } catch {}
+    } catch {
+      // Ignore browser position errors
+    }
+  }
+  const targetPosAlign: PositionAlignSetting =
+    targetAlign === 'left' ? 'line-left' : targetAlign === 'right' ? 'line-right' : 'center';
+  if ('positionAlign' in c && c.positionAlign !== targetPosAlign) {
+    try {
+      c.positionAlign = targetPosAlign;
+    } catch {
+      // Ignore browsers that reject positionAlign mutations
+    }
   }
 }
 
 export function applyCueTiming(c: VTTCue, offset: number) {
-  if ((c as any)._origStartTime === undefined) {
-    (c as any)._origStartTime = c.startTime;
-    (c as any)._origEndTime = c.endTime;
+  const cue = c as CueWithOrigTiming;
+  if (cue._origStartTime === undefined) {
+    cue._origStartTime = cue.startTime;
+    cue._origEndTime = cue.endTime;
   }
-  const origStart = (c as any)._origStartTime;
-  const origEnd = (c as any)._origEndTime;
+  const origStart = cue._origStartTime;
+  const origEnd = cue._origEndTime ?? cue.endTime;
   const dur = Math.max(0.1, origEnd - origStart);
   const newStart = Math.max(0, origStart + offset);
   const newEnd = newStart + dur;
-  if (Math.abs(c.startTime - newStart) > 0.001) {
-    c.startTime = newStart;
+  if (Math.abs(cue.startTime - newStart) > 0.001) {
+    cue.startTime = newStart;
   }
-  if (Math.abs(c.endTime - newEnd) > 0.001) {
-    c.endTime = newEnd;
+  if (Math.abs(cue.endTime - newEnd) > 0.001) {
+    cue.endTime = newEnd;
   }
 }
 
-export function elevateCues(video: HTMLVideoElement | null, prefs: SubtitlePrefs) {
-  if (!video) return;
-  const trks = Array.from(video.textTracks);
-  const isHuge =
-    prefs.size && (prefs.size.includes('44px') || prefs.size.includes('33px'));
+function resolveNativeCueLayout(prefs: SubtitlePrefs, controlsVisible: boolean) {
   const vPos = prefs.verticalPos || 'lowered';
-  const isMob = typeof window !== 'undefined' && window.innerWidth <= 768;
+  const snap = false;
+  let targetLine = controlsVisible ? 78 : 92;
 
-  let targetLine = isMob ? (isHuge ? -5.8 : -5.0) : (isHuge ? -4.8 : -4.0);
-  let snap = true;
-
-  if (vPos === 'lowered') {
-    targetLine = isMob ? (isHuge ? -3.8 : -3.2) : (isHuge ? -2.8 : -2.2);
-  } else if (vPos === 'raised') {
-    targetLine = isMob ? (isHuge ? -7.2 : -6.5) : (isHuge ? -6.2 : -5.5);
+  if (vPos === 'top') {
+    targetLine = 6;
   } else if (vPos === 'middle') {
-    snap = false;
     targetLine = 50;
-  } else if (vPos === 'top') {
-    targetLine = 2;
+  } else if (vPos === 'raised') {
+    targetLine = controlsVisible ? 66 : 74;
+  } else if (vPos === 'bottom') {
+    targetLine = controlsVisible ? 74 : 83;
   }
 
   const targetAlign = (prefs.align || 'center') as AlignSetting;
-  const targetPos = prefs.pos ?? 50;
+  const targetPos =
+    prefs.pos ?? (targetAlign === 'left' ? 20 : targetAlign === 'right' ? 80 : 50);
   const offset = prefs.offset || 0;
 
-  const applyBoth = (c: VTTCue) => {
-    applyCueLayout(c, snap, targetLine, targetAlign, targetPos);
-    applyCueTiming(c, offset);
-  };
+  return { snap, targetLine, targetAlign, targetPos, offset };
+}
 
+function applyConfigToCue(c: VTTCue, config: LiveCueConfig) {
+  const { snap, targetLine, targetAlign, targetPos, offset } = resolveNativeCueLayout(
+    config.prefs,
+    config.controlsVisible
+  );
+  applyCueLayout(c, snap, targetLine, targetAlign, targetPos);
+  applyCueTiming(c, offset);
+}
+
+export function elevateCues(
+  video: HTMLVideoElement | null,
+  prefs: SubtitlePrefs,
+  controlsVisible = false
+) {
+  if (!video || !video.textTracks) return;
+  const config: LiveCueConfig = { prefs: { ...prefs }, controlsVisible };
+  liveCueConfigByVideo.set(video, config);
+
+  const trks = Array.from(video.textTracks);
   trks.forEach((t) => {
-    if (t.cues) {
-      for (let i = 0; i < t.cues.length; i++) {
-        applyBoth(t.cues[i] as VTTCue);
+    const track = t as TrackWithElevationFlag;
+    if (track.cues) {
+      for (let i = 0; i < track.cues.length; i++) {
+        applyConfigToCue(track.cues[i] as VTTCue, config);
+      }
+    }
+    if (track.activeCues) {
+      for (let i = 0; i < track.activeCues.length; i++) {
+        applyConfigToCue(track.activeCues[i] as VTTCue, config);
       }
     }
 
-    if (!(t as any)._cueElevated) {
-      (t as any)._cueElevated = true;
-      t.addEventListener('cuechange', () => {
-        if (t.activeCues) {
-          for (let i = 0; i < t.activeCues.length; i++) {
-            applyBoth(t.activeCues[i] as VTTCue);
+    // Force Chromium/Safari to repaint an already-active native cue (e.g. during PiP)
+    if (track.mode === 'showing' && track.activeCues && track.activeCues.length > 0) {
+      track.mode = 'hidden';
+      track.mode = 'showing';
+    }
+
+    if (!track._cueElevated) {
+      track._cueElevated = true;
+      track.addEventListener('cuechange', () => {
+        const latest = liveCueConfigByVideo.get(video) ?? config;
+        if (track.activeCues) {
+          for (let i = 0; i < track.activeCues.length; i++) {
+            applyConfigToCue(track.activeCues[i] as VTTCue, latest);
           }
         }
       });
     }
   });
+}
+
+export function extractActiveCueTexts(
+  video: HTMLVideoElement | null,
+  activeTrackIndex: number
+): string[] {
+  if (!video || !video.textTracks || activeTrackIndex < 0) return [];
+  const track = video.textTracks[activeTrackIndex];
+  if (!track || track.mode === 'disabled') return [];
+
+  const texts: string[] = [];
+  const currentTime = video.currentTime;
+
+  if (track.cues && track.cues.length > 0 && Number.isFinite(currentTime)) {
+    for (let i = 0; i < track.cues.length; i++) {
+      const cue = track.cues[i] as VTTCue;
+      if (cue.startTime <= currentTime && currentTime < cue.endTime) {
+        if (typeof cue.text === 'string' && cue.text.trim()) {
+          texts.push(cue.text);
+        }
+      }
+    }
+    return texts;
+  }
+
+  if (track.activeCues && track.activeCues.length > 0) {
+    for (let i = 0; i < track.activeCues.length; i++) {
+      const cue = track.activeCues[i] as VTTCue;
+      if (typeof cue.text === 'string' && cue.text.trim()) {
+        texts.push(cue.text);
+      }
+    }
+  }
+  return texts;
+}
+
+function sameStringList(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 function findEnglishTrack(trks: SubtitleTrack[]): number {
@@ -220,12 +349,18 @@ function findEnglishTrack(trks: SubtitleTrack[]): number {
 export function useSubtitles(
   videoRef: RefObject<HTMLVideoElement | null>,
   filename: string,
-  onShowHud?: (msg: string) => void
+  onShowHud?: (msg: string) => void,
+  options?: UseSubtitlesOptions
 ) {
+  const videoEl = options?.videoEl ?? null;
+  const controlsVisible = options?.controlsVisible ?? false;
+  const isPipActive = options?.isPipActive ?? false;
+
   const [tracks, setTracks] = useState<SubtitleTrack[]>([]);
   const [activeTrackIndex, setActiveTrackIndex] = useState<number>(-1);
   const [resolvedSrcs, setResolvedSrcs] = useState<Record<string, string>>({});
   const [prefs, setPrefs] = useState<SubtitlePrefs>(loadSavedPrefs);
+  const [activeCueTexts, setActiveCueTexts] = useState<string[]>([]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [extractingTrackSrc, setExtractingTrackSrc] = useState<string | null>(null);
@@ -235,14 +370,32 @@ export function useSubtitles(
   const latestPrefsRef = useRef(prefs);
   const tracksRef = useRef(tracks);
   const resolvedSrcsRef = useRef(resolvedSrcs);
+  const activeTrackIndexRef = useRef(activeTrackIndex);
+  const controlsVisibleRef = useRef(controlsVisible);
+  const isPipActiveRef = useRef(isPipActive);
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
   const onShowHudRef = useRef(onShowHud);
+
   useEffect(() => {
     latestPrefsRef.current = prefs;
     tracksRef.current = tracks;
     resolvedSrcsRef.current = resolvedSrcs;
+    activeTrackIndexRef.current = activeTrackIndex;
+    controlsVisibleRef.current = controlsVisible;
+    isPipActiveRef.current = isPipActive;
     onShowHudRef.current = onShowHud;
-  }, [prefs, tracks, resolvedSrcs, onShowHud]);
+  }, [prefs, tracks, resolvedSrcs, activeTrackIndex, controlsVisible, isPipActive, onShowHud]);
+
+  const getVideo = useCallback(
+    () => videoEl ?? videoRef.current,
+    [videoEl, videoRef]
+  );
+
+  const refreshActiveCueTexts = useCallback(() => {
+    const video = getVideo();
+    const next = extractActiveCueTexts(video, activeTrackIndexRef.current);
+    setActiveCueTexts((prev) => (sameStringList(prev, next) ? prev : next));
+  }, [getVideo]);
 
   const revokeAllBlobUrls = useCallback(() => {
     if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
@@ -275,21 +428,26 @@ export function useSubtitles(
     };
   }, [revokeAllBlobUrls]);
 
-  // Sync visual cue styles (color, opacity, font-size, align) ONLY when visual prefs change
+  // Sync visual cue styles (used for PiP native rendering) when visual prefs change
   const { color, bgOpacity, size, align, verticalPos, pos } = prefs;
   useEffect(() => {
     applySubStyles({ ...latestPrefsRef.current, color, bgOpacity, size, align });
   }, [color, bgOpacity, size, align]);
 
-  // Sync cue positioning when vertical position, alignment, or size changes
+  // Sync native cue positioning & controls elevation whenever layout prefs, controls visibility, or video element change
   useEffect(() => {
-    elevateCues(videoRef.current, { ...latestPrefsRef.current, verticalPos, pos, align, size });
-  }, [verticalPos, pos, align, size, videoRef]);
+    const video = getVideo();
+    elevateCues(
+      video,
+      { ...latestPrefsRef.current, verticalPos, pos, align, size },
+      controlsVisible
+    );
+  }, [verticalPos, pos, align, size, controlsVisible, getVideo]);
 
-  // Shift cue timestamps dynamically on offset changes without touching stylesheet or cue layout
+  // Shift cue timestamps dynamically on offset changes and immediately recompute active cues (works while paused too)
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
+    const video = getVideo();
+    if (!video || !video.textTracks) return;
     const offset = prefs.offset || 0;
     Array.from(video.textTracks).forEach((t) => {
       if (t.cues) {
@@ -298,31 +456,72 @@ export function useSubtitles(
         }
       }
     });
-  }, [prefs.offset, videoRef]);
+    elevateCues(video, { ...latestPrefsRef.current, offset }, controlsVisibleRef.current);
+    refreshActiveCueTexts();
+  }, [prefs.offset, getVideo, refreshActiveCueTexts]);
 
   // Debounced persistence on any preference change
   useEffect(() => {
     debouncedSavePrefs(prefs);
   }, [prefs, debouncedSavePrefs]);
 
-  // Synchronize textTracks modes whenever tracks or activeTrackIndex changes.
-  // Only mark a track 'showing' once its VTT payload has been fetched into a local
-  // blob/data URL so slow embedded subtitle extractions never stall HTML5 video readiness.
+  // Synchronize textTracks modes whenever tracks, activeTrackIndex, resolvedSrcs, videoEl, or PiP changes.
+  // In normal windowed & fullscreen playback, keep the active resolved track 'hidden' so WebVTT cues parse
+  // and fire cuechange without letting the browser paint native ::cue captions over SubtitleOverlay.
+  // During Picture-in-Picture, switch to 'showing' so captions appear inside the native PiP window.
   const syncTrackModes = useCallback(
     (index: number) => {
-      const video = videoRef.current;
-      if (!video) return;
+      const video = getVideo();
+      if (!video || !video.textTracks) return;
       const currentTracks = tracksRef.current;
       const resolved = resolvedSrcsRef.current;
+      const activeMode: TextTrackMode = isPipActiveRef.current ? 'showing' : 'hidden';
       Array.from(video.textTracks).forEach((t, i) => {
         const trackMeta = currentTracks[i];
         const isResolved = Boolean(trackMeta && resolved[trackMeta.src]);
-        t.mode = i === index && isResolved ? 'showing' : 'disabled';
+        t.mode = i === index && isResolved ? activeMode : 'disabled';
       });
-      elevateCues(video, latestPrefsRef.current);
+      elevateCues(video, latestPrefsRef.current, controlsVisibleRef.current);
+      refreshActiveCueTexts();
     },
-    [videoRef]
+    [getVideo, refreshActiveCueTexts]
   );
+
+  const syncTrackModesRef = useRef(syncTrackModes);
+  useEffect(() => {
+    syncTrackModesRef.current = syncTrackModes;
+  }, [syncTrackModes]);
+
+  // Keep activeCueTexts synchronized with video playback, seeking, and TextTrack cuechange events
+  useEffect(() => {
+    const video = getVideo();
+    if (!video) return;
+
+    const handleSync = () => {
+      refreshActiveCueTexts();
+    };
+
+    video.addEventListener('timeupdate', handleSync);
+    video.addEventListener('seeked', handleSync);
+    video.addEventListener('loadedmetadata', handleSync);
+
+    const activeTrack =
+      activeTrackIndex >= 0 && video.textTracks ? video.textTracks[activeTrackIndex] : undefined;
+    if (activeTrack && typeof activeTrack.addEventListener === 'function') {
+      activeTrack.addEventListener('cuechange', handleSync);
+    }
+
+    handleSync();
+
+    return () => {
+      video.removeEventListener('timeupdate', handleSync);
+      video.removeEventListener('seeked', handleSync);
+      video.removeEventListener('loadedmetadata', handleSync);
+      if (activeTrack && typeof activeTrack.removeEventListener === 'function') {
+        activeTrack.removeEventListener('cuechange', handleSync);
+      }
+    };
+  }, [getVideo, activeTrackIndex, resolvedSrcs, tracks, refreshActiveCueTexts]);
 
   // Asynchronously fetch the active subtitle track into an in-memory Blob URL so
   // <video> does not block readyState waiting on slow 26 GB embedded MKV extractions.
@@ -331,7 +530,7 @@ export function useSubtitles(
     if (activeTrackIndex < 0) return;
     const targetTrack = tracks[activeTrackIndex];
     if (!targetTrack?.src || resolvedSrcsRef.current[targetTrack.src]) {
-      syncTrackModes(activeTrackIndex);
+      syncTrackModesRef.current(activeTrackIndex);
       return;
     }
 
@@ -402,7 +601,7 @@ export function useSubtitles(
       controller.abort();
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [activeTrackIndex, tracks, syncTrackModes]);
+  }, [activeTrackIndex, tracks]);
 
   const activeTrackSrc = activeTrackIndex >= 0 ? tracks[activeTrackIndex]?.src : undefined;
   const isExtracting = Boolean(
@@ -411,33 +610,32 @@ export function useSubtitles(
 
   useEffect(() => {
     syncTrackModes(activeTrackIndex);
-  }, [activeTrackIndex, resolvedSrcs, syncTrackModes]);
+  }, [activeTrackIndex, resolvedSrcs, isPipActive, videoEl, syncTrackModes]);
 
-  const selectTrack = useCallback(
-    (idx: number, showFeedback = true) => {
-      const index = Number(idx);
-      setActiveTrackIndex(index);
-      setPrefs((prev) => {
-        const next = { ...prev, trackIndex: index, enabled: index >= 0 };
-        savePrefs(next);
-        return next;
-      });
+  const selectTrack = useCallback((idx: number, showFeedback = true) => {
+    const index = Number(idx);
+    activeTrackIndexRef.current = index;
+    setActiveTrackIndex(index);
+    setPrefs((prev) => {
+      const next = { ...prev, trackIndex: index, enabled: index >= 0 };
+      latestPrefsRef.current = next;
+      savePrefs(next);
+      return next;
+    });
 
-      syncTrackModes(index);
+    syncTrackModesRef.current(index);
 
-      if (showFeedback && onShowHudRef.current) {
-        const currentTracks = tracksRef.current;
-        if (index < 0) {
-          onShowHudRef.current('Subtitles Off');
-        } else if (currentTracks[index]) {
-          onShowHudRef.current(`💬 ${currentTracks[index].label}`);
-        } else {
-          onShowHudRef.current('CC On');
-        }
+    if (showFeedback && onShowHudRef.current) {
+      const currentTracks = tracksRef.current;
+      if (index < 0) {
+        onShowHudRef.current('Subtitles Off');
+      } else if (currentTracks[index]) {
+        onShowHudRef.current(`💬 ${currentTracks[index].label}`);
+      } else {
+        onShowHudRef.current('CC On');
       }
-    },
-    [syncTrackModes]
-  );
+    }
+  }, []);
 
   const toggleCC = useCallback(() => {
     if (!tracks.length) return;
@@ -459,6 +657,7 @@ export function useSubtitles(
     <K extends keyof SubtitlePrefs>(key: K, value: SubtitlePrefs[K]) => {
       setPrefs((prev) => {
         const next = { ...prev, [key]: value };
+        latestPrefsRef.current = next;
         debouncedSavePrefs(next);
         return next;
       });
@@ -511,8 +710,8 @@ export function useSubtitles(
             selectTrack(initIdx, false);
           }
         }
-      } catch (err: any) {
-        if (err.name === 'AbortError') return;
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === 'AbortError') return;
         // Silent in test or non-critical environments
       }
     },
@@ -527,6 +726,7 @@ export function useSubtitles(
     queueMicrotask(() => {
       if (controller.signal.aborted) return;
       setResolvedSrcs({});
+      setActiveCueTexts([]);
       void refreshTracks(undefined, controller.signal);
     });
     return () => controller.abort();
@@ -617,13 +817,16 @@ export function useSubtitles(
   );
 
   const elevateCuesCb = useCallback(() => {
-    elevateCues(videoRef.current, prefs);
-  }, [videoRef, prefs]);
+    const video = getVideo();
+    elevateCues(video, latestPrefsRef.current, controlsVisibleRef.current);
+    refreshActiveCueTexts();
+  }, [getVideo, refreshActiveCueTexts]);
 
   return {
     tracks,
     resolvedSrcs,
     activeTrackIndex,
+    activeCueTexts,
     prefs,
     isSettingsOpen,
     isUploading,

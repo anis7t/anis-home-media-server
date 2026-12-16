@@ -34,12 +34,16 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   final _stateController = StreamController<PlayerPlaybackState>.broadcast();
   final _dimensionsController = StreamController<VideoDimensions>.broadcast();
   final _tracksController = StreamController<PlayerTrackInfo>.broadcast();
+  final _subtitleController = StreamController<List<String>>.broadcast();
 
   final List<StreamSubscription> _subscriptions = [];
 
   PlayerPlaybackState _state = PlayerPlaybackState.idle;
   VideoDimensions _dimensions = VideoDimensions.zero;
   PlayerTrackInfo _trackInfo = const PlayerTrackInfo();
+  List<String> _currentSubtitle = const [];
+  double _subtitleDelaySeconds = 0.0;
+  int _subtitlePositionPercent = 96;
 
   bool _hwdecFailed = false;
   bool _firstFrameRendered = false;
@@ -221,6 +225,12 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
 
     _subscriptions.add(player.stream.tracks.listen((_) => _updateTracks()));
     _subscriptions.add(player.stream.track.listen((_) => _updateTracks()));
+    _subscriptions.add(
+      player.stream.subtitle.listen((lines) {
+        _currentSubtitle = List<String>.unmodifiable(lines);
+        _subtitleController.add(_currentSubtitle);
+      }),
+    );
   }
 
   void _updateState(PlayerPlaybackState newState) {
@@ -320,6 +330,9 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   Stream<VideoDimensions> get dimensionsStream => _dimensionsController.stream;
 
   @override
+  Stream<List<String>> get subtitleStream => _subtitleController.stream;
+
+  @override
   Duration get position => player.state.position + _baseTimelineOffset;
 
   @override
@@ -346,6 +359,9 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
 
   @override
   PlayerTrackInfo get trackInfo => _trackInfo;
+
+  @override
+  List<String> get currentSubtitle => _currentSubtitle;
 
   @override
   Future<void> open(
@@ -462,6 +478,8 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       }
     }
 
+    await _applyNativeSubtitleProperties();
+
     if (!_hwdecFailed && defaultTargetPlatform == TargetPlatform.android) {
       // If hardware decoder drops frames or fails to paint within 8s (and not actively buffering), fallback to CPU
       _firstFrameTimeout = Timer(const Duration(seconds: 8), () {
@@ -561,6 +579,64 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       _trackInfo = _trackInfo.copyWith(currentSubtitleTrack: track);
       _tracksController.add(_trackInfo);
     }
+    await _applyNativeSubtitleProperties();
+  }
+
+  Future<void> _applyNativeSubtitleProperties() async {
+    try {
+      final nativePlatform = player.platform;
+      if (nativePlatform != null) {
+        await (nativePlatform as dynamic).setProperty(
+          'sub-delay',
+          _subtitleDelaySeconds.toStringAsFixed(3),
+        );
+        await (nativePlatform as dynamic).setProperty(
+          'sub-pos',
+          _subtitlePositionPercent.toString(),
+        );
+      }
+    } catch (e) {
+      debugPrint(
+        '[MediaKitPlayerAdapter] Failed to apply native subtitle properties: $e',
+      );
+    }
+  }
+
+  @override
+  Future<void> setSubtitleDelay(double seconds) async {
+    final clamped = seconds.clamp(-5.0, 5.0);
+    _subtitleDelaySeconds = clamped.abs() < 0.001 ? 0.0 : clamped;
+    try {
+      final nativePlatform = player.platform;
+      if (nativePlatform != null) {
+        await (nativePlatform as dynamic).setProperty(
+          'sub-delay',
+          _subtitleDelaySeconds.toStringAsFixed(3),
+        );
+      }
+    } catch (e) {
+      debugPrint(
+        '[MediaKitPlayerAdapter] Failed to set native sub-delay property: $e',
+      );
+    }
+  }
+
+  @override
+  Future<void> setSubtitlePosition(int percent) async {
+    _subtitlePositionPercent = percent.clamp(0, 100);
+    try {
+      final nativePlatform = player.platform;
+      if (nativePlatform != null) {
+        await (nativePlatform as dynamic).setProperty(
+          'sub-pos',
+          _subtitlePositionPercent.toString(),
+        );
+      }
+    } catch (e) {
+      debugPrint(
+        '[MediaKitPlayerAdapter] Failed to set native sub-pos property: $e',
+      );
+    }
   }
 
   @override
@@ -597,6 +673,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     await _stateController.close();
     await _dimensionsController.close();
     await _tracksController.close();
+    await _subtitleController.close();
     await player.dispose();
   }
 }

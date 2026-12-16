@@ -19,6 +19,10 @@ class MockPlayerController implements PlayerControllerInterface {
   final _bufferingController = StreamController<bool>.broadcast();
   final _tracksController = StreamController<PlayerTrackInfo>.broadcast();
   final _dimensionsController = StreamController<VideoDimensions>.broadcast();
+  final _subtitleController = StreamController<List<String>>.broadcast();
+  List<String> _currentSubtitle = const [];
+  double subtitleDelaySeconds = 0.0;
+  int subtitlePositionPercent = 96;
 
   @override
   Duration get position => _position;
@@ -58,6 +62,15 @@ class MockPlayerController implements PlayerControllerInterface {
   Stream<PlayerTrackInfo> get tracksStream => _tracksController.stream;
   @override
   Stream<VideoDimensions> get dimensionsStream => _dimensionsController.stream;
+  @override
+  Stream<List<String>> get subtitleStream => _subtitleController.stream;
+  @override
+  List<String> get currentSubtitle => _currentSubtitle;
+
+  void emitSubtitle(List<String> lines) {
+    _currentSubtitle = List<String>.unmodifiable(lines);
+    _subtitleController.add(_currentSubtitle);
+  }
 
   @override
   Future<void> open(
@@ -128,6 +141,16 @@ class MockPlayerController implements PlayerControllerInterface {
   }
 
   @override
+  Future<void> setSubtitleDelay(double seconds) async {
+    subtitleDelaySeconds = seconds;
+  }
+
+  @override
+  Future<void> setSubtitlePosition(int percent) async {
+    subtitlePositionPercent = percent;
+  }
+
+  @override
   Future<void> stop() async {
     _state = PlayerPlaybackState.idle;
     _stateController.add(_state);
@@ -141,6 +164,7 @@ class MockPlayerController implements PlayerControllerInterface {
     await _bufferingController.close();
     await _tracksController.close();
     await _dimensionsController.close();
+    await _subtitleController.close();
   }
 }
 

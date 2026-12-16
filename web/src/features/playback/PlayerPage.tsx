@@ -19,6 +19,7 @@ import type { MovieSummary } from '../../lib/api/types';
 import { posterUrl } from '../../lib/api/poster';
 import { PosterImage } from '../../components/PosterImage';
 import { useSubtitles } from './useSubtitles';
+import { SubtitleOverlay } from './SubtitleOverlay';
 import { SubtitleSettingsModal } from './SubtitleSettingsModal';
 import { QualitySelectorModal } from './QualitySelectorModal';
 import { PlayerSettingsMenu } from './PlayerSettingsMenu';
@@ -284,10 +285,14 @@ export function PlayerPage() {
     }, 1600);
   }, []);
 
+  const isControlsOverlayVisible =
+    controlsVisible || isScrubbing || isSettingsMenuOpen || !playing;
+
   const {
     tracks,
     resolvedSrcs,
     activeTrackIndex,
+    activeCueTexts,
     prefs: subPrefs,
     isSettingsOpen: isSubModalOpen,
     setIsSettingsOpen: setIsSubModalOpen,
@@ -297,12 +302,16 @@ export function PlayerPage() {
     adjustOffset,
     uploadSubtitle,
     elevateCues,
-  } = useSubtitles(videoRef, decoded, showHud);
+  } = useSubtitles(videoRef, decoded, showHud, {
+    videoEl,
+    controlsVisible: isControlsOverlayVisible,
+    isPipActive,
+  });
 
   // Elevate WebVTT cues when controls appear/hide
   useEffect(() => {
     elevateCues();
-  }, [controlsVisible, isScrubbing, playing, elevateCues]);
+  }, [isControlsOverlayVisible, elevateCues]);
 
   // --- Load the saved resume point ----------------------------------------
   useEffect(() => {
@@ -1720,6 +1729,14 @@ export function PlayerPage() {
             />
           ))}
         </video>
+
+        {/* Deterministic Custom Subtitle Overlay (windowed + fullscreen; PiP falls back to native track) */}
+        <SubtitleOverlay
+          cues={activeCueTexts}
+          prefs={subPrefs}
+          controlsVisible={isControlsOverlayVisible}
+          visible={activeTrackIndex >= 0 && !isPipActive}
+        />
 
         {/* Media Preloader Overlay */}
         <PlayerPreloader

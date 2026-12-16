@@ -90,20 +90,36 @@ export function SubtitleSettingsModal({
     }
   };
 
-  // Preview alignment and placement styles
+  // Preview alignment, vertical placement, and proportional font size
   const previewBg = `rgba(0,0,0,${prefs.bgOpacity})`;
-  const previewVerticalAlign =
-    prefs.verticalPos === 'top'
-      ? 'flex-start'
-      : prefs.verticalPos === 'middle'
-      ? 'center'
-      : 'flex-end';
+  const previewVerticalLayout = (() => {
+    switch (prefs.verticalPos) {
+      case 'top':
+        return { alignItems: 'flex-start', paddingTop: '1.35rem', paddingBottom: '0.4rem' };
+      case 'middle':
+        return { alignItems: 'center', paddingTop: '0.5rem', paddingBottom: '0.5rem' };
+      case 'raised':
+        return { alignItems: 'flex-end', paddingTop: '0.5rem', paddingBottom: '2.1rem' };
+      case 'bottom':
+        return { alignItems: 'flex-end', paddingTop: '0.5rem', paddingBottom: '1.1rem' };
+      case 'lowered':
+      default:
+        return { alignItems: 'flex-end', paddingTop: '0.5rem', paddingBottom: '0.35rem' };
+    }
+  })();
   const previewHorizontalAlign =
     prefs.align === 'left'
       ? 'flex-start'
       : prefs.align === 'right'
-      ? 'flex-end'
-      : 'center';
+        ? 'flex-end'
+        : 'center';
+  const previewFontSize = (() => {
+    if (prefs.size.includes('17px')) return '11px';
+    if (prefs.size.includes('28px')) return '16px';
+    if (prefs.size.includes('33px')) return '19px';
+    if (prefs.size.includes('44px')) return '23px';
+    return '13.5px';
+  })();
 
   return (
     <div
@@ -346,8 +362,8 @@ export function SubtitleSettingsModal({
               <input
                 id="subOffsetRange"
                 type="range"
-                min={-3}
-                max={3}
+                min={-5}
+                max={5}
                 step={0.05}
                 value={prefs.offset || 0}
                 onChange={(e) => onUpdatePref('offset', Number(e.target.value))}
@@ -377,8 +393,11 @@ export function SubtitleSettingsModal({
             <label>Preview</label>
             <div
               id="subPreviewBox"
+              data-vertical-pos={prefs.verticalPos}
               style={{
-                alignItems: previewVerticalAlign,
+                alignItems: previewVerticalLayout.alignItems,
+                paddingTop: previewVerticalLayout.paddingTop,
+                paddingBottom: previewVerticalLayout.paddingBottom,
                 justifyContent: previewHorizontalAlign,
               }}
             >
@@ -387,7 +406,7 @@ export function SubtitleSettingsModal({
                 style={{
                   color: prefs.color,
                   backgroundColor: previewBg,
-                  fontSize: prefs.size,
+                  fontSize: previewFontSize,
                   padding: '0.2rem 0.5rem',
                   borderRadius: '3px',
                   textShadow: '0 1px 2px #000, 0 0 3px #000',

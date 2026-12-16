@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/widgets/tv_focusable.dart';
 import '../../domain/playback_mode.dart';
 import '../../domain/player_models.dart';
-import '../../domain/subtitle_settings.dart';
+import 'subtitle_settings_sections.dart';
 import 'track_selector_sheet.dart';
 
 /// Drill-down navigation levels inside [PlayerSettingsSheet].
@@ -786,12 +786,11 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
   Widget _buildSubtitlesLevel() {
     final displayTracks = _getDeduplicatedSubtitles();
     final hasMatch = displayTracks.any((t) => t.id == _selectedSubtitle.id);
-    final subSettings = ref.watch(subtitleSettingsProvider);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Sub-tabs: Tracks | Size | Position
+        // Sub-tabs: Tracks | Style | Position | Sync
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
           child: Container(
@@ -825,14 +824,23 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                             width: isFocused ? 2.0 : 1.0,
                           ),
                         ),
-                        child: Text(
-                          tab.label,
-                          style: TextStyle(
-                            color: isTabActive ? Colors.white : Colors.white70,
-                            fontSize: 13,
-                            fontWeight: isTabActive || isFocused
-                                ? FontWeight.bold
-                                : FontWeight.w500,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              tab.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: isTabActive
+                                    ? Colors.white
+                                    : Colors.white70,
+                                fontSize: 13,
+                                fontWeight: isTabActive || isFocused
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                              ),
+                            ),
                           ),
                         ),
                       );
@@ -909,60 +917,9 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                 }(),
             ],
           ),
-          SubtitleSheetTab.size => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: SubtitleFontSize.values.map((size) {
-              final isSelected = subSettings.fontSize == size;
-              return _buildOptionTile(
-                autofocus: isSelected,
-                isSelected: isSelected,
-                leading: Icon(
-                  Icons.format_size_rounded,
-                  color: isSelected ? const Color(0xFFFF334B) : Colors.white70,
-                  size: 20,
-                ),
-                title: size.label,
-                trailing: isSelected
-                    ? const Icon(
-                        Icons.check_rounded,
-                        color: Color(0xFFFF334B),
-                        size: 20,
-                      )
-                    : null,
-                onPressed: () {
-                  ref.read(subtitleSettingsProvider.notifier).setFontSize(size);
-                },
-              );
-            }).toList(),
-          ),
-          SubtitleSheetTab.position => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: SubtitleVerticalPosition.values.map((pos) {
-              final isSelected = subSettings.verticalPosition == pos;
-              return _buildOptionTile(
-                autofocus: isSelected,
-                isSelected: isSelected,
-                leading: Icon(
-                  Icons.vertical_align_bottom_rounded,
-                  color: isSelected ? const Color(0xFFFF334B) : Colors.white70,
-                  size: 20,
-                ),
-                title: pos.label,
-                trailing: isSelected
-                    ? const Icon(
-                        Icons.check_rounded,
-                        color: Color(0xFFFF334B),
-                        size: 20,
-                      )
-                    : null,
-                onPressed: () {
-                  ref
-                      .read(subtitleSettingsProvider.notifier)
-                      .setVerticalPosition(pos);
-                },
-              );
-            }).toList(),
-          ),
+          SubtitleSheetTab.style => const SubtitleStyleSection(),
+          SubtitleSheetTab.position => const SubtitlePositionSection(),
+          SubtitleSheetTab.sync => const SubtitleSyncSection(),
         },
       ],
     );

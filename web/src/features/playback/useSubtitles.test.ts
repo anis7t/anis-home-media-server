@@ -5,6 +5,8 @@ import {
   applyCueTiming,
   applySubStyles,
   elevateCues,
+  extractActiveCueTexts,
+  loadSavedPrefs,
   useSubtitles,
   DEFAULT_SUB_SIZE,
   type SubtitlePrefs,
@@ -235,5 +237,112 @@ describe('useSubtitles helpers & flicker-free offset logic', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('preserves saved "bottom" verticalPos across reloads instead of resetting to "lowered"', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    });
+    try {
+      localStorage.setItem(
+        'media_sub_settings',
+        JSON.stringify({
+          verticalPos: 'bottom',
+          align: 'right',
+          pos: 80,
+          offset: -0.25,
+        })
+      );
+      const loaded = loadSavedPrefs();
+      expect(loaded.verticalPos).toBe('bottom');
+      expect(loaded.align).toBe('right');
+      expect(loaded.pos).toBe(80);
+      expect(loaded.offset).toBe(-0.25);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('elevateCues cuechange listener reads latest prefs instead of stale initial closure', () => {
+    const cue1 = new MockVTTCue(1.0, 4.0, 'First') as unknown as VTTCue;
+    const cue2 = new MockVTTCue(5.0, 8.0, 'Second') as unknown as VTTCue;
+    const listeners: Record<string, () => void> = {};
+
+    const mockTrack = {
+      mode: 'showing',
+      cues: [cue1, cue2],
+      activeCues: [cue1],
+      addEventListener: vi.fn((ev: string, cb: () => void) => {
+        listeners[ev] = cb;
+      }),
+    };
+
+    const mockVideo = {
+      textTracks: [mockTrack],
+    } as unknown as HTMLVideoElement;
+
+    const initialPrefs: SubtitlePrefs = {
+      enabled: true,
+      trackIndex: 0,
+      color: '#ffffff',
+      bgOpacity: '0.75',
+      size: DEFAULT_SUB_SIZE,
+      align: 'center',
+      pos: 50,
+      verticalPos: 'lowered',
+      offset: 0,
+    };
+
+    elevateCues(mockVideo, initialPrefs, false);
+    expect(cue1.line).toBe(92);
+
+    // User changes verticalPos to top, align to left, offset to +0.5s
+    elevateCues(
+      mockVideo,
+      { ...initialPrefs, verticalPos: 'top', align: 'left', pos: 20, offset: 0.5 },
+      false
+    );
+    expect(cue1.line).toBe(6);
+    expect(cue1.align).toBe('left');
+    expect(cue1.position).toBe(20);
+    expect(cue1.startTime).toBeCloseTo(1.5, 3);
+
+    // Simulate next cue becoming active and firing cuechange — must NOT revert to initial lowered/center/0
+    mockTrack.activeCues = [cue2];
+    listeners.cuechange();
+    expect(cue2.line).toBe(6);
+    expect(cue2.align).toBe('left');
+    expect(cue2.position).toBe(20);
+    expect(cue2.startTime).toBeCloseTo(5.5, 3);
+  });
+
+  it('extractActiveCueTexts updates immediately on offset change while paused', () => {
+    const cue = new MockVTTCue(10.0, 12.0, 'Synced line') as unknown as VTTCue;
+    const mockTrack = {
+      mode: 'hidden',
+      cues: [cue],
+      activeCues: [],
+    };
+    const mockVideo = {
+      currentTime: 10.5,
+      textTracks: [mockTrack],
+    } as unknown as HTMLVideoElement;
+
+    expect(extractActiveCueTexts(mockVideo, 0)).toEqual(['Synced line']);
+
+    // Delay by +1.0s -> cue shifts to 11.0..13.0, so at paused currentTime=10.5 it disappears immediately
+    applyCueTiming(cue, 1.0);
+    expect(extractActiveCueTexts(mockVideo, 0)).toEqual([]);
+
+    // Delay by +0.2s -> cue shifts to 10.2..12.2, visible again at 10.5
+    applyCueTiming(cue, 0.2);
+    expect(extractActiveCueTexts(mockVideo, 0)).toEqual(['Synced line']);
   });
 });
