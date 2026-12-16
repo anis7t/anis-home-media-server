@@ -63,12 +63,18 @@ def test_main_branch_protections() -> None:
 
 def test_redact_text() -> None:
     fine_grained = "github_pat_11ABCDEF0123456789_abcdefghijklmnop"
-    raw = f"token ghp_1234567890abcdef and {fine_grained} and secret my_super_secret_pw"
+    raw = (
+        f"token ghp_1234567890abcdef and {fine_grained} "
+        "and aws AKIAIOSFODNN7EXAMPLE / ASIAIOSFODNN7EXAMPLE and secret my_super_secret_pw"
+    )
     masked = redact_text(raw, ["my_super_secret_pw"])
     assert "ghp_1234567890abcdef" not in masked
     assert fine_grained not in masked
+    assert "AKIAIOSFODNN7EXAMPLE" not in masked
+    assert "ASIAIOSFODNN7EXAMPLE" not in masked
     assert "my_super_secret_pw" not in masked
     assert masked.count("***REDACTED_GH_TOKEN***") == 2
+    assert masked.count("***REDACTED_AWS_KEY***") == 2
 
 
 def test_git_command_args_injects_gh_credential_helper(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -167,6 +173,8 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
             "cancel_job",
             "trigger_ecr_release",
             "build_and_push_ecr",
+            "aws_ec2_status",
+            "aws_ssm_run",
         ):
             assert expected in tools_by_name
 
@@ -186,6 +194,10 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
         assert tools_by_name["write_file"]["annotations"]["destructiveHint"] is True
         assert tools_by_name["git_push"]["annotations"]["readOnlyHint"] is False
         assert tools_by_name["build_and_push_ecr"]["annotations"]["destructiveHint"] is True
+        assert tools_by_name["aws_ec2_status"]["annotations"]["readOnlyHint"] is True
+        assert tools_by_name["aws_ec2_status"]["annotations"]["destructiveHint"] is False
+        assert tools_by_name["aws_ssm_run"]["annotations"]["readOnlyHint"] is False
+        assert tools_by_name["aws_ssm_run"]["annotations"]["destructiveHint"] is True
 
 
 def test_per_toolchain_locks_are_independent() -> None:
@@ -536,3 +548,348 @@ def test_gh_tools_annotations_and_policy_guards() -> None:
         assert isinstance(empty_info.value.__cause__, ValueError)
 
     asyncio.run(_check())
+
+
+def test_aws_ec2_status_mocked_and_validation_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    from typing import Any
+
+    import server as srv
+
+    monkeypatch.setenv("MCP_BEARER_TOKEN", "aws-test-token-12345")
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "testserver,127.0.0.1:8787")
+    monkeypatch.setattr(srv, "AWS_BIN", "/usr/local/bin/aws")
+
+    recorded_calls: list[list[str]] = []
+    ec2_fail_mode = False
+
+    async def _fake_run_command_args(args: list[str], **kwargs: Any) -> dict[str, Any]:
+        recorded_calls.append(list(args))
+        if args[:3] == ["/usr/local/bin/aws", "ec2", "describe-instances"]:
+            if ec2_fail_mode:
+                return {
+                    "returncode": 254,
+                    "timed_out": False,
+                    "stdout": "",
+                    "stderr": "Error loading login session: Token has expired",
+                }
+            payload = {
+                "Reservations": [
+                    {
+                        "Instances": [
+                            {
+                                "InstanceId": "i-00258295781e33382",
+                                "InstanceType": "c7i.8xlarge",
+                                "InstanceLifecycle": "spot",
+                                "State": {"Name": "stopped"},
+                                "Placement": {"AvailabilityZone": "ap-southeast-2a"},
+                                "PrivateIpAddress": "10.42.1.25",
+                                "Tags": [{"Key": "Name", "Value": "media-server-pilot-worker"}],
+                            },
+                            {
+                                "InstanceId": "i-07d48c296711f6d44",
+                                "InstanceType": "t3.small",
+                                "State": {"Name": "running"},
+                                "Placement": {"AvailabilityZone": "ap-southeast-2a"},
+                                "PublicIpAddress": "13.210.44.10",
+                                "PrivateIpAddress": "10.42.1.10",
+                                "LaunchTime": "2026-12-14T08:00:00+00:00",
+                                "Tags": [{"Key": "Name", "Value": "media-server-pilot-host"}],
+                            },
+                        ]
+                    }
+                ]
+            }
+            return {"returncode": 0, "timed_out": False, "stdout": json.dumps(payload), "stderr": ""}
+
+        if args[:3] == ["/usr/local/bin/aws", "ssm", "describe-instance-information"]:
+            ssm_payload = {
+                "InstanceInformationList": [
+                    {
+                        "InstanceId": "i-07d48c296711f6d44",
+                        "PingStatus": "Online",
+                        "AgentVersion": "3.3.1345.0",
+                    },
+                    {
+                        "InstanceId": "i-00258295781e33382",
+                        "PingStatus": "ConnectionLost",
+                        "AgentVersion": "3.3.1345.0",
+                    },
+                ]
+            }
+            return {"returncode": 0, "timed_out": False, "stdout": json.dumps(ssm_payload), "stderr": ""}
+
+        raise AssertionError(f"Unexpected command invocation: {args}")
+
+    monkeypatch.setattr(srv, "run_command_args", _fake_run_command_args)
+
+    app = create_app()
+    headers = {
+        "Authorization": "Bearer aws-test-token-12345",
+        "Accept": "application/json, text/event-stream",
+    }
+    with TestClient(app) as client:
+        # 1. Default tag-filtered query merges EC2 + SSM status and sorts by Name
+        res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "tools/call",
+                "params": {"name": "aws_ec2_status", "arguments": {}},
+            },
+            headers=headers,
+        )
+        assert res.status_code == 200
+        payload = res.json()["result"]
+        assert payload.get("isError") is not True
+        report = json.loads(payload["content"][0]["text"])
+        assert report["region"] == "ap-southeast-2"
+        assert report["profile"] == "ahms-aws-project"
+        assert report["count"] == 2
+        assert [i["name"] for i in report["instances"]] == [
+            "media-server-pilot-host",
+            "media-server-pilot-worker",
+        ]
+        host, worker = report["instances"]
+        assert host["instance_id"] == "i-07d48c296711f6d44"
+        assert host["lifecycle"] == "on-demand"
+        assert host["public_ip"] == "13.210.44.10"
+        assert host["ssm_status"] == "Online"
+        assert worker["instance_id"] == "i-00258295781e33382"
+        assert worker["lifecycle"] == "spot"
+        assert worker["state"] == "stopped"
+        assert worker["ssm_status"] == "ConnectionLost"
+
+        ec2_call = next(c for c in recorded_calls if c[1:3] == ["ec2", "describe-instances"])
+        assert "Name=tag:Name,Values=media-server-pilot-*" in ec2_call
+
+        # 2. Explicit instance_ids uses --instance-ids instead of tag filter
+        recorded_calls.clear()
+        res_ids = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 21,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ec2_status",
+                    "arguments": {"instance_ids": ["i-07d48c296711f6d44"]},
+                },
+            },
+            headers=headers,
+        )
+        assert res_ids.status_code == 200
+        ec2_id_call = next(c for c in recorded_calls if c[1:3] == ["ec2", "describe-instances"])
+        assert "--instance-ids" in ec2_id_call
+        assert "i-07d48c296711f6d44" in ec2_id_call
+        assert "--filters" not in ec2_id_call
+
+        # 3. Expired AWS login session surfaces actionable aws login hint
+        ec2_fail_mode = True
+        exp_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {"name": "aws_ec2_status", "arguments": {}},
+            },
+            headers=headers,
+        )
+        assert exp_res.status_code == 200
+        exp_text = exp_res.json()["result"]["content"][0]["text"]
+        assert "AWS EC2 describe-instances failed" in exp_text
+        assert "aws login --profile ahms-aws-project" in exp_text
+
+        # 4. Input validation guards reject malformed instance IDs, regions, profiles, and tags
+        for bad_args in (
+            {"instance_ids": ["not-an-instance-id"]},
+            {"aws_region": "ap-southeast-2; rm -rf /"},
+            {"aws_profile": "--bad-profile"},
+            {"project_tag": "--bad-tag"},
+        ):
+            bad_res = client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 23,
+                    "method": "tools/call",
+                    "params": {"name": "aws_ec2_status", "arguments": bad_args},
+                },
+                headers=headers,
+            )
+            assert bad_res.status_code == 200
+            assert bad_res.json()["result"].get("isError") is True
+
+
+def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import json
+    from typing import Any
+
+    import server as srv
+
+    monkeypatch.setenv("MCP_BEARER_TOKEN", "aws-ssm-token-12345")
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "testserver,127.0.0.1:8787")
+    monkeypatch.setattr(srv, "AWS_BIN", "/usr/local/bin/aws")
+
+    orig_sleep = asyncio.sleep
+
+    async def _fast_sleep(_seconds: float) -> None:
+        await orig_sleep(0)
+
+    monkeypatch.setattr(srv.asyncio, "sleep", _fast_sleep)
+
+    poll_count = 0
+    remote_fail_mode = False
+    captured_send_args: list[str] = []
+
+    async def _fake_run_command_args(args: list[str], **kwargs: Any) -> dict[str, Any]:
+        nonlocal poll_count
+        if args[:3] == ["/usr/local/bin/aws", "ssm", "send-command"]:
+            captured_send_args[:] = list(args)
+            return {
+                "returncode": 0,
+                "timed_out": False,
+                "stdout": json.dumps({"Command": {"CommandId": "cmd-abcdef12-3456"}}),
+                "stderr": "",
+            }
+
+        if args[:3] == ["/usr/local/bin/aws", "ssm", "get-command-invocation"]:
+            poll_count += 1
+            if not remote_fail_mode:
+                if poll_count == 1:
+                    return {
+                        "returncode": 254,
+                        "timed_out": False,
+                        "stdout": "",
+                        "stderr": "An error occurred (InvocationDoesNotExist) when calling GetCommandInvocation",
+                    }
+                if poll_count == 2:
+                    return {
+                        "returncode": 0,
+                        "timed_out": False,
+                        "stdout": json.dumps({"Status": "InProgress"}),
+                        "stderr": "",
+                    }
+                return {
+                    "returncode": 0,
+                    "timed_out": False,
+                    "stdout": json.dumps(
+                        {
+                            "Status": "Success",
+                            "ResponseCode": 0,
+                            "StandardOutputContent": "api-healthy\nKEY=ASIAIOSFODNN7EXAMPLE\n",
+                            "StandardErrorContent": "",
+                        }
+                    ),
+                    "stderr": "",
+                }
+            return {
+                "returncode": 0,
+                "timed_out": False,
+                "stdout": json.dumps(
+                    {
+                        "Status": "Failed",
+                        "ResponseCode": 127,
+                        "StandardOutputContent": "",
+                        "StandardErrorContent": "docker: command not found",
+                    }
+                ),
+                "stderr": "",
+            }
+
+        raise AssertionError(f"Unexpected command invocation: {args}")
+
+    monkeypatch.setattr(srv, "run_command_args", _fake_run_command_args)
+
+    app = create_app()
+    headers = {
+        "Authorization": "Bearer aws-ssm-token-12345",
+        "Accept": "application/json, text/event-stream",
+    }
+    with TestClient(app) as client:
+        # 1. Happy path: retries InvocationDoesNotExist, polls InProgress -> Success, redacts ASIA key
+        res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 30,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ssm_run",
+                    "arguments": {
+                        "instance_id": "i-07d48c296711f6d44",
+                        "commands": ["docker compose -f compose.yaml ps"],
+                        "working_directory": "/opt/media-server",
+                        "wait_seconds": 5,
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert res.status_code == 200
+        payload = res.json()["result"]
+        assert payload.get("isError") is not True
+        out_text = payload["content"][0]["text"]
+        assert "status: completed" in out_text
+        assert "command_id: cmd-abcdef12-3456" in out_text
+        assert "ssm_status: Success" in out_text
+        assert "response_code: 0" in out_text
+        assert "api-healthy" in out_text
+        assert "ASIAIOSFODNN7EXAMPLE" not in out_text
+        assert "***REDACTED_AWS_KEY***" in out_text
+        assert poll_count == 3
+
+        params_idx = captured_send_args.index("--parameters") + 1
+        sent_params = json.loads(captured_send_args[params_idx])
+        assert sent_params["commands"] == ["docker compose -f compose.yaml ps"]
+        assert sent_params["workingDirectory"] == ["/opt/media-server"]
+
+        # 2. Failed remote shell exit surfaces status: failed and stderr
+        remote_fail_mode = True
+        fail_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 31,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ssm_run",
+                    "arguments": {
+                        "instance_id": "i-07d48c296711f6d44",
+                        "commands": ["docker ps"],
+                        "wait_seconds": 5,
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert fail_res.status_code == 200
+        fail_text = fail_res.json()["result"]["content"][0]["text"]
+        assert "status: failed" in fail_text
+        assert "ssm_status: Failed" in fail_text
+        assert "response_code: 127" in fail_text
+        assert "docker: command not found" in fail_text
+
+        # 3. Input validation guards reject invalid instance_id, empty commands, >50 commands, and null bytes
+        for bad_args in (
+            {"instance_id": "bad-id", "commands": ["uptime"]},
+            {"instance_id": "i-07d48c296711f6d44", "commands": []},
+            {"instance_id": "i-07d48c296711f6d44", "commands": ["echo ok\x00"]},
+            {"instance_id": "i-07d48c296711f6d44", "commands": ["echo ok"] * 51},
+            {"instance_id": "i-07d48c296711f6d44", "commands": ["uptime"], "working_directory": "/opt\x00"},
+        ):
+            bad_res = client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 32,
+                    "method": "tools/call",
+                    "params": {"name": "aws_ssm_run", "arguments": bad_args},
+                },
+                headers=headers,
+            )
+            assert bad_res.status_code == 200
+            assert bad_res.json()["result"].get("isError") is True
