@@ -159,8 +159,11 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
   static const _keyBgOpacity = 'subtitle_bg_opacity';
   static const _keyDelay = 'subtitle_delay_seconds';
 
+  final Set<String> _mutatedKeys = <String>{};
+
   @override
   SubtitleSettings build() {
+    _mutatedKeys.clear();
     _load();
     return const SubtitleSettings();
   }
@@ -177,6 +180,8 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (!ref.mounted) return;
+
       final sizeName = prefs.getString(_keySize);
       final posName = prefs.getString(_keyPos);
       final alignName = prefs.getString(_keyAlign);
@@ -205,18 +210,27 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
         orElse: () => SubtitleBackgroundOpacity.high,
       );
 
-      state = SubtitleSettings(
-        fontSize: size,
-        verticalPosition: pos,
-        horizontalAlign: align,
-        textColor: color,
-        backgroundOpacity: bgOpacity,
-        delaySeconds: clampDelay(savedDelay),
+      state = state.copyWith(
+        fontSize: _mutatedKeys.contains(_keySize) ? state.fontSize : size,
+        verticalPosition: _mutatedKeys.contains(_keyPos)
+            ? state.verticalPosition
+            : pos,
+        horizontalAlign: _mutatedKeys.contains(_keyAlign)
+            ? state.horizontalAlign
+            : align,
+        textColor: _mutatedKeys.contains(_keyColor) ? state.textColor : color,
+        backgroundOpacity: _mutatedKeys.contains(_keyBgOpacity)
+            ? state.backgroundOpacity
+            : bgOpacity,
+        delaySeconds: _mutatedKeys.contains(_keyDelay)
+            ? state.delaySeconds
+            : clampDelay(savedDelay),
       );
     } catch (_) {}
   }
 
   Future<void> setFontSize(SubtitleFontSize size) async {
+    _mutatedKeys.add(_keySize);
     state = state.copyWith(fontSize: size);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -225,6 +239,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
   }
 
   Future<void> setVerticalPosition(SubtitleVerticalPosition pos) async {
+    _mutatedKeys.add(_keyPos);
     state = state.copyWith(verticalPosition: pos);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -233,6 +248,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
   }
 
   Future<void> setHorizontalAlign(SubtitleHorizontalAlign align) async {
+    _mutatedKeys.add(_keyAlign);
     state = state.copyWith(horizontalAlign: align);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -241,6 +257,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
   }
 
   Future<void> setTextColor(SubtitleTextColor color) async {
+    _mutatedKeys.add(_keyColor);
     state = state.copyWith(textColor: color);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -249,6 +266,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
   }
 
   Future<void> setBackgroundOpacity(SubtitleBackgroundOpacity opacity) async {
+    _mutatedKeys.add(_keyBgOpacity);
     state = state.copyWith(backgroundOpacity: opacity);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -258,6 +276,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
 
   Future<void> setDelaySeconds(double seconds) async {
     final next = clampDelay(seconds);
+    _mutatedKeys.add(_keyDelay);
     state = state.copyWith(delaySeconds: next);
     try {
       final prefs = await SharedPreferences.getInstance();

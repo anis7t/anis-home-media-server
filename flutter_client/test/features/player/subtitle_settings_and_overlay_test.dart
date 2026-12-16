@@ -202,6 +202,7 @@ void main() {
               home: PlayerScreen(
                 mediaUrl: 'http://127.0.0.1:8000/media/test.mp4',
                 title: 'Subtitle Test Movie',
+                deviceId: 'dev_test',
                 customController: controller,
               ),
             ),
