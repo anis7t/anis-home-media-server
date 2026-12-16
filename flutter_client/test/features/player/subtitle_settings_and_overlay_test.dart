@@ -21,49 +21,50 @@ void main() {
     test(
       'persists all subtitle settings and clamps delay to [-5s, +5s]',
       () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
 
-      final notifier = container.read(subtitleSettingsProvider.notifier);
-      await notifier.setFontSize(SubtitleFontSize.large);
-      await notifier.setVerticalPosition(SubtitleVerticalPosition.top);
-      await notifier.setHorizontalAlign(SubtitleHorizontalAlign.right);
-      await notifier.setTextColor(SubtitleTextColor.cyan);
-      await notifier.setBackgroundOpacity(SubtitleBackgroundOpacity.medium);
-      await notifier.adjustDelaySeconds(0.25);
-      await notifier.adjustDelaySeconds(10.0); // clamped to +5.0
+        final notifier = container.read(subtitleSettingsProvider.notifier);
+        await notifier.setFontSize(SubtitleFontSize.large);
+        await notifier.setVerticalPosition(SubtitleVerticalPosition.top);
+        await notifier.setHorizontalAlign(SubtitleHorizontalAlign.right);
+        await notifier.setTextColor(SubtitleTextColor.cyan);
+        await notifier.setBackgroundOpacity(SubtitleBackgroundOpacity.medium);
+        await notifier.adjustDelaySeconds(0.25);
+        await notifier.adjustDelaySeconds(10.0); // clamped to +5.0
 
-      final current = container.read(subtitleSettingsProvider);
-      expect(current.fontSize, SubtitleFontSize.large);
-      expect(current.verticalPosition, SubtitleVerticalPosition.top);
-      expect(current.horizontalAlign, SubtitleHorizontalAlign.right);
-      expect(current.textColor, SubtitleTextColor.cyan);
-      expect(current.backgroundOpacity, SubtitleBackgroundOpacity.medium);
-      expect(current.delaySeconds, 5.0);
-      expect(current.formatDelayLabel(), '+5.00s (Delayed)');
+        final current = container.read(subtitleSettingsProvider);
+        expect(current.fontSize, SubtitleFontSize.large);
+        expect(current.verticalPosition, SubtitleVerticalPosition.top);
+        expect(current.horizontalAlign, SubtitleHorizontalAlign.right);
+        expect(current.textColor, SubtitleTextColor.cyan);
+        expect(current.backgroundOpacity, SubtitleBackgroundOpacity.medium);
+        expect(current.delaySeconds, 5.0);
+        expect(current.formatDelayLabel(), '+5.00s (Delayed)');
 
-      await notifier.adjustDelaySeconds(-12.0); // clamped to -5.0
-      expect(container.read(subtitleSettingsProvider).delaySeconds, -5.0);
-      expect(
-        container.read(subtitleSettingsProvider).formatDelayLabel(),
-        '-5.00s (Advanced)',
-      );
+        await notifier.adjustDelaySeconds(-12.0); // clamped to -5.0
+        expect(container.read(subtitleSettingsProvider).delaySeconds, -5.0);
+        expect(
+          container.read(subtitleSettingsProvider).formatDelayLabel(),
+          '-5.00s (Advanced)',
+        );
 
-      await notifier.setDelaySeconds(-0.35);
+        await notifier.setDelaySeconds(-0.35);
 
-      // Fresh container loads persisted values from SharedPreferences
-      final reloaded = ProviderContainer();
-      addTearDown(reloaded.dispose);
-      reloaded.read(subtitleSettingsProvider);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      final loaded = reloaded.read(subtitleSettingsProvider);
-      expect(loaded.fontSize, SubtitleFontSize.large);
-      expect(loaded.verticalPosition, SubtitleVerticalPosition.top);
-      expect(loaded.horizontalAlign, SubtitleHorizontalAlign.right);
-      expect(loaded.textColor, SubtitleTextColor.cyan);
-      expect(loaded.backgroundOpacity, SubtitleBackgroundOpacity.medium);
-      expect(loaded.delaySeconds, closeTo(-0.35, 0.001));
-    });
+        // Fresh container loads persisted values from SharedPreferences
+        final reloaded = ProviderContainer();
+        addTearDown(reloaded.dispose);
+        reloaded.read(subtitleSettingsProvider);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final loaded = reloaded.read(subtitleSettingsProvider);
+        expect(loaded.fontSize, SubtitleFontSize.large);
+        expect(loaded.verticalPosition, SubtitleVerticalPosition.top);
+        expect(loaded.horizontalAlign, SubtitleHorizontalAlign.right);
+        expect(loaded.textColor, SubtitleTextColor.cyan);
+        expect(loaded.backgroundOpacity, SubtitleBackgroundOpacity.medium);
+        expect(loaded.delaySeconds, closeTo(-0.35, 0.001));
+      },
+    );
   });
 
   group('PlayerSubtitleOverlay Geometry & Live Styling', () {

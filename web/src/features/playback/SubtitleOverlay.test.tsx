@@ -1,10 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import {
-  SubtitleOverlay,
-  getSubtitleOverlayStyles,
-  parseCueTextToNodes,
-} from './SubtitleOverlay';
+import { SubtitleOverlay } from './SubtitleOverlay';
+import { getSubtitleOverlayStyles, parseCueTextToNodes } from './subtitleOverlayUtils';
 import { DEFAULT_SUB_SIZE, type SubtitlePrefs } from './useSubtitles';
 
 const BASE_PREFS: SubtitlePrefs = {
