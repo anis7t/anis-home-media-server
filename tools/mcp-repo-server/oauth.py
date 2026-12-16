@@ -14,10 +14,9 @@ from typing import Any
 from urllib.parse import urlencode
 
 import jwt
+from security import AuditLogger
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-
-from security import AuditLogger
 
 
 @dataclass
