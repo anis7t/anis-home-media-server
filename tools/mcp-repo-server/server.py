@@ -1,4 +1,4 @@
-"""Self-hosted Streamable HTTP MCP server for e:\\MediaServer (files, admin Git, builds, ECR)."""
+"""Self-hosted Streamable HTTP MCP server for e:\\MediaServer (files, admin Git, builds, ECR, AWS EC2/SSM)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -38,6 +39,7 @@ from security import (
     is_protected_main_reset,
     is_secret_path,
     load_env_file,
+    redact_text,
     resolve_repo_path,
 )
 
@@ -98,6 +100,7 @@ GH_BIN = _resolve_bin(
         for p in Path(r"C:\Users\anis7\AppData\Local\Microsoft\WinGet\Packages").glob("GitHub.cli_*/**/gh.exe")
     ],
 )
+AWS_BIN = _resolve_bin("aws", [r"C:\Program Files\Amazon\AWSCLIV2\aws.exe"])
 
 
 _MSVC_ENV_PROBED = False
@@ -557,7 +560,7 @@ def _build_subprocess_env(*, include_msvc: bool = False) -> dict[str, str]:
     """Ensure toolchain directories, optional MSVC linker env, and CI flags are present under NSSM LocalSystem."""
     env = os.environ.copy()
     extra_dirs: list[str] = []
-    for binary in (CARGO_BIN, FLUTTER_BIN, NPM_BIN, GH_BIN):
+    for binary in (CARGO_BIN, FLUTTER_BIN, NPM_BIN, GH_BIN, AWS_BIN):
         p = Path(binary)
         if p.parent.is_dir() and str(p.parent) not in {".", ""}:
             extra_dirs.append(str(p.parent))
@@ -573,6 +576,7 @@ def _build_subprocess_env(*, include_msvc: bool = False) -> dict[str, str]:
             r"D:\src\flutter\bin",
             r"C:\Program Files\nodejs",
             r"C:\Program Files\Git\cmd",
+            r"C:\Program Files\Amazon\AWSCLIV2",
             r"C:\Users\anis7\AppData\Roaming\npm",
         ):
             if Path(candidate).is_dir():
@@ -580,6 +584,11 @@ def _build_subprocess_env(*, include_msvc: bool = False) -> dict[str, str]:
         pub_cache = Path(r"C:\Users\anis7\AppData\Local\Pub\Cache")
         if pub_cache.is_dir():
             env.setdefault("PUB_CACHE", str(pub_cache))
+        aws_dir = Path(r"C:\Users\anis7\.aws")
+        if (aws_dir / "config").is_file():
+            env.setdefault("AWS_CONFIG_FILE", str(aws_dir / "config"))
+        if (aws_dir / "credentials").is_file():
+            env.setdefault("AWS_SHARED_CREDENTIALS_FILE", str(aws_dir / "credentials"))
 
         if include_msvc:
             msvc_env = _discover_msvc_env()
@@ -641,6 +650,47 @@ async def _current_git_branch(repo_root: Path) -> str:
         timeout=15,
     )
     return res["stdout"].strip()
+
+
+_EC2_INSTANCE_ID_RE = re.compile(r"^i-[0-9a-f]{8,17}$")
+_AWS_REGION_RE = re.compile(r"^[a-z]{2}(?:-[a-z]+)+-\d+$")
+_AWS_PROFILE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_AWS_PROJECT_TAG_RE = re.compile(r"^[A-Za-z0-9_.:/-]*$")
+_SSM_TERMINAL_STATUSES = {"Success", "Failed", "Cancelled", "TimedOut", "Cancelling"}
+
+
+def _validate_aws_profile_and_region(aws_region: str, aws_profile: str) -> tuple[str, str]:
+    clean_region = aws_region.strip()
+    clean_profile = aws_profile.strip()
+    if not clean_region or not _AWS_REGION_RE.match(clean_region):
+        raise ValueError(f"Invalid aws_region: {aws_region!r}")
+    if not clean_profile or clean_profile.startswith("-") or not _AWS_PROFILE_RE.match(clean_profile):
+        raise ValueError(f"Invalid aws_profile: {aws_profile!r}")
+    return clean_region, clean_profile
+
+
+def _validate_ec2_instance_id(instance_id: str) -> str:
+    clean_id = instance_id.strip()
+    if not clean_id or not _EC2_INSTANCE_ID_RE.match(clean_id):
+        raise ValueError(f"Invalid EC2 instance_id (expected i-<hex>): {instance_id!r}")
+    return clean_id
+
+
+def _validate_ec2_instance_ids(instance_ids: list[str]) -> list[str]:
+    if not instance_ids or not isinstance(instance_ids, list):
+        raise ValueError("instance_ids must be a non-empty list of EC2 instance IDs.")
+    clean_ids = list(dict.fromkeys(_validate_ec2_instance_id(iid) for iid in instance_ids))
+    if len(clean_ids) > 20:
+        raise ValueError("instance_ids cannot exceed 20 instances per invocation.")
+    return clean_ids
+
+
+def _format_aws_cli_error(prefix: str, res: dict[str, Any], aws_profile: str) -> str:
+    msg = f"{prefix}:\n{_format_cmd_result(res)}"
+    stderr_lower = str(res.get("stderr", "")).lower()
+    if any(tok in stderr_lower for tok in ("expired", "login", "credentials", "unauthorized", "invalidclienttokenid")):
+        msg += f"\nHint: Refresh local AWS CLI session with: aws login --profile {aws_profile}"
+    return msg
 
 
 def build_mcp_server(
@@ -1410,7 +1460,7 @@ def build_mcp_server(
 
                 job.progress_lines.append("4/7 Authenticating with AWS STS & ECR...")
                 acct_res = await run_command_args(
-                    ["aws", "sts", "get-caller-identity", "--profile", aws_profile, "--query", "Account", "--output", "text"],
+                    [AWS_BIN, "sts", "get-caller-identity", "--profile", aws_profile, "--query", "Account", "--output", "text"],
                     cwd=repo_root,
                     timeout=30,
                     env=env,
@@ -1423,7 +1473,7 @@ def build_mcp_server(
                 remote_tag = f"{registry}/{ecr_repository}:{image_tag}"
 
                 pw_res = await run_command_args(
-                    ["aws", "ecr", "get-login-password", "--region", aws_region, "--profile", aws_profile],
+                    [AWS_BIN, "ecr", "get-login-password", "--region", aws_region, "--profile", aws_profile],
                     cwd=repo_root,
                     timeout=30,
                     env=env,
@@ -1475,7 +1525,7 @@ def build_mcp_server(
                     job.progress_lines.append(f"7/7 Updating SSM {ssm_param_name}...")
                     ssm_res = await run_command_args(
                         [
-                            "aws", "ssm", "put-parameter",
+                            AWS_BIN, "ssm", "put-parameter",
                             "--profile", aws_profile,
                             "--region", aws_region,
                             "--name", ssm_param_name,
@@ -1499,6 +1549,441 @@ def build_mcp_server(
         return await _audited(
             "build_and_push_ecr",
             {"aws_region": aws_region, "ecr_repository": ecr_repository, "update_ssm": update_ssm},
+            _op(),
+        )
+
+    @mcp.tool(annotations=READ_ONLY_REMOTE)
+    async def aws_ec2_status(
+        instance_ids: list[str] | None = None,
+        project_tag: str = "media-server-pilot",
+        aws_region: str = "ap-southeast-2",
+        aws_profile: str = "ahms-aws-project",
+    ) -> str:
+        """Inspect AWS EC2 instance states, IPs, lifecycle, and SSM agent ping status."""
+        async def _op() -> str:
+            clean_region, clean_profile = _validate_aws_profile_and_region(aws_region, aws_profile)
+            clean_ids: list[str] = []
+            if instance_ids:
+                clean_ids = [_validate_ec2_instance_id(iid) for iid in instance_ids]
+
+            clean_tag = project_tag.strip()
+            if clean_tag and (clean_tag.startswith("-") or not _AWS_PROJECT_TAG_RE.match(clean_tag)):
+                raise ValueError(f"Invalid project_tag: {project_tag!r}")
+
+            ec2_args = [
+                AWS_BIN,
+                "ec2",
+                "describe-instances",
+                "--region",
+                clean_region,
+                "--profile",
+                clean_profile,
+                "--output",
+                "json",
+            ]
+            if clean_ids:
+                ec2_args.extend(["--instance-ids", *clean_ids])
+            elif clean_tag:
+                ec2_args.extend(["--filters", f"Name=tag:Name,Values={clean_tag}-*"])
+
+            ssm_args = [
+                AWS_BIN,
+                "ssm",
+                "describe-instance-information",
+                "--region",
+                clean_region,
+                "--profile",
+                clean_profile,
+                "--output",
+                "json",
+            ]
+
+            env = await asyncio.to_thread(_build_subprocess_env)
+            ec2_res, ssm_res = await asyncio.gather(
+                run_command_args(ec2_args, cwd=repo_root, timeout=30, env=env),
+                run_command_args(ssm_args, cwd=repo_root, timeout=30, env=env),
+            )
+            if ec2_res["returncode"] != 0:
+                return _format_aws_cli_error("AWS EC2 describe-instances failed", ec2_res, clean_profile)
+
+            ssm_by_id: dict[str, dict[str, Any]] = {}
+            if ssm_res["returncode"] == 0 and ssm_res["stdout"].strip():
+                with contextlib.suppress(json.JSONDecodeError):
+                    ssm_data = json.loads(ssm_res["stdout"])
+                    for info in ssm_data.get("InstanceInformationList", []):
+                        iid = info.get("InstanceId")
+                        if isinstance(iid, str) and iid:
+                            ssm_by_id[iid] = info
+
+            ec2_data = json.loads(ec2_res["stdout"] or "{}")
+            instances: list[dict[str, Any]] = []
+            for reservation in ec2_data.get("Reservations", []):
+                for inst in reservation.get("Instances", []):
+                    iid = str(inst.get("InstanceId", ""))
+                    tags = {
+                        t.get("Key"): t.get("Value")
+                        for t in inst.get("Tags", [])
+                        if isinstance(t, dict) and t.get("Key")
+                    }
+                    ssm_info = ssm_by_id.get(iid)
+                    instances.append(
+                        {
+                            "instance_id": iid,
+                            "name": tags.get("Name", ""),
+                            "state": (inst.get("State") or {}).get("Name", "unknown"),
+                            "instance_type": inst.get("InstanceType", ""),
+                            "lifecycle": inst.get("InstanceLifecycle") or "on-demand",
+                            "availability_zone": (inst.get("Placement") or {}).get("AvailabilityZone", ""),
+                            "public_ip": inst.get("PublicIpAddress"),
+                            "private_ip": inst.get("PrivateIpAddress"),
+                            "launch_time": inst.get("LaunchTime"),
+                            "ssm_status": ssm_info.get("PingStatus", "NotRegistered") if ssm_info else "NotRegistered",
+                            "ssm_agent_version": ssm_info.get("AgentVersion") if ssm_info else None,
+                        }
+                    )
+
+            instances.sort(key=lambda item: (item["name"], item["instance_id"]))
+            report = {
+                "region": clean_region,
+                "profile": clean_profile,
+                "count": len(instances),
+                "instances": instances,
+            }
+            return json.dumps(report, indent=2)
+
+        return await _audited(
+            "aws_ec2_status",
+            {
+                "instance_ids": instance_ids or [],
+                "project_tag": project_tag,
+                "aws_region": aws_region,
+                "aws_profile": aws_profile,
+            },
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_REMOTE)
+    async def aws_ec2_start(
+        instance_ids: list[str],
+        aws_region: str = "ap-southeast-2",
+        aws_profile: str = "ahms-aws-project",
+    ) -> str:
+        """Start one or more stopped AWS EC2 instances (`ec2:StartInstances`)."""
+        async def _op() -> str:
+            clean_region, clean_profile = _validate_aws_profile_and_region(aws_region, aws_profile)
+            clean_ids = _validate_ec2_instance_ids(instance_ids)
+
+            args = [
+                AWS_BIN,
+                "ec2",
+                "start-instances",
+                "--region",
+                clean_region,
+                "--profile",
+                clean_profile,
+                "--instance-ids",
+                *clean_ids,
+                "--output",
+                "json",
+            ]
+            env = await asyncio.to_thread(_build_subprocess_env)
+            res = await run_command_args(args, cwd=repo_root, timeout=30, env=env)
+            if res["returncode"] != 0:
+                return _format_aws_cli_error("AWS EC2 start-instances failed", res, clean_profile)
+
+            data = json.loads(res["stdout"] or "{}")
+            transitions = [
+                {
+                    "instance_id": str(item.get("InstanceId", "")),
+                    "previous_state": (item.get("PreviousState") or {}).get("Name", "unknown"),
+                    "current_state": (item.get("CurrentState") or {}).get("Name", "unknown"),
+                }
+                for item in data.get("StartingInstances", [])
+            ]
+            transitions.sort(key=lambda item: item["instance_id"])
+            report = {
+                "action": "start",
+                "region": clean_region,
+                "profile": clean_profile,
+                "count": len(transitions),
+                "instances": transitions,
+            }
+            return json.dumps(report, indent=2)
+
+        return await _audited(
+            "aws_ec2_start",
+            {
+                "instance_ids": instance_ids,
+                "aws_region": aws_region,
+                "aws_profile": aws_profile,
+            },
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_REMOTE)
+    async def aws_ec2_stop(
+        instance_ids: list[str],
+        force: bool = False,
+        aws_region: str = "ap-southeast-2",
+        aws_profile: str = "ahms-aws-project",
+    ) -> str:
+        """Stop one or more running AWS EC2 instances (`ec2:StopInstances`)."""
+        async def _op() -> str:
+            clean_region, clean_profile = _validate_aws_profile_and_region(aws_region, aws_profile)
+            clean_ids = _validate_ec2_instance_ids(instance_ids)
+
+            args = [
+                AWS_BIN,
+                "ec2",
+                "stop-instances",
+                "--region",
+                clean_region,
+                "--profile",
+                clean_profile,
+                "--instance-ids",
+                *clean_ids,
+                "--output",
+                "json",
+            ]
+            if force:
+                args.append("--force")
+
+            env = await asyncio.to_thread(_build_subprocess_env)
+            res = await run_command_args(args, cwd=repo_root, timeout=30, env=env)
+            if res["returncode"] != 0:
+                return _format_aws_cli_error("AWS EC2 stop-instances failed", res, clean_profile)
+
+            data = json.loads(res["stdout"] or "{}")
+            transitions = [
+                {
+                    "instance_id": str(item.get("InstanceId", "")),
+                    "previous_state": (item.get("PreviousState") or {}).get("Name", "unknown"),
+                    "current_state": (item.get("CurrentState") or {}).get("Name", "unknown"),
+                }
+                for item in data.get("StoppingInstances", [])
+            ]
+            transitions.sort(key=lambda item: item["instance_id"])
+            report = {
+                "action": "stop",
+                "region": clean_region,
+                "profile": clean_profile,
+                "count": len(transitions),
+                "instances": transitions,
+            }
+            return json.dumps(report, indent=2)
+
+        return await _audited(
+            "aws_ec2_stop",
+            {
+                "instance_ids": instance_ids,
+                "force": force,
+                "aws_region": aws_region,
+                "aws_profile": aws_profile,
+            },
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_REMOTE)
+    async def aws_ssm_run(
+        instance_id: str,
+        commands: list[str],
+        comment: str = "MCP remote command",
+        working_directory: str = "/opt/media-server",
+        timeout_seconds: int = 120,
+        wait_seconds: int = 15,
+        aws_region: str = "ap-southeast-2",
+        aws_profile: str = "ahms-aws-project",
+    ) -> str:
+        """Execute shell commands on an SSM-managed EC2 instance via AWS-RunShellScript (non-blocking if >wait_seconds)."""
+        async def _op() -> str:
+            clean_id = _validate_ec2_instance_id(instance_id)
+            clean_region, clean_profile = _validate_aws_profile_and_region(aws_region, aws_profile)
+            if not commands or not isinstance(commands, list):
+                raise ValueError("commands must be a non-empty list of shell command strings.")
+            if len(commands) > 50:
+                raise ValueError("commands cannot exceed 50 entries per invocation.")
+            clean_commands: list[str] = []
+            for cmd in commands:
+                if not isinstance(cmd, str) or not cmd.strip() or "\x00" in cmd:
+                    raise ValueError("Each entry in commands must be a non-empty string without null bytes.")
+                clean_commands.append(cmd)
+
+            clean_workdir = working_directory.strip()
+            if "\x00" in clean_workdir:
+                raise ValueError("working_directory cannot contain null bytes.")
+
+            exec_timeout = max(30, min(int(timeout_seconds), 900))
+            clean_comment = " ".join(comment.split())[:100] or "MCP remote command"
+
+            ssm_params: dict[str, list[str]] = {
+                "commands": clean_commands,
+                "executionTimeout": [str(exec_timeout)],
+            }
+            if clean_workdir:
+                ssm_params["workingDirectory"] = [clean_workdir]
+
+            env = await asyncio.to_thread(_build_subprocess_env)
+
+            async def _cancel_ssm_command(command_id: str) -> None:
+                with contextlib.suppress(Exception):
+                    await run_command_args(
+                        [
+                            AWS_BIN,
+                            "ssm",
+                            "cancel-command",
+                            "--region",
+                            clean_region,
+                            "--profile",
+                            clean_profile,
+                            "--command-id",
+                            command_id,
+                            "--instance-ids",
+                            clean_id,
+                        ],
+                        cwd=repo_root,
+                        timeout=15,
+                        env=env,
+                    )
+
+            async def _runner(job: JobRecord) -> tuple[str, int | None, bool]:
+                def _step_proc(p: asyncio.subprocess.Process | None) -> None:
+                    job.active_proc = p
+
+                job.progress_lines.append(f"Dispatching AWS-RunShellScript to {clean_id}...")
+                send_res = await run_command_args(
+                    [
+                        AWS_BIN,
+                        "ssm",
+                        "send-command",
+                        "--region",
+                        clean_region,
+                        "--profile",
+                        clean_profile,
+                        "--instance-ids",
+                        clean_id,
+                        "--document-name",
+                        "AWS-RunShellScript",
+                        "--comment",
+                        clean_comment,
+                        "--timeout-seconds",
+                        str(exec_timeout),
+                        "--parameters",
+                        json.dumps(ssm_params),
+                        "--output",
+                        "json",
+                    ],
+                    cwd=repo_root,
+                    timeout=30,
+                    env=env,
+                    on_proc=_step_proc,
+                )
+                if send_res["returncode"] != 0:
+                    return (
+                        _format_aws_cli_error("AWS SSM send-command failed", send_res, clean_profile),
+                        send_res["returncode"],
+                        bool(send_res.get("timed_out")),
+                    )
+
+                send_data = json.loads(send_res["stdout"] or "{}")
+                command_id = str((send_data.get("Command") or {}).get("CommandId", "")).strip()
+                if not command_id:
+                    return "AWS SSM send-command returned no CommandId.", 1, False
+
+                job.progress_lines.append(f"SSM command_id={command_id} dispatched; polling invocation...")
+                deadline = time.monotonic() + exec_timeout + 15
+                attempts = 0
+
+                while time.monotonic() < deadline:
+                    if job.cancel_requested:
+                        await _cancel_ssm_command(command_id)
+                        return f"command_id: {command_id}\ninstance_id: {clean_id}\nssm_status: Cancelled", -1, False
+
+                    attempts += 1
+                    inv_res = await run_command_args(
+                        [
+                            AWS_BIN,
+                            "ssm",
+                            "get-command-invocation",
+                            "--region",
+                            clean_region,
+                            "--profile",
+                            clean_profile,
+                            "--command-id",
+                            command_id,
+                            "--instance-id",
+                            clean_id,
+                            "--output",
+                            "json",
+                        ],
+                        cwd=repo_root,
+                        timeout=30,
+                        env=env,
+                        on_proc=_step_proc,
+                    )
+                    if inv_res["returncode"] != 0:
+                        if "InvocationDoesNotExist" in inv_res["stderr"] and attempts <= 6:
+                            await asyncio.sleep(0.5)
+                            continue
+                        return (
+                            _format_aws_cli_error(
+                                f"AWS SSM get-command-invocation failed (command_id={command_id})",
+                                inv_res,
+                                clean_profile,
+                            ),
+                            inv_res["returncode"],
+                            bool(inv_res.get("timed_out")),
+                        )
+
+                    inv_data = json.loads(inv_res["stdout"] or "{}")
+                    ssm_status = str(inv_data.get("Status", "Unknown"))
+                    if ssm_status in _SSM_TERMINAL_STATUSES:
+                        status_details = redact_text(str(inv_data.get("StatusDetails", ""))).strip()
+                        raw_rc = inv_data.get("ResponseCode", -1)
+                        response_code = int(raw_rc) if isinstance(raw_rc, int) else -1
+                        remote_stdout = redact_text(str(inv_data.get("StandardOutputContent", "")))
+                        remote_stderr = redact_text(str(inv_data.get("StandardErrorContent", "")))
+
+                        lines = [
+                            f"command_id: {command_id}",
+                            f"instance_id: {clean_id}",
+                            f"ssm_status: {ssm_status}",
+                        ]
+                        if status_details:
+                            lines.append(f"status_details: {status_details}")
+                        lines.append(f"response_code: {response_code}")
+                        if remote_stdout.strip():
+                            lines.append(f"stdout:\n{remote_stdout.rstrip()}")
+                        if remote_stderr.strip():
+                            lines.append(f"stderr:\n{remote_stderr.rstrip()}")
+
+                        ok = ssm_status == "Success" and response_code == 0
+                        job_rc = 0 if ok else (response_code if response_code != 0 else 1)
+                        return "\n".join(lines), job_rc, ssm_status == "TimedOut"
+
+                    await asyncio.sleep(min(2.0, 0.5 + attempts * 0.25))
+
+                await _cancel_ssm_command(command_id)
+                return (
+                    (
+                        f"command_id: {command_id}\ninstance_id: {clean_id}\nssm_status: TimedOut\n"
+                        f"stderr:\nTimed out waiting {exec_timeout}s for SSM command completion."
+                    ),
+                    -1,
+                    True,
+                )
+
+            job = job_manager.start_job(tool="aws_ssm_run", lock_key=f"ssm:{clean_id}", runner_coro=_runner)
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited(
+            "aws_ssm_run",
+            {
+                "instance_id": instance_id,
+                "command_count": len(commands) if isinstance(commands, list) else 0,
+                "comment": comment,
+                "working_directory": working_directory,
+                "aws_region": aws_region,
+            },
             _op(),
         )
 
