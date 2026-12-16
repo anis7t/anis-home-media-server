@@ -340,7 +340,9 @@ jobs:
 
       - name: Build Linux runtime container image (amd64)
         run: |
-          docker build --platform linux/amd64 --target runtime -t media-server-api:ci-check .
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          printf '{}\n' > "$RUNNER_TEMP/docker-config/config.json"
+          DOCKER_CONFIG="$RUNNER_TEMP/docker-config" docker build --platform linux/amd64 --target runtime -t media-server-api:ci-check .
 
       - name: Inspect container image contract and secret hygiene
         run: |
