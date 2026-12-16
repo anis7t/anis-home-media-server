@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import logging
 import os
 import shlex
 import shutil
@@ -19,16 +21,16 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl
-from starlette.responses import JSONResponse
 from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 SERVER_DIR = Path(__file__).resolve().parent
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
-from oauth import build_oauth_from_env  # noqa: E402
-from runner import BackgroundJobManager, JobRecord, run_command_args  # noqa: E402
-from security import (  # noqa: E402
+from oauth import build_oauth_from_env
+from runner import BackgroundJobManager, JobRecord, run_command_args
+from security import (
     AuditLogger,
     StaticOrJwtTokenVerifier,
     is_protected_main_push,
@@ -37,6 +39,8 @@ from security import (  # noqa: E402
     load_env_file,
     resolve_repo_path,
 )
+
+logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(os.environ.get("MCP_REPO_ROOT", str(SERVER_DIR.parent.parent))).resolve()
 CARGO_LOCK = asyncio.Semaphore(1)
@@ -150,7 +154,8 @@ def _find_vcvars64() -> Path | None:
                     vcvars = Path(install_path) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
                     if vcvars.is_file():
                         return vcvars
-            except Exception:
+            except (OSError, subprocess.SubprocessError) as exc:
+                logger.debug("vswhere probe failed for %s: %s", vswhere, exc)
                 continue
 
     for base in (
@@ -185,7 +190,7 @@ def _find_windows_kits_roots() -> list[Path]:
     """Locate Windows 10/11 SDK root directories via Registry (`KitsRoot10`) and common paths."""
     candidates: list[Path] = []
     if sys.platform == "win32":
-        try:
+        with contextlib.suppress(ImportError):
             import winreg
 
             for subkey in (
@@ -199,8 +204,6 @@ def _find_windows_kits_roots() -> list[Path]:
                             candidates.append(Path(val.strip()))
                 except OSError:
                     continue
-        except Exception:
-            pass
 
     sdk_env = os.environ.get("WINDOWSSDKDIR", "").strip()
     if sdk_env:
@@ -273,7 +276,7 @@ def _discover_msvc_env_fallback() -> dict[str, str]:
             msvc_bins.extend(base.glob("**/VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe"))
     if not msvc_bins:
         return {}
-    link_exe = sorted(msvc_bins, reverse=True)[0]
+    link_exe = max(msvc_bins)
     bin_dir = link_exe.parent
     msvc_root = bin_dir.parent.parent.parent  # .../VC/Tools/MSVC/<ver>
     lib_dirs: list[str] = []
@@ -318,8 +321,8 @@ def _discover_msvc_env() -> dict[str, str]:
             candidate = _parse_windows_set_output(proc.stdout)
             if candidate.get("PATH") and shutil.which("link.exe", path=candidate["PATH"]):
                 extracted = candidate
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.debug("vcvars64 probe failed for %s: %s", vcvars, exc)
 
     if not extracted:
         extracted = _discover_msvc_env_fallback()
@@ -445,12 +448,10 @@ def _windows_media_search_dirs(username: str = "anis7") -> list[Path]:
 
 def _resolve_real_exe(path: Path) -> str:
     """Resolve symlinks (e.g. WinGet Links) to the real binary path when accessible."""
-    try:
+    with contextlib.suppress(OSError):
         resolved = path.resolve(strict=True)
         if resolved.is_file():
             return str(resolved)
-    except OSError:
-        pass
     return str(path)
 
 

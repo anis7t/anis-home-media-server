@@ -6,7 +6,7 @@ import hmac
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -50,9 +50,7 @@ def is_secret_path(rel_posix: str) -> bool:
         return True
     if lower == ".git/config" or lower.endswith("/.git/config"):
         return True
-    if "/secrets/" in f"/{lower}/":
-        return True
-    return False
+    return "/secrets/" in f"/{lower}/"
 
 
 def resolve_repo_path(repo_root: Path, rel_path: str, *, allow_dir: bool = False) -> Path:
@@ -62,10 +60,7 @@ def resolve_repo_path(repo_root: Path, rel_path: str, *, allow_dir: bool = False
 
     root = repo_root.resolve()
     candidate = Path(rel_path)
-    if candidate.is_absolute():
-        resolved = candidate.resolve()
-    else:
-        resolved = (root / candidate).resolve()
+    resolved = candidate.resolve() if candidate.is_absolute() else (root / candidate).resolve()
 
     try:
         rel = resolved.relative_to(root)
@@ -120,7 +115,7 @@ class AuditLogger:
         error: str | None = None,
     ) -> None:
         entry: dict[str, Any] = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "caller": caller,
             "tool": tool,
             "args": args,

@@ -13,14 +13,14 @@ SERVER_DIR = Path(__file__).resolve().parent.parent
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
-from security import (  # noqa: E402
+from security import (
     is_protected_main_push,
     is_protected_main_reset,
     is_secret_path,
     redact_text,
     resolve_repo_path,
 )
-from server import create_app  # noqa: E402
+from server import create_app
 
 
 def test_secret_path_detection() -> None:
@@ -146,7 +146,7 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
         )
         assert tools_res.status_code == 200
         tools_by_name = {t["name"]: t for t in tools_res.json()["result"]["tools"]}
-        for expected in {
+        for expected in (
             "read_file",
             "write_file",
             "edit_file",
@@ -167,7 +167,7 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
             "cancel_job",
             "trigger_ecr_release",
             "build_and_push_ecr",
-        }:
+        ):
             assert expected in tools_by_name
 
         # Verify ToolAnnotations on read-only vs mutating tools
@@ -230,6 +230,7 @@ def test_msvc_env_parsing_and_case_insensitive_merge(monkeypatch: pytest.MonkeyP
 
 def test_background_job_manager_non_blocking_and_cancel(tmp_path: Path) -> None:
     import asyncio
+
     from runner import BackgroundJobManager, run_command_args
 
     async def _exercise() -> None:
@@ -502,6 +503,7 @@ def test_inspect_toolchain_and_mcp_test_filter_guard(monkeypatch: pytest.MonkeyP
 
 def test_gh_tools_annotations_and_policy_guards() -> None:
     import asyncio
+
     import server as srv
 
     mcp = srv.build_mcp_server(repo_root=Path("."), bearer_token="tok-1234567890")

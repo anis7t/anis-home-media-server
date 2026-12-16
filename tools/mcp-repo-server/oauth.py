@@ -74,7 +74,7 @@ class LocalOAuthServer:
         )
 
     def _valid_redirect_uri(self, uri: str) -> bool:
-        return uri.startswith("https://") or uri.startswith("http://127.0.0.1") or uri.startswith("http://localhost")
+        return uri.startswith(("https://", "http://127.0.0.1", "http://localhost"))
 
     def _render_form(
         self,
@@ -195,7 +195,7 @@ class LocalOAuthServer:
                 if ":" in decoded:
                     cid, csec = decoded.split(":", 1)
                     return cid, csec
-            except Exception:
+            except (ValueError, UnicodeDecodeError):
                 return "", ""
         return str(form.get("client_id", "")), str(form.get("client_secret", ""))
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import contextlib
+import logging
 import os
 import time
 import uuid
@@ -13,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from security import redact_text
+
+logger = logging.getLogger(__name__)
 
 MAX_OUTPUT_CHARS = 32000
 HEAD_OUTPUT_CHARS = 8000
@@ -36,7 +40,7 @@ async def kill_process_tree(proc: asyncio.subprocess.Process | None) -> None:
     if proc is None or proc.returncode is not None:
         return
     if os.name == "nt":
-        try:
+        with contextlib.suppress(OSError, TimeoutError):
             tk = await asyncio.create_subprocess_exec(
                 "taskkill",
                 "/F",
@@ -49,12 +53,8 @@ async def kill_process_tree(proc: asyncio.subprocess.Process | None) -> None:
             )
             await asyncio.wait_for(tk.wait(), timeout=10)
             return
-        except Exception:
-            pass
-    try:
+    with contextlib.suppress(ProcessLookupError):
         proc.kill()
-    except ProcessLookupError:
-        pass
 
 
 async def _drain_stream(
@@ -129,13 +129,11 @@ async def run_command_args(
 
     try:
         await asyncio.wait_for(_feed_and_wait(), timeout=timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         timed_out = True
         await kill_process_tree(proc)
-        try:
+        with contextlib.suppress(OSError, TimeoutError):
             await asyncio.wait_for(proc.wait(), timeout=5)
-        except Exception:
-            pass
     except asyncio.CancelledError:
         await kill_process_tree(proc)
         raise
@@ -291,6 +289,7 @@ class BackgroundJobManager:
                     job.status = "cancelled"
                     job.error = "Cancelled by caller."
                 else:
+                    logger.exception("Background job %s (%s) failed", job.job_id, job.tool)
                     job.status = "failed"
                     job.error = str(exc)
             finally:
@@ -300,7 +299,7 @@ class BackgroundJobManager:
                     try:
                         self._on_complete(job)
                     except Exception:
-                        pass
+                        logger.exception("Job completion callback failed for %s", job.job_id)
 
         job.task = asyncio.create_task(_driver(), name=f"mcp-job-{tool}-{job.job_id}")
         return job
@@ -314,10 +313,8 @@ class BackgroundJobManager:
     async def wait_and_format(self, job: JobRecord, wait_seconds: int = 15) -> str:
         clamped = max(0, min(int(wait_seconds), MAX_SYNC_WAIT_SECS))
         if clamped > 0 and not job.done_event.is_set():
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(job.done_event.wait(), timeout=clamped)
-            except asyncio.TimeoutError:
-                pass
         return job.format_status()
 
     async def cancel_job(self, job_id: str) -> str:
@@ -331,8 +328,6 @@ class BackgroundJobManager:
             job.task.cancel()
         await kill_process_tree(job.active_proc)
         if not job.done_event.is_set():
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(job.done_event.wait(), timeout=5)
-            except Exception:
-                pass
         return job.format_status()
