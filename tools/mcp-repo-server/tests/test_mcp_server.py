@@ -125,6 +125,10 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
             "git_status",
             "git_commit",
             "git_push",
+            "gh_auth_status",
+            "gh_pr_list",
+            "gh_pr_create",
+            "gh_run",
             "run_cargo_test",
             "run_web_typecheck",
             "run_web_test",
@@ -466,3 +470,33 @@ def test_inspect_toolchain_and_mcp_test_filter_guard(monkeypatch: pytest.MonkeyP
         assert bad_payload.get("isError") is True
         err_text = bad_payload["content"][0]["text"]
         assert "Invalid test_filter" in err_text or "Error executing tool run_mcp_tests" in err_text
+
+
+def test_gh_tools_annotations_and_policy_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import server as srv
+
+    mcp = srv.build_mcp_server(repo_root=Path("."), bearer_token="tok-1234567890")
+
+    async def _check() -> None:
+        tools = {t.name: t for t in await mcp.list_tools()}
+        assert tools["gh_auth_status"].annotations.read_only_hint is True
+        assert tools["gh_pr_list"].annotations.read_only_hint is True
+        assert tools["gh_pr_create"].annotations.read_only_hint is False
+        assert tools["gh_pr_create"].annotations.destructive_hint is True
+        assert tools["gh_run"].annotations.read_only_hint is False
+        assert tools["gh_run"].annotations.destructive_hint is True
+
+        for bad_kwargs in (
+            {"args": ["auth", "login"]},
+            {"args": ["repo", "delete", "anis7t/temp"]},
+        ):
+            with pytest.raises(Exception) as exc_info:
+                await mcp.call_tool("gh_run", bad_kwargs)
+            assert isinstance(exc_info.value.__cause__, PermissionError)
+
+        with pytest.raises(Exception) as empty_info:
+            await mcp.call_tool("gh_pr_create", {"title": "   "})
+        assert isinstance(empty_info.value.__cause__, ValueError)
+
+    asyncio.run(_check())

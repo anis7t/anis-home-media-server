@@ -1197,6 +1197,117 @@ def build_mcp_server(
             _op(),
         )
 
+    @mcp.tool(annotations=READ_ONLY_REMOTE)
+    async def gh_auth_status(hostname: str = "github.com") -> str:
+        """Check authenticated GitHub CLI status (`gh auth status`) using the server's `gh` environment."""
+        async def _op() -> str:
+            args = [GH_BIN, "auth", "status"]
+            if hostname.strip():
+                args.extend(["--hostname", hostname.strip()])
+            res = await run_command_args(args, cwd=repo_root, timeout=30, env=_build_subprocess_env())
+            return _format_cmd_result(res)
+
+        return await _audited("gh_auth_status", {"hostname": hostname}, _op())
+
+    @mcp.tool(annotations=READ_ONLY_REMOTE)
+    async def gh_pr_list(
+        state: str = "open",
+        base: str = "",
+        head: str = "",
+        limit: int = 20,
+    ) -> str:
+        """List pull requests in the repository via `gh pr list`."""
+        async def _op() -> str:
+            clean_state = state.strip().lower()
+            if clean_state not in {"open", "closed", "merged", "all"}:
+                raise ValueError("state must be one of: open, closed, merged, all.")
+            clamped_limit = max(1, min(int(limit), 100))
+            args = [
+                GH_BIN,
+                "pr",
+                "list",
+                "--state",
+                clean_state,
+                "--limit",
+                str(clamped_limit),
+                "--json",
+                "number,title,state,headRefName,baseRefName,url,isDraft",
+            ]
+            if base.strip():
+                args.extend(["--base", base.strip()])
+            if head.strip():
+                args.extend(["--head", head.strip()])
+            res = await run_command_args(args, cwd=repo_root, timeout=45, env=_build_subprocess_env())
+            return _format_cmd_result(res)
+
+        return await _audited(
+            "gh_pr_list",
+            {"state": state, "base": base, "head": head, "limit": limit},
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_REMOTE)
+    async def gh_pr_create(
+        title: str,
+        body: str = "",
+        base: str = "main",
+        head: str = "",
+        draft: bool = False,
+    ) -> str:
+        """Create a GitHub pull request via `gh pr create`."""
+        async def _op() -> str:
+            clean_title = title.strip()
+            if not clean_title:
+                raise ValueError("PR title is required.")
+            head_branch = head.strip() or (await _current_git_branch(repo_root)).strip()
+            if not head_branch or head_branch == "HEAD":
+                raise ValueError("Head branch could not be determined; pass `head` explicitly.")
+            args = [
+                GH_BIN,
+                "pr",
+                "create",
+                "--base",
+                base.strip() or "main",
+                "--head",
+                head_branch,
+                "--title",
+                clean_title,
+                "--body",
+                body,
+            ]
+            if draft:
+                args.append("--draft")
+            res = await run_command_args(args, cwd=repo_root, timeout=60, env=_build_subprocess_env())
+            return _format_cmd_result(res)
+
+        return await _audited(
+            "gh_pr_create",
+            {"title": title, "base": base, "head": head, "draft": draft},
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_REMOTE)
+    async def gh_run(args: list[str], timeout: int = 90) -> str:
+        """Run an explicit argument list against `gh` CLI (no shell; blocks interactive `auth login` and destructive `repo delete`)."""
+        async def _op() -> str:
+            if not args or not all(isinstance(a, str) and a.strip() for a in args):
+                raise ValueError("args must be a non-empty list of non-empty string arguments.")
+            lowered = [a.strip().lower() for a in args]
+            if lowered[:2] == ["auth", "login"]:
+                raise PermissionError("Interactive `gh auth login` is not supported over MCP; authenticate on the host first.")
+            if lowered[:2] == ["repo", "delete"]:
+                raise PermissionError("`gh repo delete` is blocked by MCP server policy.")
+            clamped_timeout = max(5, min(int(timeout), 300))
+            res = await run_command_args(
+                [GH_BIN, *[a.strip() for a in args]],
+                cwd=repo_root,
+                timeout=clamped_timeout,
+                env=_build_subprocess_env(),
+            )
+            return _format_cmd_result(res)
+
+        return await _audited("gh_run", {"args": args, "timeout": timeout}, _op())
+
     @mcp.tool(annotations=MUTATING_REMOTE)
     async def build_and_push_ecr(
         aws_region: str = "ap-southeast-2",

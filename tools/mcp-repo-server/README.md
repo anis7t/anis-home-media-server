@@ -2,7 +2,7 @@
 
 Exposes `e:\MediaServer` over **Streamable HTTP (`POST /mcp`)** for `gemini.google.com` (**Settings -> Connected Apps -> Custom apps**) and Gemini CLI, with:
 - Workspace-jailed file tools (`.env`, `secrets/`, `*.pem`, `terraform.tfvars` blocked)
-- Admin Git tools (feature-branch full access; `push --force` and `reset --hard` on `main`/`master` blocked)
+- Admin Git & GitHub CLI tools (`git_*`, `gh_auth_status`, `gh_pr_list`, `gh_pr_create`, `gh_run` with `auth login` and `repo delete` blocked)
 - Build/test tools (`cargo test`, `npm` typecheck/test, `flutter analyze`) with non-blocking background jobs (`wait_seconds` fast-path + `get_job_status` / `list_jobs` / `cancel_job` polling so Gemini MCP HTTP calls never hit `DEADLINE_EXCEEDED`)
 - AWS ECR deploy tools (`trigger_ecr_release` via GitHub Actions OIDC, `build_and_push_ecr` local Docker + ECR push with live step progress)
 - Bearer / OAuth 2.0 JWT authentication + JSONL audit log (`logs/audit.jsonl`)
