@@ -128,6 +128,11 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
             "run_cargo_test",
             "run_web_typecheck",
             "run_web_test",
+            "run_mcp_tests",
+            "inspect_toolchain",
+            "get_job_status",
+            "list_jobs",
+            "cancel_job",
             "trigger_ecr_release",
             "build_and_push_ecr",
         }:
@@ -138,6 +143,13 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
         assert tools_by_name["read_file"]["annotations"]["destructiveHint"] is False
         assert tools_by_name["git_status"]["annotations"]["readOnlyHint"] is True
         assert tools_by_name["run_cargo_test"]["annotations"]["readOnlyHint"] is True
+        assert tools_by_name["run_mcp_tests"]["annotations"]["readOnlyHint"] is True
+        assert tools_by_name["run_mcp_tests"]["annotations"]["destructiveHint"] is False
+        assert tools_by_name["inspect_toolchain"]["annotations"]["readOnlyHint"] is True
+        assert tools_by_name["inspect_toolchain"]["annotations"]["destructiveHint"] is False
+        assert tools_by_name["get_job_status"]["annotations"]["readOnlyHint"] is True
+        assert tools_by_name["list_jobs"]["annotations"]["readOnlyHint"] is True
+        assert tools_by_name["cancel_job"]["annotations"]["destructiveHint"] is True
         assert tools_by_name["write_file"]["annotations"]["readOnlyHint"] is False
         assert tools_by_name["write_file"]["annotations"]["destructiveHint"] is True
         assert tools_by_name["git_push"]["annotations"]["readOnlyHint"] is False
@@ -149,6 +161,90 @@ def test_per_toolchain_locks_are_independent() -> None:
 
     locks = {srv.CARGO_LOCK, srv.WEB_LOCK, srv.FLUTTER_LOCK, srv.DOCKER_LOCK}
     assert len(locks) == 4
+
+
+def test_truncate_output_preserves_head_and_tail() -> None:
+    from runner import truncate_output
+
+    text = "HEADER\n" + ("x" * 500) + "\nFINAL_TEST_SUMMARY: 242 passed"
+    truncated = truncate_output(text, max_chars=120)
+    assert truncated.startswith("HEADER")
+    assert "FINAL_TEST_SUMMARY: 242 passed" in truncated
+    assert "chars omitted" in truncated
+
+
+def test_msvc_env_parsing_and_case_insensitive_merge(monkeypatch: pytest.MonkeyPatch) -> None:
+    import server as srv
+
+    parsed = srv._parse_windows_set_output(
+        "=C:=C:\\\n"
+        "Path=C:\\VS\\VC\\Tools\\MSVC\\bin\\Hostx64\\x64;C:\\Windows\\System32\n"
+        "LIB=C:\\VS\\VC\\lib\\x64;C:\\Kits\\um\\x64\n"
+        "UNRELATED=ignored\n"
+    )
+    assert parsed["PATH"].startswith(r"C:\VS\VC\Tools\MSVC\bin\Hostx64\x64")
+    assert parsed["LIB"] == r"C:\VS\VC\lib\x64;C:\Kits\um\x64"
+    assert "UNRELATED" not in parsed
+
+    if os.name == "nt":
+        monkeypatch.setattr(srv, "_MSVC_ENV_PROBED", True)
+        monkeypatch.setattr(srv, "_MSVC_ENV_CACHE", dict(parsed))
+        env = srv._build_subprocess_env(include_msvc=True)
+        path_keys = [k for k in env if k.lower() == "path"]
+        assert path_keys == ["PATH"]
+        assert r"C:\VS\VC\Tools\MSVC\bin\Hostx64\x64" in env["PATH"]
+        assert env["LIB"] == r"C:\VS\VC\lib\x64;C:\Kits\um\x64"
+
+
+def test_background_job_manager_non_blocking_and_cancel(tmp_path: Path) -> None:
+    import asyncio
+    from runner import BackgroundJobManager, run_command_args
+
+    async def _exercise() -> None:
+        completed: list[str] = []
+        mgr = BackgroundJobManager(on_complete=lambda j: completed.append(f"{j.tool}:{j.status}"))
+
+        # 1. Fast job completes within wait_seconds
+        async def _fast(job):
+            res = await run_command_args(
+                [sys.executable, "-c", "print('hello-fast')"],
+                cwd=tmp_path,
+                timeout=10,
+                on_proc=lambda p: setattr(job, "active_proc", p),
+                stdout_chunks=job.stdout_chunks,
+                stderr_chunks=job.stderr_chunks,
+            )
+            return res["stdout"], res["returncode"], bool(res["timed_out"])
+
+        fast_job = mgr.start_job(tool="fast_probe", lock_key="test", runner_coro=_fast)
+        fast_out = await mgr.wait_and_format(fast_job, wait_seconds=5)
+        assert "status: completed" in fast_out
+        assert "hello-fast" in fast_out
+
+        # 2. Slow job returns immediately as running when wait_seconds=0, then cancels cleanly
+        async def _slow(job):
+            res = await run_command_args(
+                [sys.executable, "-c", "import time; print('tick', flush=True); time.sleep(30)"],
+                cwd=tmp_path,
+                timeout=30,
+                on_proc=lambda p: setattr(job, "active_proc", p),
+                stdout_chunks=job.stdout_chunks,
+                stderr_chunks=job.stderr_chunks,
+            )
+            return res["stdout"], res["returncode"], bool(res["timed_out"])
+
+        slow_job = mgr.start_job(tool="slow_probe", lock_key="slow", runner_coro=_slow)
+        await asyncio.sleep(0.2)
+        running_out = await mgr.wait_and_format(slow_job, wait_seconds=0)
+        assert "status: running" in running_out
+        assert f'get_job_status(job_id="{slow_job.job_id}")' in running_out
+
+        cancel_out = await mgr.cancel_job(slow_job.job_id)
+        assert "status: cancelled" in cancel_out
+        assert "fast_probe:completed" in completed
+        assert "slow_probe:cancelled" in completed
+
+    asyncio.run(_exercise())
 
 
 def test_oauth_flow_with_pkce(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,3 +377,92 @@ def test_oauth_flow_with_pkce(monkeypatch: pytest.MonkeyPatch) -> None:
             },
         )
         assert ok_after_restart.status_code == 200
+
+
+def test_discover_media_tools_and_path_injection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import server as srv
+
+    ext = ".exe" if os.name == "nt" else ""
+    media_dir = tmp_path / "media-bin"
+    media_dir.mkdir()
+    fake_ffmpeg = media_dir / f"ffmpeg{ext}"
+    fake_ffprobe = media_dir / f"ffprobe{ext}"
+    fake_mkvextract = media_dir / f"mkvextract{ext}"
+    for p in (fake_ffmpeg, fake_ffprobe, fake_mkvextract):
+        p.write_text("stub", encoding="utf-8")
+
+    monkeypatch.setenv("MCP_FFMPEG_BIN", str(fake_ffmpeg))
+    monkeypatch.setenv("MCP_FFPROBE_BIN", str(fake_ffprobe))
+    monkeypatch.setenv("MCP_MKVEXTRACT_BIN", str(fake_mkvextract))
+    monkeypatch.setattr(srv, "_MEDIA_TOOLS_PROBED", False)
+    monkeypatch.setattr(srv, "_MEDIA_TOOLS_CACHE", {})
+
+    discovered = srv._discover_media_tools(force_refresh=True)
+    assert Path(discovered["ffmpeg"]).resolve() == fake_ffmpeg.resolve()
+    assert Path(discovered["ffprobe"]).resolve() == fake_ffprobe.resolve()
+    assert Path(discovered["mkvextract"]).resolve() == fake_mkvextract.resolve()
+
+    env = srv._build_subprocess_env(include_msvc=False)
+    path_entries = [p.lower() for p in srv._get_env_ci(env, "PATH", "").split(os.pathsep) if p]
+    assert str(media_dir.resolve()).lower() in path_entries
+
+
+def test_inspect_toolchain_and_mcp_test_filter_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    monkeypatch.setenv("MCP_BEARER_TOKEN", "super-secret-bearer-token-999")
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "testserver,127.0.0.1:8787")
+
+    app = create_app()
+    headers = {
+        "Authorization": "Bearer super-secret-bearer-token-999",
+        "Accept": "application/json, text/event-stream",
+    }
+    with TestClient(app) as client:
+        # Call inspect_toolchain (include_msvc=False for fast deterministic unit test)
+        res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "inspect_toolchain",
+                    "arguments": {"include_msvc": False, "refresh": False},
+                },
+            },
+            headers=headers,
+        )
+        assert res.status_code == 200
+        payload = res.json()["result"]
+        assert payload.get("isError") is not True
+        raw_text = payload["content"][0]["text"]
+        assert "super-secret-bearer-token-999" not in raw_text
+        parsed = json.loads(raw_text)
+        assert "binaries" in parsed
+        assert "ffmpeg" in parsed["binaries"]
+        assert "ffprobe" in parsed["binaries"]
+        assert "mkvextract" in parsed["binaries"]
+        assert "media_tools_discovered" in parsed
+
+        # Verify run_mcp_tests rejects flag injection in test_filter
+        bad = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "run_mcp_tests",
+                    "arguments": {"test_filter": "--version", "wait_seconds": 1},
+                },
+            },
+            headers=headers,
+        )
+        assert bad.status_code == 200
+        bad_payload = bad.json()["result"]
+        assert bad_payload.get("isError") is True
+        err_text = bad_payload["content"][0]["text"]
+        assert "Invalid test_filter" in err_text or "Error executing tool run_mcp_tests" in err_text

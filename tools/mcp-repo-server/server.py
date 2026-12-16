@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -25,7 +26,7 @@ if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
 from oauth import build_oauth_from_env  # noqa: E402
-from runner import run_command_args  # noqa: E402
+from runner import BackgroundJobManager, JobRecord, run_command_args  # noqa: E402
 from security import (  # noqa: E402
     AuditLogger,
     StaticOrJwtTokenVerifier,
@@ -83,6 +84,7 @@ def _resolve_bin(name: str, fallbacks: list[str]) -> str:
 
 CARGO_BIN = _resolve_bin("cargo", [r"C:\Users\anis7\.cargo\bin\cargo.exe"])
 FLUTTER_BIN = _resolve_bin("flutter.bat", [r"D:\src\flutter\bin\flutter.bat"])
+NPM_BIN = _resolve_bin("npm.cmd" if os.name == "nt" else "npm", [r"C:\Program Files\nodejs\npm.cmd"])
 GH_BIN = _resolve_bin(
     "gh",
     [
@@ -90,6 +92,513 @@ GH_BIN = _resolve_bin(
         for p in Path(r"C:\Users\anis7\AppData\Local\Microsoft\WinGet\Packages").glob("GitHub.cli_*/**/gh.exe")
     ],
 )
+
+
+_MSVC_ENV_PROBED = False
+_MSVC_ENV_CACHE: dict[str, str] = {}
+_MSVC_ENV_KEYS = {
+    "PATH",
+    "LIB",
+    "LIBPATH",
+    "INCLUDE",
+    "VCINSTALLDIR",
+    "VSINSTALLDIR",
+    "VCTOOLSINSTALLDIR",
+    "WINDOWSSDKDIR",
+    "WINDOWSSDKVERSION",
+    "WINDOWSSDKLIBVERSION",
+    "UNIVERSALCRTSDKDIR",
+    "UCRTVERSION",
+    "VSCMD_VER",
+    "VSCMD_ARG_TGT_ARCH",
+    "VSCMD_ARG_HOST_ARCH",
+}
+
+
+def _find_vcvars64() -> Path | None:
+    """Locate Visual Studio / Build Tools `vcvars64.bat` on Windows."""
+    override = os.environ.get("MCP_VCVARS64_PATH", "").strip()
+    if override and Path(override).is_file():
+        return Path(override)
+
+    vswhere_candidates = [
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+        / "Microsoft Visual Studio"
+        / "Installer"
+        / "vswhere.exe",
+        Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"),
+        Path(r"C:\Program Files\Microsoft Visual Studio\Installer\vswhere.exe"),
+    ]
+    for vswhere in vswhere_candidates:
+        if not vswhere.is_file():
+            continue
+        for extra_args in (
+            ["-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"],
+            [],
+        ):
+            try:
+                proc = subprocess.run(
+                    [str(vswhere), "-latest", "-products", "*", *extra_args, "-property", "installationPath"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                install_path = proc.stdout.strip().splitlines()[0].strip() if proc.stdout.strip() else ""
+                if install_path:
+                    vcvars = Path(install_path) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+                    if vcvars.is_file():
+                        return vcvars
+            except Exception:
+                continue
+
+    for base in (
+        Path(r"C:\Program Files\Microsoft Visual Studio"),
+        Path(r"C:\Program Files (x86)\Microsoft Visual Studio"),
+        Path(r"D:\Program Files\Microsoft Visual Studio"),
+    ):
+        if base.is_dir():
+            matches = sorted(base.glob("*/*/VC/Auxiliary/Build/vcvars64.bat"), reverse=True)
+            if matches:
+                return matches[0]
+    for direct in (Path(r"D:\BuildTools\VC\Auxiliary\Build\vcvars64.bat"),):
+        if direct.is_file():
+            return direct
+    return None
+
+
+def _parse_windows_set_output(stdout: str) -> dict[str, str]:
+    """Parse `cmd /c set` output into MSVC-relevant environment variables."""
+    parsed: dict[str, str] = {}
+    for line in stdout.splitlines():
+        if "=" not in line or line.startswith("="):
+            continue
+        key, val = line.split("=", 1)
+        upper = key.strip().upper()
+        if upper in _MSVC_ENV_KEYS:
+            parsed[upper] = val
+    return parsed
+
+
+def _find_windows_kits_roots() -> list[Path]:
+    """Locate Windows 10/11 SDK root directories via Registry (`KitsRoot10`) and common paths."""
+    candidates: list[Path] = []
+    if os.name == "nt":
+        try:
+            import winreg
+
+            for subkey in (
+                r"SOFTWARE\Microsoft\Windows Kits\Installed Roots",
+                r"SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots",
+            ):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, subkey) as key:
+                        val, _ = winreg.QueryValueEx(key, "KitsRoot10")
+                        if isinstance(val, str) and val.strip():
+                            candidates.append(Path(val.strip()))
+                except OSError:
+                    continue
+        except Exception:
+            pass
+
+    sdk_env = os.environ.get("WINDOWSSDKDIR", "").strip()
+    if sdk_env:
+        candidates.append(Path(sdk_env))
+
+    candidates.extend(
+        [
+            Path(r"C:\Program Files (x86)\Windows Kits\10"),
+            Path(r"C:\Program Files\Windows Kits\10"),
+            Path(r"D:\WindowsKits\10"),
+            Path(r"D:\Windows Kits\10"),
+        ]
+    )
+
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for p in candidates:
+        key = str(p).rstrip("\\/").lower()
+        if key not in seen and p.is_dir():
+            seen.add(key)
+            roots.append(p)
+    return roots
+
+
+def _find_windows_sdk_lib_dirs() -> list[str]:
+    """Return `[um\\x64, ucrt\\x64]` from the newest Windows SDK containing `kernel32.lib`."""
+    for root in _find_windows_kits_roots():
+        kits_lib = root / "Lib"
+        if not kits_lib.is_dir():
+            continue
+        versions = sorted((p for p in kits_lib.iterdir() if p.is_dir()), reverse=True)
+        for ver_dir in versions:
+            um = ver_dir / "um" / "x64"
+            ucrt = ver_dir / "ucrt" / "x64"
+            if (um / "kernel32.lib").is_file() and ucrt.is_dir():
+                return [str(um), str(ucrt)]
+    return []
+
+
+def _lib_has_kernel32(lib_value: str) -> bool:
+    """Return True if any directory in a semicolon-delimited `LIB` string contains `kernel32.lib`."""
+    for entry in lib_value.split(os.pathsep):
+        cleaned = entry.strip().strip('"')
+        if cleaned and (Path(cleaned) / "kernel32.lib").is_file():
+            return True
+    return False
+
+
+def _merge_path_lists(primary: str, extra: list[str]) -> str:
+    """Append missing directories onto a semicolon-delimited Windows env list without duplicates."""
+    parts = [p.strip().strip('"') for p in primary.split(os.pathsep) if p.strip()]
+    seen = {p.lower() for p in parts}
+    for d in extra:
+        if d and d.lower() not in seen:
+            parts.append(d)
+            seen.add(d.lower())
+    return os.pathsep.join(parts)
+
+
+def _discover_msvc_env_fallback() -> dict[str, str]:
+    """Direct filesystem + registry fallback for MSVC `link.exe` and Windows SDK `LIB` directories."""
+    msvc_bins: list[Path] = []
+    for base in (
+        Path(r"C:\Program Files\Microsoft Visual Studio"),
+        Path(r"C:\Program Files (x86)\Microsoft Visual Studio"),
+        Path(r"D:\Program Files\Microsoft Visual Studio"),
+        Path(r"D:\BuildTools"),
+    ):
+        if base.is_dir():
+            msvc_bins.extend(base.glob("**/VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe"))
+    if not msvc_bins:
+        return {}
+    link_exe = sorted(msvc_bins, reverse=True)[0]
+    bin_dir = link_exe.parent
+    msvc_root = bin_dir.parent.parent.parent  # .../VC/Tools/MSVC/<ver>
+    lib_dirs: list[str] = []
+    msvc_lib = msvc_root / "lib" / "x64"
+    if msvc_lib.is_dir():
+        lib_dirs.append(str(msvc_lib))
+    lib_dirs.extend(_find_windows_sdk_lib_dirs())
+
+    result: dict[str, str] = {"PATH": str(bin_dir)}
+    if lib_dirs:
+        result["LIB"] = os.pathsep.join(lib_dirs)
+    return result
+
+
+def _discover_msvc_env() -> dict[str, str]:
+    """Discover and cache MSVC x64 toolchain + Windows SDK environment variables on Windows."""
+    global _MSVC_ENV_PROBED, _MSVC_ENV_CACHE
+    if os.name != "nt":
+        return {}
+    if _MSVC_ENV_PROBED:
+        return dict(_MSVC_ENV_CACHE)
+
+    _MSVC_ENV_PROBED = True
+    if shutil.which("link.exe") and _lib_has_kernel32(os.environ.get("LIB", "")):
+        _MSVC_ENV_CACHE = {}
+        return {}
+
+    extracted: dict[str, str] = {}
+    vcvars = _find_vcvars64()
+    if vcvars is not None:
+        try:
+            probe_env = os.environ.copy()
+            probe_env["_MCP_VCVARS"] = str(vcvars)
+            proc = subprocess.run(
+                ["cmd.exe", "/d", "/c", 'call "%_MCP_VCVARS%" >nul 2>&1 && set'],
+                env=probe_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            candidate = _parse_windows_set_output(proc.stdout)
+            if candidate.get("PATH") and shutil.which("link.exe", path=candidate["PATH"]):
+                extracted = candidate
+        except Exception:
+            pass
+
+    if not extracted:
+        extracted = _discover_msvc_env_fallback()
+
+    if not _lib_has_kernel32(extracted.get("LIB", "")):
+        sdk_libs = _find_windows_sdk_lib_dirs()
+        if sdk_libs:
+            extracted["LIB"] = _merge_path_lists(extracted.get("LIB", ""), sdk_libs)
+
+    _MSVC_ENV_CACHE = extracted
+    return dict(_MSVC_ENV_CACHE)
+
+
+_MEDIA_TOOLS_PROBED = False
+_MEDIA_TOOLS_CACHE: dict[str, str] = {}
+_MEDIA_TOOL_NAMES = ("ffmpeg", "ffprobe", "mkvextract")
+
+
+def _read_windows_user_path_dirs(username: str = "anis7") -> list[str]:
+    """Read existing directories from a local user's Registry `Environment\\Path` (useful under NSSM LocalSystem)."""
+    if os.name != "nt":
+        return []
+    try:
+        import winreg
+    except ImportError:
+        return []
+
+    target_suffix = f"\\{username.lower()}"
+    profile_sid: str | None = None
+    profile_dir: str = rf"C:\Users\{username}"
+    try:
+        profile_list_key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, profile_list_key) as plist:
+            subkey_count = winreg.QueryInfoKey(plist)[0]
+            for idx in range(subkey_count):
+                sid = winreg.EnumKey(plist, idx)
+                try:
+                    with winreg.OpenKey(plist, sid) as sk:
+                        img_path, _ = winreg.QueryValueEx(sk, "ProfileImagePath")
+                        if isinstance(img_path, str) and img_path.rstrip("\\").lower().endswith(target_suffix):
+                            profile_sid = sid
+                            profile_dir = img_path.rstrip("\\")
+                            break
+                except OSError:
+                    continue
+    except OSError:
+        return []
+
+    if not profile_sid:
+        return []
+
+    raw_path = ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_USERS, rf"{profile_sid}\Environment") as env_key:
+            val, _ = winreg.QueryValueEx(env_key, "Path")
+            if isinstance(val, str):
+                raw_path = val
+    except OSError:
+        return []
+
+    if not raw_path:
+        return []
+
+    replacements = {
+        "%userprofile%": profile_dir,
+        "%localappdata%": rf"{profile_dir}\AppData\Local",
+        "%appdata%": rf"{profile_dir}\AppData\Roaming",
+    }
+    dirs: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_path.split(os.pathsep):
+        cleaned = entry.strip().strip('"')
+        if not cleaned:
+            continue
+        lower = cleaned.lower()
+        for token, target in replacements.items():
+            if token in lower:
+                pos = lower.find(token)
+                cleaned = cleaned[:pos] + target + cleaned[pos + len(token) :]
+                lower = cleaned.lower()
+        cleaned = os.path.expandvars(cleaned)
+        key = cleaned.rstrip("\\/").lower()
+        if key not in seen and Path(cleaned).is_dir():
+            seen.add(key)
+            dirs.append(cleaned)
+    return dirs
+
+
+def _windows_media_search_dirs(username: str = "anis7") -> list[Path]:
+    """Return ordered candidate directories where ffmpeg, ffprobe, and mkvextract commonly live on Windows."""
+    profile_dir = Path(os.environ.get("USERPROFILE", rf"C:\Users\{username}"))
+    if not profile_dir.is_dir() or profile_dir.name.lower() == "systemprofile":
+        profile_dir = Path(rf"C:\Users\{username}")
+
+    candidates: list[Path] = [Path(d) for d in _read_windows_user_path_dirs(username)]
+    candidates.extend(
+        [
+            profile_dir / "AppData" / "Local" / "Microsoft" / "WinGet" / "Links",
+            profile_dir / "scoop" / "shims",
+            Path(r"C:\ProgramData\chocolatey\bin"),
+            Path(r"C:\MediaServer\bin"),
+            Path(r"C:\ffmpeg\bin"),
+            Path(r"D:\ffmpeg\bin"),
+            Path(r"C:\Program Files\ffmpeg\bin"),
+            Path(r"C:\Program Files\FFmpeg\bin"),
+            Path(r"C:\Tools\ffmpeg\bin"),
+            Path(r"C:\Program Files\MKVToolNix"),
+            Path(r"C:\Program Files (x86)\MKVToolNix"),
+            Path(r"D:\Program Files\MKVToolNix"),
+            REPO_ROOT / "bin",
+        ]
+    )
+
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for p in candidates:
+        key = str(p).rstrip("\\/").lower()
+        if key not in seen and p.is_dir():
+            seen.add(key)
+            unique.append(p)
+    return unique
+
+
+def _resolve_real_exe(path: Path) -> str:
+    """Resolve symlinks (e.g. WinGet Links) to the real binary path when accessible."""
+    try:
+        resolved = path.resolve(strict=True)
+        if resolved.is_file():
+            return str(resolved)
+    except OSError:
+        pass
+    return str(path)
+
+
+def _discover_media_tools(*, force_refresh: bool = False) -> dict[str, str]:
+    """Discover and cache `ffmpeg`, `ffprobe`, and `mkvextract` executable paths (handles NSSM LocalSystem)."""
+    global _MEDIA_TOOLS_PROBED, _MEDIA_TOOLS_CACHE
+    if _MEDIA_TOOLS_PROBED and not force_refresh:
+        return dict(_MEDIA_TOOLS_CACHE)
+
+    _MEDIA_TOOLS_PROBED = True
+    found: dict[str, str] = {}
+    ext = ".exe" if os.name == "nt" else ""
+
+    # 1. Explicit environment overrides (highest precedence)
+    env_override_keys = {
+        "ffmpeg": ("MCP_FFMPEG_BIN", "FFMPEG_BIN"),
+        "ffprobe": ("MCP_FFPROBE_BIN", "FFPROBE_BIN"),
+        "mkvextract": ("MCP_MKVEXTRACT_BIN", "MKVEXTRACT_BIN"),
+    }
+    for name in _MEDIA_TOOL_NAMES:
+        for env_key in env_override_keys[name]:
+            raw = os.environ.get(env_key, "").strip().strip('"')
+            if raw and Path(raw).is_file():
+                found[name] = _resolve_real_exe(Path(raw))
+                break
+
+    # 2. Current PATH
+    for name in _MEDIA_TOOL_NAMES:
+        if name not in found:
+            which_hit = shutil.which(name)
+            if which_hit:
+                found[name] = _resolve_real_exe(Path(which_hit))
+
+    # 3. Windows user Registry PATH + common directories + WinGet Packages glob
+    if os.name == "nt" and len(found) < len(_MEDIA_TOOL_NAMES):
+        search_dirs = _windows_media_search_dirs()
+        for name in _MEDIA_TOOL_NAMES:
+            if name in found:
+                continue
+            exe_name = f"{name}{ext}"
+            for d in search_dirs:
+                candidate = d / exe_name
+                if candidate.is_file():
+                    found[name] = _resolve_real_exe(candidate)
+                    break
+
+        # Sibling check: if ffmpeg was found, ffprobe is almost always next to it (and vice versa)
+        for src, sibling in (("ffmpeg", "ffprobe"), ("ffprobe", "ffmpeg")):
+            if src in found and sibling not in found:
+                sib_path = Path(found[src]).parent / f"{sibling}{ext}"
+                if sib_path.is_file():
+                    found[sibling] = _resolve_real_exe(sib_path)
+
+        # Targeted WinGet package scan for any still-missing binaries
+        if len(found) < len(_MEDIA_TOOL_NAMES):
+            winget_roots = [
+                Path(r"C:\Users\anis7\AppData\Local\Microsoft\WinGet\Packages"),
+                Path(r"C:\Program Files\WinGet\Packages"),
+            ]
+            glob_patterns = {
+                "ffmpeg": ("*FFmpeg*/**/ffmpeg.exe", "*ffmpeg*/**/ffmpeg.exe", "*Gyan*/**/ffmpeg.exe", "*BtbN*/**/ffmpeg.exe"),
+                "ffprobe": ("*FFmpeg*/**/ffprobe.exe", "*ffmpeg*/**/ffprobe.exe", "*Gyan*/**/ffprobe.exe", "*BtbN*/**/ffprobe.exe"),
+                "mkvextract": ("*MKVToolNix*/**/mkvextract.exe", "*MoritzBunkus*/**/mkvextract.exe"),
+            }
+            for name in _MEDIA_TOOL_NAMES:
+                if name in found:
+                    continue
+                for wg_root in winget_roots:
+                    if not wg_root.is_dir():
+                        continue
+                    for pat in glob_patterns[name]:
+                        matches = sorted(wg_root.glob(pat), reverse=True)
+                        if matches:
+                            found[name] = _resolve_real_exe(matches[0])
+                            break
+                    if name in found:
+                        break
+
+    _MEDIA_TOOLS_CACHE = found
+    return dict(_MEDIA_TOOLS_CACHE)
+
+
+def _set_env_ci(env: dict[str, str], key: str, value: str) -> None:
+    """Set an environment variable case-insensitively on Windows so `Path`/`PATH` never duplicate."""
+    if os.name == "nt":
+        for existing in list(env.keys()):
+            if existing.lower() == key.lower() and existing != key:
+                env.pop(existing, None)
+    env[key] = value
+
+
+def _get_env_ci(env: dict[str, str], key: str, default: str = "") -> str:
+    if os.name == "nt":
+        for existing, val in env.items():
+            if existing.lower() == key.lower():
+                return val
+        return default
+    return env.get(key, default)
+
+
+def _build_subprocess_env(*, include_msvc: bool = False) -> dict[str, str]:
+    """Ensure toolchain directories, optional MSVC linker env, and CI flags are present under NSSM LocalSystem."""
+    env = os.environ.copy()
+    extra_dirs: list[str] = []
+    for binary in (CARGO_BIN, FLUTTER_BIN, NPM_BIN, GH_BIN):
+        p = Path(binary)
+        if p.parent.is_dir() and str(p.parent) not in {".", ""}:
+            extra_dirs.append(str(p.parent))
+
+    for media_bin in _discover_media_tools().values():
+        p = Path(media_bin)
+        if p.parent.is_dir() and str(p.parent) not in {".", ""}:
+            extra_dirs.append(str(p.parent))
+
+    if os.name == "nt":
+        for candidate in (
+            r"C:\Users\anis7\.cargo\bin",
+            r"D:\src\flutter\bin",
+            r"C:\Program Files\nodejs",
+            r"C:\Program Files\Git\cmd",
+            r"C:\Users\anis7\AppData\Roaming\npm",
+        ):
+            if Path(candidate).is_dir():
+                extra_dirs.append(candidate)
+        pub_cache = Path(r"C:\Users\anis7\AppData\Local\Pub\Cache")
+        if pub_cache.is_dir():
+            env.setdefault("PUB_CACHE", str(pub_cache))
+
+        if include_msvc:
+            msvc_env = _discover_msvc_env()
+            msvc_path = msvc_env.pop("PATH", "")
+            for k, v in msvc_env.items():
+                _set_env_ci(env, k, v)
+            if msvc_path:
+                extra_dirs.extend([p for p in msvc_path.split(os.pathsep) if p])
+
+    current_path = _get_env_ci(env, "PATH", "")
+    path_parts = [p for p in current_path.split(os.pathsep) if p]
+    seen_lower = {p.lower() for p in path_parts}
+    prepend = [d for d in dict.fromkeys(extra_dirs) if d.lower() not in seen_lower]
+    if prepend:
+        _set_env_ci(env, "PATH", os.pathsep.join([*prepend, *path_parts]))
+
+    env.setdefault("CI", "true")
+    env.setdefault("FLUTTER_SUPPRESS_ANALYTICS", "true")
+    env.setdefault("NO_COLOR", "1")
+    env.setdefault("CARGO_TERM_COLOR", "never")
+    env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    return env
 
 
 def _format_cmd_result(res: dict[str, Any]) -> str:
@@ -276,7 +785,12 @@ def build_mcp_server(
         )
 
     async def _run_git(git_args: list[str], timeout: int = 60) -> str:
-        res = await run_command_args(["git", *git_args], cwd=repo_root, timeout=timeout)
+        res = await run_command_args(
+            ["git", *git_args],
+            cwd=repo_root,
+            timeout=timeout,
+            env=_build_subprocess_env(),
+        )
         return _format_cmd_result(res)
 
     @mcp.tool(annotations=READ_ONLY_LOCAL)
@@ -438,52 +952,232 @@ def build_mcp_server(
         return await _audited("git_stash", {"action": action}, _run_git(args))
 
     # ------------------------------------------------------------------
-    # Build, Test & AWS ECR Deploy Tools (concurrency-capped)
+    # Build, Test, Background Jobs & AWS ECR Deploy Tools
     # ------------------------------------------------------------------
 
-    @mcp.tool(annotations=READ_ONLY_CHECK)
-    async def run_cargo_test(package_test_filter: str = "") -> str:
-        """Run `cargo test --manifest-path rust/Cargo.toml -- --test-threads=1`."""
+    def _audit_job_complete(job: JobRecord) -> None:
+        audit.record(
+            caller="background_job",
+            tool=f"{job.tool}:complete",
+            args={"job_id": job.job_id, "status": job.status, "returncode": job.returncode},
+            ok=job.status == "completed",
+            duration_ms=job.elapsed_seconds() * 1000.0,
+            error=job.error,
+        )
+
+    job_manager = BackgroundJobManager(on_complete=_audit_job_complete)
+
+    def _start_cmd_job(
+        *,
+        tool: str,
+        lock_key: str,
+        args: list[str],
+        cwd: Path,
+        timeout: int,
+        include_msvc: bool = False,
+    ) -> JobRecord:
+        async def _runner(job: JobRecord) -> tuple[str, int | None, bool]:
+            env = await asyncio.to_thread(_build_subprocess_env, include_msvc=include_msvc)
+            res = await run_command_args(
+                args,
+                cwd=cwd,
+                timeout=timeout,
+                env=env,
+                on_proc=lambda p: setattr(job, "active_proc", p),
+                stdout_chunks=job.stdout_chunks,
+                stderr_chunks=job.stderr_chunks,
+            )
+            return _format_cmd_result(res), res["returncode"], bool(res.get("timed_out"))
+
+        return job_manager.start_job(tool=tool, lock_key=lock_key, runner_coro=_runner)
+
+    @mcp.tool(annotations=READ_ONLY_LOCAL)
+    async def get_job_status(job_id: str, wait_seconds: int = 15) -> str:
+        """Poll a background build/test/deploy job (waits up to 25s for completion without HTTP timeout)."""
         async def _op() -> str:
-            async with CARGO_LOCK:
-                args = [CARGO_BIN, "test", "--manifest-path", "rust/Cargo.toml"]
-                if package_test_filter:
-                    args.append(package_test_filter)
-                args.extend(["--", "--test-threads=1"])
-                res = await run_command_args(args, cwd=repo_root, timeout=300)
-                return _format_cmd_result(res)
+            job = job_manager.get_job(job_id)
+            if job is None:
+                raise KeyError(f"Unknown job_id: {job_id}")
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
 
-        return await _audited("run_cargo_test", {"filter": package_test_filter}, _op())
+        return await _audited("get_job_status", {"job_id": job_id, "wait_seconds": wait_seconds}, _op())
+
+    @mcp.tool(annotations=READ_ONLY_LOCAL)
+    async def list_jobs(limit: int = 20) -> str:
+        """List recent background build/test/deploy jobs and their current status."""
+        async def _op() -> str:
+            jobs = job_manager.list_jobs()[: max(1, min(limit, 50))]
+            if not jobs:
+                return "(no jobs recorded in this server session)"
+            lines = [
+                f"{j.job_id} | {j.tool} | {j.status} | {j.elapsed_seconds()}s | rc={j.returncode}"
+                for j in jobs
+            ]
+            return "\n".join(lines)
+
+        return await _audited("list_jobs", {"limit": limit}, _op())
+
+    @mcp.tool(annotations=MUTATING_LOCAL)
+    async def cancel_job(job_id: str) -> str:
+        """Cancel a queued or running background job and kill its Windows process tree."""
+        return await _audited("cancel_job", {"job_id": job_id}, job_manager.cancel_job(job_id))
 
     @mcp.tool(annotations=READ_ONLY_CHECK)
-    async def run_web_typecheck() -> str:
+    async def run_cargo_test(package_test_filter: str = "", wait_seconds: int = 15) -> str:
+        """Run `cargo test --manifest-path rust/Cargo.toml -- --test-threads=1` (non-blocking if >wait_seconds)."""
+        async def _op() -> str:
+            args = [CARGO_BIN, "test", "--manifest-path", "rust/Cargo.toml"]
+            if package_test_filter:
+                args.append(package_test_filter)
+            args.extend(["--", "--test-threads=1"])
+            job = _start_cmd_job(
+                tool="run_cargo_test",
+                lock_key="cargo",
+                args=args,
+                cwd=repo_root,
+                timeout=300,
+                include_msvc=True,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited(
+            "run_cargo_test",
+            {"filter": package_test_filter, "wait_seconds": wait_seconds},
+            _op(),
+        )
+
+    @mcp.tool(annotations=READ_ONLY_CHECK)
+    async def run_web_typecheck(wait_seconds: int = 15) -> str:
         """Run React 19 SPA TypeScript check (`npm --prefix web run typecheck`)."""
         async def _op() -> str:
-            async with WEB_LOCK:
-                tc = await run_command_args(["npm.cmd", "--prefix", "web", "run", "typecheck"], cwd=repo_root, timeout=120)
-                return _format_cmd_result(tc)
+            job = _start_cmd_job(
+                tool="run_web_typecheck",
+                lock_key="web",
+                args=[NPM_BIN, "--prefix", "web", "run", "typecheck"],
+                cwd=repo_root,
+                timeout=120,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
 
-        return await _audited("run_web_typecheck", {}, _op())
-
-    @mcp.tool(annotations=READ_ONLY_CHECK)
-    async def run_web_test() -> str:
-        """Run React 19 SPA Vitest unit tests (`npm --prefix web run test`)."""
-        async def _op() -> str:
-            async with WEB_LOCK:
-                tst = await run_command_args(["npm.cmd", "--prefix", "web", "run", "test"], cwd=repo_root, timeout=120)
-                return _format_cmd_result(tst)
-
-        return await _audited("run_web_test", {}, _op())
+        return await _audited("run_web_typecheck", {"wait_seconds": wait_seconds}, _op())
 
     @mcp.tool(annotations=READ_ONLY_CHECK)
-    async def run_flutter_analyze() -> str:
-        """Run `flutter analyze` inside `flutter_client/`."""
+    async def run_web_test(test_filter: str = "", wait_seconds: int = 15) -> str:
+        """Run React 19 SPA Vitest unit tests (`npm --prefix web run test`, non-blocking if >wait_seconds)."""
         async def _op() -> str:
-            async with FLUTTER_LOCK:
-                res = await run_command_args([FLUTTER_BIN, "analyze"], cwd=repo_root / "flutter_client", timeout=180)
-                return _format_cmd_result(res)
+            args = [NPM_BIN, "--prefix", "web", "run", "test"]
+            if test_filter:
+                args.extend(["--", test_filter])
+            job = _start_cmd_job(
+                tool="run_web_test",
+                lock_key="web",
+                args=args,
+                cwd=repo_root,
+                timeout=180,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
 
-        return await _audited("run_flutter_analyze", {}, _op())
+        return await _audited("run_web_test", {"test_filter": test_filter, "wait_seconds": wait_seconds}, _op())
+
+    @mcp.tool(annotations=READ_ONLY_CHECK)
+    async def run_flutter_analyze(no_pub: bool = False, wait_seconds: int = 15) -> str:
+        """Run `flutter analyze` inside `flutter_client/` (non-blocking if >wait_seconds)."""
+        async def _op() -> str:
+            args = [FLUTTER_BIN, "analyze"]
+            if no_pub:
+                args.append("--no-pub")
+            job = _start_cmd_job(
+                tool="run_flutter_analyze",
+                lock_key="flutter",
+                args=args,
+                cwd=repo_root / "flutter_client",
+                timeout=180,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited("run_flutter_analyze", {"no_pub": no_pub, "wait_seconds": wait_seconds}, _op())
+
+    @mcp.tool(annotations=READ_ONLY_LOCAL)
+    async def inspect_toolchain(include_msvc: bool = True, refresh: bool = False) -> str:
+        """Inspect resolved build/media tool paths (ffmpeg, ffprobe, mkvextract, MSVC, Windows SDK) without exposing secrets."""
+        async def _op() -> str:
+            global _MSVC_ENV_PROBED, _MSVC_ENV_CACHE, _MEDIA_TOOLS_PROBED, _MEDIA_TOOLS_CACHE
+            if refresh:
+                _MSVC_ENV_PROBED = False
+                _MSVC_ENV_CACHE = {}
+                _MEDIA_TOOLS_PROBED = False
+                _MEDIA_TOOLS_CACHE = {}
+
+            env = await asyncio.to_thread(_build_subprocess_env, include_msvc=include_msvc)
+            eff_path = _get_env_ci(env, "PATH", "")
+            probe_names = [
+                "cargo",
+                "rustc",
+                "git",
+                "node",
+                "npm",
+                "flutter",
+                "gh",
+                "docker",
+                "aws",
+                "ffmpeg",
+                "ffprobe",
+                "mkvextract",
+            ]
+            if os.name == "nt":
+                probe_names.insert(2, "link.exe")
+
+            binaries = {name: shutil.which(name, path=eff_path) for name in probe_names}
+            report: dict[str, Any] = {
+                "os": os.name,
+                "python_executable": sys.executable,
+                "repo_root": str(repo_root),
+                "binaries": binaries,
+                "media_tools_discovered": _discover_media_tools(),
+                "effective_path_count": len([p for p in eff_path.split(os.pathsep) if p]),
+            }
+            if os.name == "nt":
+                report["user_registry_path_dirs"] = _read_windows_user_path_dirs()
+                if include_msvc:
+                    lib_val = _get_env_ci(env, "LIB", "")
+                    vcvars = _find_vcvars64()
+                    report["msvc"] = {
+                        "vcvars64": str(vcvars) if vcvars else None,
+                        "windows_kits_roots": [str(p) for p in _find_windows_kits_roots()],
+                        "windowssdkdir": _get_env_ci(env, "WINDOWSSDKDIR", "") or None,
+                        "lib_has_kernel32": _lib_has_kernel32(lib_val),
+                        "lib_dirs": [p for p in lib_val.split(os.pathsep) if p],
+                    }
+            return json.dumps(report, indent=2)
+
+        return await _audited("inspect_toolchain", {"include_msvc": include_msvc, "refresh": refresh}, _op())
+
+    @mcp.tool(annotations=READ_ONLY_CHECK)
+    async def run_mcp_tests(test_filter: str = "", wait_seconds: int = 15) -> str:
+        """Run the MCP repo-server pytest suite (`tools/mcp-repo-server/tests`, non-blocking if >wait_seconds)."""
+        async def _op() -> str:
+            cleaned_filter = test_filter.strip()
+            if cleaned_filter and (
+                cleaned_filter.startswith("-")
+                or any(ch in cleaned_filter for ch in (";", "&", "|", "`", "$", "\n", "\r"))
+            ):
+                raise ValueError(
+                    "Invalid test_filter: must be a pytest -k expression without leading '-' or shell operators."
+                )
+            args = [sys.executable, "-m", "pytest", str(SERVER_DIR / "tests"), "-v"]
+            if cleaned_filter:
+                args.extend(["-k", cleaned_filter])
+            job = _start_cmd_job(
+                tool="run_mcp_tests",
+                lock_key="mcp_tests",
+                args=args,
+                cwd=SERVER_DIR,
+                timeout=120,
+                include_msvc=False,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited("run_mcp_tests", {"test_filter": test_filter, "wait_seconds": wait_seconds}, _op())
 
     @mcp.tool(annotations=MUTATING_REMOTE)
     async def trigger_ecr_release(ref: str = "main", aws_region: str = "", ecr_repository: str = "") -> str:
@@ -494,7 +1188,7 @@ def build_mcp_server(
                 args.extend(["-f", f"aws_region={aws_region}"])
             if ecr_repository:
                 args.extend(["-f", f"ecr_repository={ecr_repository}"])
-            res = await run_command_args(args, cwd=repo_root, timeout=60)
+            res = await run_command_args(args, cwd=repo_root, timeout=60, env=_build_subprocess_env())
             return _format_cmd_result(res)
 
         return await _audited(
@@ -510,31 +1204,52 @@ def build_mcp_server(
         aws_profile: str = "ahms-aws-project",
         update_ssm: bool = False,
         ssm_param_name: str = "/media-server-pilot/IMAGE_REF",
+        wait_seconds: int = 15,
     ) -> str:
         """Build linux/amd64 container, verify image contract (10001:10001 & no secrets), and push sha-<short> to AWS ECR."""
         async def _op() -> str:
-            async with DOCKER_LOCK:
-                sha_res = await run_command_args(["git", "rev-parse", "--short=7", "HEAD"], cwd=repo_root, timeout=15)
+            env = _build_subprocess_env()
+
+            async def _runner(job: JobRecord) -> tuple[str, int | None, bool]:
+                def _step_proc(p: asyncio.subprocess.Process | None) -> None:
+                    job.active_proc = p
+
+                job.progress_lines.append("1/7 Resolving git SHA...")
+                sha_res = await run_command_args(
+                    ["git", "rev-parse", "--short=7", "HEAD"],
+                    cwd=repo_root,
+                    timeout=15,
+                    env=env,
+                    on_proc=_step_proc,
+                )
                 if sha_res["returncode"] != 0:
-                    return "Failed to resolve git SHA:\n" + _format_cmd_result(sha_res)
+                    return "Failed to resolve git SHA:\n" + _format_cmd_result(sha_res), sha_res["returncode"], bool(sha_res.get("timed_out"))
                 image_tag = f"sha-{sha_res['stdout'].strip()}"
                 local_tag = f"media-server-api:{image_tag}"
 
+                job.progress_lines.append(f"2/7 Building {local_tag} (linux/amd64)...")
                 build_res = await run_command_args(
                     ["docker", "build", "--platform", "linux/amd64", "--target", "runtime", "-t", local_tag, "."],
                     cwd=repo_root,
                     timeout=900,
+                    env=env,
+                    on_proc=_step_proc,
+                    stdout_chunks=job.stdout_chunks,
+                    stderr_chunks=job.stderr_chunks,
                 )
                 if build_res["returncode"] != 0:
-                    return "Docker build failed:\n" + _format_cmd_result(build_res)
+                    return "Docker build failed:\n" + _format_cmd_result(build_res), build_res["returncode"], bool(build_res.get("timed_out"))
 
+                job.progress_lines.append("3/7 Verifying image contract (10001:10001 & secret hygiene)...")
                 inspect_res = await run_command_args(
                     ["docker", "image", "inspect", "-f", "{{.Config.User}}||{{json .Config.Env}}", local_tag],
                     cwd=repo_root,
                     timeout=30,
+                    env=env,
+                    on_proc=_step_proc,
                 )
                 if inspect_res["returncode"] != 0:
-                    return "Docker inspect failed:\n" + _format_cmd_result(inspect_res)
+                    return "Docker inspect failed:\n" + _format_cmd_result(inspect_res), inspect_res["returncode"], bool(inspect_res.get("timed_out"))
 
                 user_part, env_json = inspect_res["stdout"].strip().split("||", 1)
                 if user_part != "10001:10001":
@@ -550,13 +1265,16 @@ def build_mcp_server(
                     if key in env_json:
                         raise RuntimeError(f"Secret hygiene violation: {key} found in image Env")
 
+                job.progress_lines.append("4/7 Authenticating with AWS STS & ECR...")
                 acct_res = await run_command_args(
                     ["aws", "sts", "get-caller-identity", "--profile", aws_profile, "--query", "Account", "--output", "text"],
                     cwd=repo_root,
                     timeout=30,
+                    env=env,
+                    on_proc=_step_proc,
                 )
                 if acct_res["returncode"] != 0:
-                    return "AWS auth failed (run `aws login` first):\n" + _format_cmd_result(acct_res)
+                    return "AWS auth failed (run `aws login` first):\n" + _format_cmd_result(acct_res), acct_res["returncode"], bool(acct_res.get("timed_out"))
                 account_id = acct_res["stdout"].strip()
                 registry = f"{account_id}.dkr.ecr.{aws_region}.amazonaws.com"
                 remote_tag = f"{registry}/{ecr_repository}:{image_tag}"
@@ -565,9 +1283,11 @@ def build_mcp_server(
                     ["aws", "ecr", "get-login-password", "--region", aws_region, "--profile", aws_profile],
                     cwd=repo_root,
                     timeout=30,
+                    env=env,
+                    on_proc=_step_proc,
                 )
                 if pw_res["returncode"] != 0:
-                    return "ECR login password failed:\n" + _format_cmd_result(pw_res)
+                    return "ECR login password failed:\n" + _format_cmd_result(pw_res), pw_res["returncode"], bool(pw_res.get("timed_out"))
                 ecr_password = pw_res["stdout"].strip()
 
                 login_res = await run_command_args(
@@ -576,25 +1296,40 @@ def build_mcp_server(
                     timeout=30,
                     stdin_data=ecr_password + "\n",
                     redact_secrets=[ecr_password],
+                    env=env,
+                    on_proc=_step_proc,
                 )
                 if login_res["returncode"] != 0:
-                    return "Docker ECR login failed:\n" + _format_cmd_result(login_res)
+                    return "Docker ECR login failed:\n" + _format_cmd_result(login_res), login_res["returncode"], bool(login_res.get("timed_out"))
 
-                tag_res = await run_command_args(["docker", "tag", local_tag, remote_tag], cwd=repo_root, timeout=15)
+                job.progress_lines.append(f"5/7 Tagging {remote_tag}...")
+                tag_res = await run_command_args(
+                    ["docker", "tag", local_tag, remote_tag],
+                    cwd=repo_root,
+                    timeout=15,
+                    env=env,
+                    on_proc=_step_proc,
+                )
                 if tag_res["returncode"] != 0:
-                    return "Docker tag failed:\n" + _format_cmd_result(tag_res)
+                    return "Docker tag failed:\n" + _format_cmd_result(tag_res), tag_res["returncode"], bool(tag_res.get("timed_out"))
 
+                job.progress_lines.append(f"6/7 Pushing {remote_tag}...")
                 push_res = await run_command_args(
                     ["docker", "push", remote_tag],
                     cwd=repo_root,
                     timeout=600,
                     redact_secrets=[ecr_password],
+                    env=env,
+                    on_proc=_step_proc,
+                    stdout_chunks=job.stdout_chunks,
+                    stderr_chunks=job.stderr_chunks,
                 )
                 if push_res["returncode"] != 0:
-                    return "Docker push failed:\n" + _format_cmd_result(push_res)
+                    return "Docker push failed:\n" + _format_cmd_result(push_res), push_res["returncode"], bool(push_res.get("timed_out"))
 
                 summary = f"Pushed immutable image: {remote_tag}"
                 if update_ssm:
+                    job.progress_lines.append(f"7/7 Updating SSM {ssm_param_name}...")
                     ssm_res = await run_command_args(
                         [
                             "aws", "ssm", "put-parameter",
@@ -607,9 +1342,16 @@ def build_mcp_server(
                         ],
                         cwd=repo_root,
                         timeout=30,
+                        env=env,
+                        on_proc=_step_proc,
                     )
                     summary += "\nSSM update:\n" + _format_cmd_result(ssm_res)
-                return summary
+                    if ssm_res["returncode"] != 0:
+                        return summary, ssm_res["returncode"], bool(ssm_res.get("timed_out"))
+                return summary, 0, False
+
+            job = job_manager.start_job(tool="build_and_push_ecr", lock_key="docker", runner_coro=_runner)
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
 
         return await _audited(
             "build_and_push_ecr",
