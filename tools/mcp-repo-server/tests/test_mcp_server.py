@@ -500,7 +500,7 @@ def test_inspect_toolchain_and_mcp_test_filter_guard(monkeypatch: pytest.MonkeyP
         assert "Invalid test_filter" in err_text or "Error executing tool run_mcp_tests" in err_text
 
 
-def test_gh_tools_annotations_and_policy_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_gh_tools_annotations_and_policy_guards() -> None:
     import asyncio
     import server as srv
 
@@ -508,10 +508,16 @@ def test_gh_tools_annotations_and_policy_guards(monkeypatch: pytest.MonkeyPatch)
 
     async def _check() -> None:
         tools = {t.name: t for t in await mcp.list_tools()}
+        for name in ("gh_auth_status", "gh_pr_list", "gh_pr_create", "gh_run"):
+            assert tools[name].annotations is not None
+        assert tools["gh_auth_status"].annotations is not None
         assert tools["gh_auth_status"].annotations.read_only_hint is True
+        assert tools["gh_pr_list"].annotations is not None
         assert tools["gh_pr_list"].annotations.read_only_hint is True
+        assert tools["gh_pr_create"].annotations is not None
         assert tools["gh_pr_create"].annotations.read_only_hint is False
         assert tools["gh_pr_create"].annotations.destructive_hint is True
+        assert tools["gh_run"].annotations is not None
         assert tools["gh_run"].annotations.read_only_hint is False
         assert tools["gh_run"].annotations.destructive_hint is True
 

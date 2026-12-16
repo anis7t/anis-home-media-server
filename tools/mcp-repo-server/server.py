@@ -184,7 +184,7 @@ def _parse_windows_set_output(stdout: str) -> dict[str, str]:
 def _find_windows_kits_roots() -> list[Path]:
     """Locate Windows 10/11 SDK root directories via Registry (`KitsRoot10`) and common paths."""
     candidates: list[Path] = []
-    if os.name == "nt":
+    if sys.platform == "win32":
         try:
             import winreg
 
@@ -340,7 +340,7 @@ _MEDIA_TOOL_NAMES = ("ffmpeg", "ffprobe", "mkvextract")
 
 def _read_windows_user_path_dirs(username: str = "anis7") -> list[str]:
     """Read existing directories from a local user's Registry `Environment\\Path` (useful under NSSM LocalSystem)."""
-    if os.name != "nt":
+    if sys.platform != "win32":
         return []
     try:
         import winreg
