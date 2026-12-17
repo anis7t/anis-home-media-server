@@ -689,7 +689,8 @@ def _format_aws_cli_error(prefix: str, res: dict[str, Any], aws_profile: str) ->
     msg = f"{prefix}:\n{_format_cmd_result(res)}"
     stderr_lower = str(res.get("stderr", "")).lower()
     if any(tok in stderr_lower for tok in ("expired", "login", "credentials", "unauthorized", "invalidclienttokenid")):
-        msg += f"\nHint: Refresh local AWS CLI session with: aws login --profile {aws_profile}"
+        login_profile = "ahms-aws-project" if aws_profile == "ahms-aws-mcp" else aws_profile
+        msg += f"\nHint: Refresh local AWS CLI session with: aws login --profile {login_profile}"
     return msg
 
 
@@ -1161,6 +1162,85 @@ def build_mcp_server(
 
         return await _audited("run_web_test", {"test_filter": test_filter, "wait_seconds": wait_seconds}, _op())
 
+    @mcp.tool(annotations=MUTATING_LOCAL)
+    async def run_web_build(wait_seconds: int = 15) -> str:
+        """Build React 19 SPA production bundle (`npm --prefix web run build`, non-blocking if >wait_seconds)."""
+        async def _op() -> str:
+            job = _start_cmd_job(
+                tool="run_web_build",
+                lock_key="web",
+                args=[NPM_BIN, "--prefix", "web", "run", "build"],
+                cwd=repo_root,
+                timeout=180,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited("run_web_build", {"wait_seconds": wait_seconds}, _op())
+
+    @mcp.tool(annotations=MUTATING_LOCAL)
+    async def run_android_build(
+        release_mode: bool = False,
+        channel: str = "developer",
+        version: str = "",
+        version_code: int | None = None,
+        notes: str = "",
+        dry_run: bool = False,
+        wait_seconds: int = 15,
+    ) -> str:
+        """Build Android APK via `flutter build apk --debug` or `scripts/release_android.py` (non-blocking if >wait_seconds)."""
+        async def _op() -> str:
+            if not release_mode:
+                args = [FLUTTER_BIN, "build", "apk", "--debug"]
+                cwd = repo_root / "flutter_client"
+            else:
+                clean_channel = channel.strip().lower()
+                if clean_channel not in {"developer", "production"}:
+                    raise ValueError("channel must be one of: developer, production.")
+                clean_version = version.strip()
+                if not clean_version or "\x00" in clean_version or clean_version.startswith("-"):
+                    raise ValueError("version is required for release_mode and must be a safe version string.")
+                if version_code is not None and int(version_code) <= 0:
+                    raise ValueError("version_code must be a positive integer when provided.")
+                args = [
+                    sys.executable,
+                    "scripts/release_android.py",
+                    "--channel",
+                    clean_channel,
+                    "--version",
+                    clean_version,
+                    "--flutter",
+                    FLUTTER_BIN,
+                ]
+                if version_code is not None:
+                    args.extend(["--version-code", str(int(version_code))])
+                if notes.strip():
+                    args.extend(["--notes", notes.strip()])
+                if dry_run:
+                    args.append("--dry-run")
+                cwd = repo_root
+
+            job = _start_cmd_job(
+                tool="run_android_build",
+                lock_key="flutter",
+                args=args,
+                cwd=cwd,
+                timeout=900,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited(
+            "run_android_build",
+            {
+                "release_mode": release_mode,
+                "channel": channel,
+                "version": version,
+                "version_code": version_code,
+                "dry_run": dry_run,
+                "wait_seconds": wait_seconds,
+            },
+            _op(),
+        )
+
     @mcp.tool(annotations=READ_ONLY_CHECK)
     async def run_flutter_analyze(no_pub: bool = False, wait_seconds: int = 15) -> str:
         """Run `flutter analyze` inside `flutter_client/` (non-blocking if >wait_seconds)."""
@@ -1557,7 +1637,7 @@ def build_mcp_server(
         instance_ids: list[str] | None = None,
         project_tag: str = "media-server-pilot",
         aws_region: str = "ap-southeast-2",
-        aws_profile: str = "ahms-aws-project",
+        aws_profile: str = "ahms-aws-mcp",
     ) -> str:
         """Inspect AWS EC2 instance states, IPs, lifecycle, and SSM agent ping status."""
         async def _op() -> str:
@@ -1666,7 +1746,7 @@ def build_mcp_server(
     async def aws_ec2_start(
         instance_ids: list[str],
         aws_region: str = "ap-southeast-2",
-        aws_profile: str = "ahms-aws-project",
+        aws_profile: str = "ahms-aws-mcp",
     ) -> str:
         """Start one or more stopped AWS EC2 instances (`ec2:StartInstances`)."""
         async def _op() -> str:
@@ -1725,7 +1805,7 @@ def build_mcp_server(
         instance_ids: list[str],
         force: bool = False,
         aws_region: str = "ap-southeast-2",
-        aws_profile: str = "ahms-aws-project",
+        aws_profile: str = "ahms-aws-mcp",
     ) -> str:
         """Stop one or more running AWS EC2 instances (`ec2:StopInstances`)."""
         async def _op() -> str:
@@ -1792,7 +1872,7 @@ def build_mcp_server(
         timeout_seconds: int = 120,
         wait_seconds: int = 15,
         aws_region: str = "ap-southeast-2",
-        aws_profile: str = "ahms-aws-project",
+        aws_profile: str = "ahms-aws-mcp",
     ) -> str:
         """Execute shell commands on an SSM-managed EC2 instance via AWS-RunShellScript (non-blocking if >wait_seconds)."""
         async def _op() -> str:
@@ -1984,6 +2064,118 @@ def build_mcp_server(
                 "working_directory": working_directory,
                 "aws_region": aws_region,
             },
+            _op(),
+        )
+
+    @mcp.tool(annotations=READ_ONLY_REMOTE)
+    async def aws_ssm_param_get(
+        name: str = "/media-server-pilot/IMAGE_REF",
+        with_decryption: bool = False,
+        aws_region: str = "ap-southeast-2",
+        aws_profile: str = "ahms-aws-mcp",
+    ) -> str:
+        """Read a `/media-server-pilot/*` SSM parameter (never reads `/media-server-pilot/POSTGRES_PASSWORD` or `MEDIA_SERVER_SECRET`)."""
+        async def _op() -> str:
+            clean_region, clean_profile = _validate_aws_profile_and_region(aws_region, aws_profile)
+            clean_name = name.strip()
+            if not clean_name.startswith("/media-server-pilot/") or clean_name.endswith("/"):
+                raise ValueError("SSM parameter name must be under /media-server-pilot/ (e.g. /media-server-pilot/IMAGE_REF).")
+            if clean_name.endswith(("POSTGRES_PASSWORD", "MEDIA_SERVER_SECRET")):
+                raise PermissionError(f"Reading secret SSM parameter {clean_name} is blocked.")
+
+            args = [
+                AWS_BIN,
+                "ssm",
+                "get-parameter",
+                "--region",
+                clean_region,
+                "--profile",
+                clean_profile,
+                "--name",
+                clean_name,
+                "--output",
+                "json",
+            ]
+            if with_decryption:
+                args.append("--with-decryption")
+
+            res = await run_command_args(args, cwd=repo_root, timeout=30, env=await asyncio.to_thread(_build_subprocess_env))
+            if res["returncode"] != 0:
+                return _format_aws_cli_error("AWS SSM get-parameter failed", res, clean_profile)
+
+            data = json.loads(res["stdout"] or "{}")
+            param = data.get("Parameter") or {}
+            report = {
+                "name": param.get("Name", clean_name),
+                "type": param.get("Type", ""),
+                "version": param.get("Version", 0),
+                "value": redact_text(str(param.get("Value", ""))),
+                "region": clean_region,
+                "profile": clean_profile,
+            }
+            return json.dumps(report, indent=2)
+
+        return await _audited(
+            "aws_ssm_param_get",
+            {"name": name, "with_decryption": with_decryption, "aws_region": aws_region, "aws_profile": aws_profile},
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_REMOTE)
+    async def aws_ssm_param_set(
+        value: str,
+        name: str = "/media-server-pilot/IMAGE_REF",
+        aws_region: str = "ap-southeast-2",
+        aws_profile: str = "ahms-aws-mcp",
+    ) -> str:
+        """Update a non-secret `/media-server-pilot/*` SSM parameter (such as `/media-server-pilot/IMAGE_REF`)."""
+        async def _op() -> str:
+            clean_region, clean_profile = _validate_aws_profile_and_region(aws_region, aws_profile)
+            clean_name = name.strip()
+            if not clean_name.startswith("/media-server-pilot/") or clean_name.endswith("/"):
+                raise ValueError("SSM parameter name must be under /media-server-pilot/ (e.g. /media-server-pilot/IMAGE_REF).")
+            if clean_name.endswith(("POSTGRES_PASSWORD", "MEDIA_SERVER_SECRET")):
+                raise PermissionError(f"Overwriting secret SSM parameter {clean_name} is blocked.")
+            clean_val = value.strip()
+            if not clean_val or "\x00" in clean_val or "\n" in clean_val or "\r" in clean_val:
+                raise ValueError("value must be a non-empty single-line string without null bytes.")
+
+            args = [
+                AWS_BIN,
+                "ssm",
+                "put-parameter",
+                "--region",
+                clean_region,
+                "--profile",
+                clean_profile,
+                "--name",
+                clean_name,
+                "--type",
+                "String",
+                "--overwrite",
+                "--value",
+                clean_val,
+                "--output",
+                "json",
+            ]
+            res = await run_command_args(args, cwd=repo_root, timeout=30, env=await asyncio.to_thread(_build_subprocess_env))
+            if res["returncode"] != 0:
+                return _format_aws_cli_error("AWS SSM put-parameter failed", res, clean_profile)
+
+            data = json.loads(res["stdout"] or "{}")
+            report = {
+                "name": clean_name,
+                "value": redact_text(clean_val),
+                "version": data.get("Version", 0),
+                "tier": data.get("Tier", "Standard"),
+                "region": clean_region,
+                "profile": clean_profile,
+            }
+            return json.dumps(report, indent=2)
+
+        return await _audited(
+            "aws_ssm_param_set",
+            {"name": name, "aws_region": aws_region, "aws_profile": aws_profile},
             _op(),
         )
 
