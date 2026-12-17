@@ -651,7 +651,7 @@ def test_aws_ec2_status_mocked_and_validation_guards(monkeypatch: pytest.MonkeyP
         assert payload.get("isError") is not True
         report = json.loads(payload["content"][0]["text"])
         assert report["region"] == "ap-southeast-2"
-        assert report["profile"] == "ahms-aws-project"
+        assert report["profile"] == "ahms-aws-mcp"
         assert report["count"] == 2
         assert [i["name"] for i in report["instances"]] == [
             "media-server-pilot-host",
@@ -866,6 +866,7 @@ def test_aws_ssm_run_mocked_polling_redaction_and_guards(monkeypatch: pytest.Mon
         assert "***REDACTED_AWS_KEY***" in out_text
         assert poll_count == 3
 
+        assert captured_send_args[captured_send_args.index("--profile") + 1] == "ahms-aws-mcp"
         params_idx = captured_send_args.index("--parameters") + 1
         sent_params = json.loads(captured_send_args[params_idx])
         assert sent_params["commands"] == ["docker compose -f compose.yaml ps"]
@@ -1026,7 +1027,7 @@ def test_aws_ec2_start_and_stop_mocked_and_guards(monkeypatch: pytest.MonkeyPatc
         assert start_report == {
             "action": "start",
             "region": "ap-southeast-2",
-            "profile": "ahms-aws-project",
+            "profile": "ahms-aws-mcp",
             "count": 1,
             "instances": [
                 {
@@ -1043,7 +1044,7 @@ def test_aws_ec2_start_and_stop_mocked_and_guards(monkeypatch: pytest.MonkeyPatc
             "--region",
             "ap-southeast-2",
             "--profile",
-            "ahms-aws-project",
+            "ahms-aws-mcp",
             "--instance-ids",
             "i-07d48c296711f6d44",
             "--output",
@@ -1073,7 +1074,7 @@ def test_aws_ec2_start_and_stop_mocked_and_guards(monkeypatch: pytest.MonkeyPatc
         assert stop_report == {
             "action": "stop",
             "region": "ap-southeast-2",
-            "profile": "ahms-aws-project",
+            "profile": "ahms-aws-mcp",
             "count": 1,
             "instances": [
                 {

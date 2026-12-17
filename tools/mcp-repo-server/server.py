@@ -689,7 +689,8 @@ def _format_aws_cli_error(prefix: str, res: dict[str, Any], aws_profile: str) ->
     msg = f"{prefix}:\n{_format_cmd_result(res)}"
     stderr_lower = str(res.get("stderr", "")).lower()
     if any(tok in stderr_lower for tok in ("expired", "login", "credentials", "unauthorized", "invalidclienttokenid")):
-        msg += f"\nHint: Refresh local AWS CLI session with: aws login --profile {aws_profile}"
+        login_profile = "ahms-aws-project" if aws_profile == "ahms-aws-mcp" else aws_profile
+        msg += f"\nHint: Refresh local AWS CLI session with: aws login --profile {login_profile}"
     return msg
 
 
@@ -1557,7 +1558,7 @@ def build_mcp_server(
         instance_ids: list[str] | None = None,
         project_tag: str = "media-server-pilot",
         aws_region: str = "ap-southeast-2",
-        aws_profile: str = "ahms-aws-project",
+        aws_profile: str = "ahms-aws-mcp",
     ) -> str:
         """Inspect AWS EC2 instance states, IPs, lifecycle, and SSM agent ping status."""
         async def _op() -> str:
@@ -1666,7 +1667,7 @@ def build_mcp_server(
     async def aws_ec2_start(
         instance_ids: list[str],
         aws_region: str = "ap-southeast-2",
-        aws_profile: str = "ahms-aws-project",
+        aws_profile: str = "ahms-aws-mcp",
     ) -> str:
         """Start one or more stopped AWS EC2 instances (`ec2:StartInstances`)."""
         async def _op() -> str:
@@ -1725,7 +1726,7 @@ def build_mcp_server(
         instance_ids: list[str],
         force: bool = False,
         aws_region: str = "ap-southeast-2",
-        aws_profile: str = "ahms-aws-project",
+        aws_profile: str = "ahms-aws-mcp",
     ) -> str:
         """Stop one or more running AWS EC2 instances (`ec2:StopInstances`)."""
         async def _op() -> str:
@@ -1792,7 +1793,7 @@ def build_mcp_server(
         timeout_seconds: int = 120,
         wait_seconds: int = 15,
         aws_region: str = "ap-southeast-2",
-        aws_profile: str = "ahms-aws-project",
+        aws_profile: str = "ahms-aws-mcp",
     ) -> str:
         """Execute shell commands on an SSM-managed EC2 instance via AWS-RunShellScript (non-blocking if >wait_seconds)."""
         async def _op() -> str:
