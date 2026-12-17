@@ -1147,3 +1147,186 @@ def test_aws_ec2_start_and_stop_mocked_and_guards(monkeypatch: pytest.MonkeyPatc
                 )
                 assert bad_res.status_code == 200
                 assert bad_res.json()["result"].get("isError") is True
+
+
+def test_web_build_android_build_and_ssm_param_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    from typing import Any
+
+    import server as srv
+
+    monkeypatch.setenv("MCP_BEARER_TOKEN", "build-ssm-token-12345")
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "testserver,127.0.0.1:8787")
+    monkeypatch.setattr(srv, "NPM_BIN", "/usr/local/bin/npm")
+    monkeypatch.setattr(srv, "FLUTTER_BIN", "/usr/local/bin/flutter")
+    monkeypatch.setattr(srv, "AWS_BIN", "/usr/local/bin/aws")
+
+    recorded: list[tuple[list[str], str]] = []
+
+    async def _fake_run_command_args(args: list[str], **kwargs: Any) -> dict[str, Any]:
+        recorded.append((list(args), str(kwargs.get("cwd", ""))))
+        if args[1:3] == ["ssm", "get-parameter"]:
+            return {
+                "returncode": 0,
+                "timed_out": False,
+                "stdout": json.dumps(
+                    {
+                        "Parameter": {
+                            "Name": "/media-server-pilot/IMAGE_REF",
+                            "Type": "String",
+                            "Version": 4,
+                            "Value": "025579956958.dkr.ecr.ap-southeast-2.amazonaws.com/media-server-pilot:sha-9aa15d4",
+                        }
+                    }
+                ),
+                "stderr": "",
+            }
+        if args[1:3] == ["ssm", "put-parameter"]:
+            return {
+                "returncode": 0,
+                "timed_out": False,
+                "stdout": json.dumps({"Version": 5, "Tier": "Standard"}),
+                "stderr": "",
+            }
+        return {"returncode": 0, "timed_out": False, "stdout": "ok\n", "stderr": ""}
+
+    monkeypatch.setattr(srv, "run_command_args", _fake_run_command_args)
+
+    app = create_app()
+    headers = {
+        "Authorization": "Bearer build-ssm-token-12345",
+        "Accept": "application/json, text/event-stream",
+    }
+    with TestClient(app) as client:
+        # 1. run_web_build runs `npm --prefix web run build`
+        web_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 50,
+                "method": "tools/call",
+                "params": {"name": "run_web_build", "arguments": {"wait_seconds": 5}},
+            },
+            headers=headers,
+        )
+        assert web_res.status_code == 200
+        assert web_res.json()["result"].get("isError") is not True
+        assert recorded[-1][0] == ["/usr/local/bin/npm", "--prefix", "web", "run", "build"]
+
+        # 2. run_android_build debug mode vs release dry-run script
+        dbg_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 51,
+                "method": "tools/call",
+                "params": {"name": "run_android_build", "arguments": {"wait_seconds": 5}},
+            },
+            headers=headers,
+        )
+        assert dbg_res.status_code == 200
+        assert dbg_res.json()["result"].get("isError") is not True
+        assert recorded[-1][0] == ["/usr/local/bin/flutter", "build", "apk", "--debug"]
+        assert recorded[-1][1].endswith("flutter_client")
+
+        rel_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 52,
+                "method": "tools/call",
+                "params": {
+                    "name": "run_android_build",
+                    "arguments": {
+                        "release_mode": True,
+                        "channel": "developer",
+                        "version": "1.0.5-dev.105",
+                        "notes": "subtitle sync",
+                        "dry_run": True,
+                        "wait_seconds": 5,
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert rel_res.status_code == 200
+        assert rel_res.json()["result"].get("isError") is not True
+        assert "scripts/release_android.py" in rel_args if (rel_args := recorded[-1][0]) else False
+        assert "--dry-run" in recorded[-1][0]
+
+        # Reject invalid release args
+        bad_rel = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 53,
+                "method": "tools/call",
+                "params": {
+                    "name": "run_android_build",
+                    "arguments": {"release_mode": True, "channel": "staging", "version": "1.0.5"},
+                },
+            },
+            headers=headers,
+        )
+        assert bad_rel.status_code == 200
+        assert bad_rel.json()["result"].get("isError") is True
+
+        # 3. aws_ssm_param_get & aws_ssm_param_set scoped to /media-server-pilot/*
+        get_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 54,
+                "method": "tools/call",
+                "params": {"name": "aws_ssm_param_get", "arguments": {}},
+            },
+            headers=headers,
+        )
+        assert get_res.status_code == 200
+        assert get_res.json()["result"].get("isError") is not True
+        get_report = json.loads(get_res.json()["result"]["content"][0]["text"])
+        assert get_report["profile"] == "ahms-aws-mcp"
+        assert get_report["version"] == 4
+
+        set_res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 55,
+                "method": "tools/call",
+                "params": {
+                    "name": "aws_ssm_param_set",
+                    "arguments": {
+                        "value": "025579956958.dkr.ecr.ap-southeast-2.amazonaws.com/media-server-pilot:sha-9aa15d4"
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert set_res.status_code == 200
+        assert set_res.json()["result"].get("isError") is not True
+        set_report = json.loads(set_res.json()["result"]["content"][0]["text"])
+        assert set_report["profile"] == "ahms-aws-mcp"
+        assert set_report["version"] == 5
+
+        # Block secret params and outside namespaces
+        for bad_name, tool_name, extra in (
+            ("/media-server-pilot/POSTGRES_PASSWORD", "aws_ssm_param_get", {}),
+            ("/other/param", "aws_ssm_param_get", {}),
+            ("/media-server-pilot/MEDIA_SERVER_SECRET", "aws_ssm_param_set", {"value": "x"}),
+        ):
+            blocked = client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 56,
+                    "method": "tools/call",
+                    "params": {
+                        "name": tool_name,
+                        "arguments": {"name": bad_name, **extra},
+                    },
+                },
+                headers=headers,
+            )
+            assert blocked.status_code == 200
+            assert blocked.json()["result"].get("isError") is True
