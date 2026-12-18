@@ -1299,9 +1299,7 @@ def build_mcp_server(
                     raise ValueError(
                         "Invalid test_path: must be a relative path inside flutter_client/ without leading '-'."
                     )
-                normalized = cleaned_path.replace("\\", "/")
-                if normalized.startswith("flutter_client/"):
-                    normalized = normalized[len("flutter_client/") :]
+                normalized = cleaned_path.replace("\\", "/").removeprefix("flutter_client/")
                 flutter_root = (repo_root / "flutter_client").resolve()
                 resolved = (flutter_root / normalized).resolve()
                 try:
