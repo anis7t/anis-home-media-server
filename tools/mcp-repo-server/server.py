@@ -1185,10 +1185,12 @@ def build_mcp_server(
         version_code: int | None = None,
         notes: str = "",
         dry_run: bool = False,
+        timeout_seconds: int = 900,
         wait_seconds: int = 15,
     ) -> str:
-        """Build Android APK via `flutter build apk --debug` or `scripts/release_android.py` (non-blocking if >wait_seconds)."""
+        """Build Android APK via `flutter build apk --debug` or `scripts/release_android.py` (non-blocking if >wait_seconds; timeout_seconds clamped 60..3600)."""
         async def _op() -> str:
+            clamped_timeout = max(60, min(int(timeout_seconds), 3600))
             if not release_mode:
                 args = [FLUTTER_BIN, "build", "apk", "--debug"]
                 cwd = repo_root / "flutter_client"
@@ -1224,7 +1226,7 @@ def build_mcp_server(
                 lock_key="flutter",
                 args=args,
                 cwd=cwd,
-                timeout=900,
+                timeout=clamped_timeout,
             )
             return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
 
@@ -1236,6 +1238,7 @@ def build_mcp_server(
                 "version": version,
                 "version_code": version_code,
                 "dry_run": dry_run,
+                "timeout_seconds": timeout_seconds,
                 "wait_seconds": wait_seconds,
             },
             _op(),

@@ -1,8 +1,26 @@
 # Project Status, Completed Work, Bugs & Hosting Requirements
 
-Last reviewed: 2026-12-16
-Repository: `anis7t/media-server`
-Working branch: `feat/mcp-repo-server-rebased`
+Last reviewed: 2026-12-18
+Repository: `anis7t/anis-home-media-server`
+Working branch: `feat/mcp-android-build-timeout` (following `main` through `2bd3561`, PRs #45–#51)
+
+---
+
+## 2026-12-17 / 2026-12-18 — MediaServerMCP AWS/Build Expansion, CodeQL Android Retry Fix & Production APK v1.4.17 (PRs #46–#51)
+
+- **AWS EC2/SSM, Build/Release & Scoped SSM Param Tools (`tools/mcp-repo-server/`, PRs #46 & #49, `496fd58`, `455e694`):**
+  - Added `aws_ec2_status`, `aws_ec2_start`, `aws_ec2_stop`, and non-blocking `aws_ssm_run` (`AWS-RunShellScript`) with mocked unit tests in `tools/mcp-repo-server/tests/test_mcp_server.py` (PR #46).
+  - Configured least-privilege IAM role `MediaServerMcpDeployRole` and defaulted EC2/SSM/SSM-param MCP tools to the `ahms-aws-mcp` AWS profile (PR #49).
+  - Added `run_web_build`, `run_android_build` (plus optional `timeout_seconds`, default `900`, clamped `60..3600`, and `ANDROID_HOME` / `ANDROID_SDK_ROOT` synced into `tools/mcp-repo-server/install_service.ps1`), and `/media-server-pilot/*`-scoped `aws_ssm_param_get` / `aws_ssm_param_set` helpers (serialized by `WEB_LOCK` and `FLUTTER_LOCK`; `POSTGRES_PASSWORD` and `MEDIA_SERVER_SECRET` blocked).
+- **CodeQL Android Build Resilience (`.github/workflows/codeql.yml`, PR #50, `2bd3561`):**
+  - Diagnosed `Analyze (Java/Kotlin)` job `154197156906` failure as transient Maven Central HTTP `429 Too Many Requests` during Gradle plugin resolution.
+  - Added `actions/cache@v5` (`~/.gradle/caches`, `~/.gradle/wrapper`, `~/.pub-cache`) and a 3-attempt backoff retry loop (`15s`/`30s`) around `flutter build apk --debug`. Verified all `14/14` CI & CodeQL checks green (`Analyze (Java/Kotlin)` passed in `7m43s`) and squash-merged into `main`.
+- **NSSM `ANDROID_HOME` Fix & Android Production Release `v1.4.17` (PR #51, `6aacf47`):**
+  - Configured `ANDROID_HOME=D:\platform-tools-latest-windows` and `ANDROID_SDK_ROOT=D:\platform-tools-latest-windows` cleanly in `MediaServerMCP` NSSM `AppEnvironmentExtra` (resolving missing SDK errors under `LocalSystem`).
+  - Built and published production Android APK **`1.4.17` (`versionCode 163`)** via `run_android_build` (job `1360cbd132ba`, `260.7s`, `assembleRelease` `249.7s`, `98,205,367` bytes, `minSdk 24` / `targetSdk 36`, SHA-256 `0506d81c0dcbb950abbf5342990ebf75f6607189d42ba09e4cf9ab4012dfbd3a`, `gitCommit: 2bd3561`) with release notes *"Restore reactive subtitle settings across Flutter Phone/TV"* (shipping PR #47 `9aa15d4`).
+  - Opened PR #51 (`release/android-1.4.17`) recording `1.4.17` / `versionCode 163` in `updates/version_registry.json` and documented the full MCP operational history in `Handoffs/2026-12-18_13-00_gemini_mediaserver-mcp-operations.md`.
+- **Connector Verification (2026-12-17):**
+  - Verified `run_mcp_tests` (`18/18` passed), `run_web_typecheck` (`24.41s`), `run_web_build` (`27.83s`), `run_flutter_analyze(no_pub=true)` (`No issues found!`, `28.7s`), `inspect_toolchain(refresh=true)`, `aws_ec2_status` (both staging instances `stopped`), and `aws_ssm_param_get` (`/media-server-pilot/IMAGE_REF`, version `4`, `sha-9aa15d4`).
 
 ---
 
