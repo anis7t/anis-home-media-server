@@ -15,6 +15,11 @@ on:
         description: "AWS IAM Role ARN for GitHub OIDC (defaults to vars.AWS_ECR_ROLE_ARN)"
         required: false
         default: ""
+      deploy:
+        description: "Deploy pushed image to EC2 via SSM when no transcoding is active"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   id-token: write
@@ -59,11 +64,40 @@ jobs:
             echo "image_tag=sha-$SHORT_SHA"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ steps.meta.outputs.role_arn }}
+          aws-region: ${{ steps.meta.outputs.aws_region }}
+
+      - name: Check API EC2 instance state
+        id: ec2_gate
+        env:
+          AWS_REGION: ${{ steps.meta.outputs.aws_region }}
+          PROJECT_NAME: ${{ steps.meta.outputs.ecr_repository }}
+        run: |
+          API_ID=$(aws ec2 describe-instances \
+            --region "$AWS_REGION" \
+            --filters "Name=tag:Name,Values=${PROJECT_NAME}-host" "Name=instance-state-name,Values=running" \
+            --query "Reservations[0].Instances[0].InstanceId" \
+            --output text)
+
+          if [ -z "$API_ID" ] || [ "$API_ID" = "None" ]; then
+            echo "api_running=false" >> "$GITHUB_OUTPUT"
+            echo "API EC2 host (${PROJECT_NAME}-host) is stopped — skipping build, ECR push, and deploy (will not start instance)." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "api_running=true" >> "$GITHUB_OUTPUT"
+            echo "api_instance_id=$API_ID" >> "$GITHUB_OUTPUT"
+            echo "API EC2 host (${PROJECT_NAME}-host / $API_ID) is running — proceeding with build and ECR push."
+          fi
+
       - name: Build Linux runtime container image (amd64)
+        if: steps.ec2_gate.outputs.api_running == 'true'
         run: |
           docker build --platform linux/amd64 --target runtime -t "media-server-api:${{ steps.meta.outputs.image_tag }}" .
 
       - name: Verify container image contract and secret hygiene
+        if: steps.ec2_gate.outputs.api_running == 'true'
         run: |
           IMAGE_USER=$(docker image inspect -f '{{.Config.User}}' "media-server-api:${{ steps.meta.outputs.image_tag }}")
           if [ "$IMAGE_USER" != "10001:10001" ]; then
@@ -78,17 +112,13 @@ jobs:
             fi
           done
 
-      - name: Configure AWS credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ steps.meta.outputs.role_arn }}
-          aws-region: ${{ steps.meta.outputs.aws_region }}
-
       - name: Login to Amazon ECR
+        if: steps.ec2_gate.outputs.api_running == 'true'
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
 
       - name: Tag and push immutable image to ECR
+        if: steps.ec2_gate.outputs.api_running == 'true'
         id: push
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
@@ -114,3 +144,139 @@ jobs:
             echo "- **Tag:** \`$REMOTE_TAG\`"
             echo "- **Immutable Ref:** \`$IMMUTABLE_REF\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy to EC2 if no transcoding is active
+        if: steps.ec2_gate.outputs.api_running == 'true' && inputs.deploy != false
+        env:
+          AWS_REGION: ${{ steps.meta.outputs.aws_region }}
+          API_INSTANCE_ID: ${{ steps.ec2_gate.outputs.api_instance_id }}
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ steps.meta.outputs.ecr_repository }}
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
+          IMMUTABLE_REF: ${{ steps.push.outputs.image_ref }}
+        run: |
+          set -euo pipefail
+          IMAGE_URI="${IMMUTABLE_REF:-${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}}"
+
+          # 1) Block rollout/reboot if burst transcode worker is pending or running
+          # (The worker connects to PostgreSQL on the API host and cannot survive an API host reboot.)
+          WORKER_ACTIVE=$(aws ec2 describe-instances \
+            --region "$AWS_REGION" \
+            --filters "Name=tag:Name,Values=${ECR_REPOSITORY}-worker" "Name=instance-state-name,Values=pending,running" \
+            --query "length(Reservations[].Instances[])" \
+            --output text)
+
+          if [ "${WORKER_ACTIVE:-0}" != "0" ]; then
+            echo "Pushed \`$IMAGE_URI\`, but burst transcode worker is active — skipping image load and reboot." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # 2) Block rollout/reboot if PostgreSQL has queued or running transcode jobs
+          CHECK_PARAMS=$(jq -n '{
+            commands: [
+              "cd /opt/media-server && sudo docker compose -f compose.yaml exec -T postgres psql -U media_server -d media_server -tAc \"SELECT COUNT(*) FROM transcode_jobs WHERE status IN ('\''queued'\'', '\''running'\'');\""
+            ]
+          }')
+
+          CHECK_CMD=$(aws ssm send-command \
+            --region "$AWS_REGION" \
+            --instance-ids "$API_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "$CHECK_PARAMS" \
+            --query "Command.CommandId" \
+            --output text)
+
+          if ! aws ssm wait command-executed \
+            --region "$AWS_REGION" \
+            --command-id "$CHECK_CMD" \
+            --instance-id "$API_INSTANCE_ID"; then
+            aws ssm get-command-invocation \
+              --region "$AWS_REGION" \
+              --command-id "$CHECK_CMD" \
+              --instance-id "$API_INSTANCE_ID" || true
+            exit 1
+          fi
+
+          ACTIVE_JOBS=$(aws ssm get-command-invocation \
+            --region "$AWS_REGION" \
+            --command-id "$CHECK_CMD" \
+            --instance-id "$API_INSTANCE_ID" \
+            --query "StandardOutputContent" \
+            --output text | tr -d '[:space:]')
+
+          if ! [[ "$ACTIVE_JOBS" =~ ^[0-9]+$ ]]; then
+            echo "Unexpected transcode_jobs query output: '$ACTIVE_JOBS' — aborting deploy." >&2
+            exit 1
+          fi
+
+          if [ "$ACTIVE_JOBS" != "0" ]; then
+            echo "Pushed \`$IMAGE_URI\`, but $ACTIVE_JOBS transcode job(s) are queued/running — skipping image load and reboot." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # 3) Transcoding is idle: update SSM IMAGE_REF, roll out migrate + api,
+          #    confirm the api container healthcheck (/readyz), and allow OS reboot
+          #    only if needs-restarting reports one AND transcoding is still idle.
+          aws ssm put-parameter \
+            --region "$AWS_REGION" \
+            --name "/${ECR_REPOSITORY}/IMAGE_REF" \
+            --type String \
+            --overwrite \
+            --value "$IMAGE_URI"
+
+          DEPLOY_PARAMS=$(jq -n \
+            --arg image_uri "$IMAGE_URI" \
+            --arg region "$AWS_REGION" \
+            --arg registry "$ECR_REGISTRY" \
+            '{
+              commands: [
+                "set -euo pipefail",
+                ("sudo sed -i '\''s|^MEDIA_SERVER_IMAGE=.*|MEDIA_SERVER_IMAGE=" + $image_uri + "|'\'' /opt/media-server/.env"),
+                ("aws ecr get-login-password --region " + $region + " | sudo docker login --username AWS --password-stdin " + $registry),
+                "cd /opt/media-server && sudo docker compose -f compose.yaml pull api migrate && sudo docker compose -f compose.yaml up -d postgres migrate api caddy",
+                "cd /opt/media-server && API_CID=$(sudo docker compose -f compose.yaml ps -q api) && test -n \"$API_CID\" && for i in $(seq 1 30); do HEALTH=$(sudo docker inspect -f '\''{{.State.Health.Status}}'\'' \"$API_CID\"); if [ \"$HEALTH\" = \"healthy\" ]; then break; fi; if [ \"$HEALTH\" = \"unhealthy\" ]; then echo \"API container became unhealthy\"; sudo docker logs --tail 50 \"$API_CID\"; exit 1; fi; sleep 3; done && test \"$(sudo docker inspect -f '\''{{.State.Health.Status}}'\'' \"$API_CID\")\" = \"healthy\"",
+                "if command -v needs-restarting >/dev/null 2>&1; then rc=0; needs-restarting -r >/dev/null 2>&1 || rc=$?; if [ \"$rc\" -eq 1 ]; then jobs=$(cd /opt/media-server && sudo docker compose -f compose.yaml exec -T postgres psql -U media_server -d media_server -tAc \"SELECT COUNT(*) FROM transcode_jobs WHERE status IN ('\''queued'\'', '\''running'\'');\" | tr -d '\''[:space:]'\''); if [ \"$jobs\" = \"0\" ]; then echo \"OS reboot required and transcoding is idle; scheduling reboot in 5s.\"; nohup sudo sh -c \"sleep 5 && reboot\" </dev/null >/dev/null 2>&1 & else echo \"OS reboot required, but transcoding became active ($jobs); skipping reboot.\"; fi; fi; fi"
+              ]
+            }')
+
+          DEPLOY_CMD=$(aws ssm send-command \
+            --region "$AWS_REGION" \
+            --instance-ids "$API_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "$DEPLOY_PARAMS" \
+            --query "Command.CommandId" \
+            --output text)
+
+          STATUS="Pending"
+          for i in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation \
+              --region "$AWS_REGION" \
+              --command-id "$DEPLOY_CMD" \
+              --instance-id "$API_INSTANCE_ID" \
+              --query "Status" \
+              --output text 2>/dev/null || echo "Pending")
+            case "$STATUS" in
+              Success|Failed|Cancelled|TimedOut|Undeliverable|Terminated)
+                break
+                ;;
+            esac
+            sleep 5
+          done
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "SSM deploy finished with status: $STATUS" >&2
+            aws ssm get-command-invocation \
+              --region "$AWS_REGION" \
+              --command-id "$DEPLOY_CMD" \
+              --instance-id "$API_INSTANCE_ID" || true
+            exit 1
+          fi
+
+          aws ssm get-command-invocation \
+            --region "$AWS_REGION" \
+            --command-id "$DEPLOY_CMD" \
+            --instance-id "$API_INSTANCE_ID" \
+            --query "StandardOutputContent" \
+            --output text
+
+          echo "- **Deploy:** Rolled out \`$IMAGE_URI\` to \`$API_INSTANCE_ID\` and confirmed \`api\` container healthcheck (\`/readyz\`)." >> "$GITHUB_STEP_SUMMARY"
