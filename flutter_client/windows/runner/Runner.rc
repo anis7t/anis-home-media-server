@@ -93,7 +93,7 @@ BEGIN
             VALUE "FileDescription", "media_server_client" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "media_server_client" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 in.anisparvez. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Anis Parvez. Licensed under the MIT License." "\0"
             VALUE "OriginalFilename", "media_server_client.exe" "\0"
             VALUE "ProductName", "media_server_client" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

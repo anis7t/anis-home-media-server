@@ -367,4 +367,8 @@ python scripts/probe_phase_8_contracts.py
 
 # License and Attribution
 
-Intended for personal media streaming and home-lab deployment. Metadata and imagery provided by **The Movie Database (TMDb)**.
+This project's original source code is licensed under the [**MIT License**](LICENSE).
+
+Third-party component licenses and external service obligations—including dynamically loaded **`libmpv` / `FFmpeg`** in the Flutter client, standalone subprocess tools (**`FFmpeg`**, **`MKVToolNix` / `mkvextract`**), and **TMDB** terms—are documented in [**`THIRD_PARTY_NOTICES.md`**](THIRD_PARTY_NOTICES.md).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata and imagery fetched from **The Movie Database (TMDB)** remain the property of their respective rights holders and are subject to TMDB's non-commercial developer API terms unless separately licensed.

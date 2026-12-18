@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Anis Parvez <anis@anisparvez.in>"]
 description = "High-performance Rust API foundation for Anis' Home Media Server"
+license = "MIT"
 
 [features]
 default = []
