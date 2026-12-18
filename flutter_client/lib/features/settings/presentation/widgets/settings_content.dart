@@ -34,105 +34,104 @@ class SettingsContent extends ConsumerWidget {
     WidgetRef ref,
     AppChannel targetChannel,
   ) {
-    if (targetChannel == AppChannel.developer) {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
+    final isDeveloper = targetChannel == AppChannel.developer;
+    final currentCode = ref
+        .read(updateControllerProvider)
+        .installedVersionCode;
+    final title = isDeveloper
+        ? 'Enable Developer Channel?'
+        : 'Switch to Production Channel?';
+    final body = isDeveloper
+        ? 'Developer builds are updated frequently during active development and may contain experimental features, incomplete work, or bugs.\n\nAre you sure you want to switch?'
+        : 'You are returning to the stable release channel.\n\nNote: If your current Developer build (Build $currentCode) is newer than the latest Production release, your app will remain on this build until a newer Production version is published to avoid unsafe downgrades.';
+    final confirmLabel = isDeveloper
+        ? 'Switch to Developer'
+        : 'Switch to Production';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => FocusScope(
+        autofocus: true,
+        child: AlertDialog(
           backgroundColor: AppColors.surfaceElevated,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
             side: const BorderSide(color: AppColors.borderMedium),
           ),
-          title: Text(
-            'Enable Developer Channel?',
-            style: AppTypography.titleLarge,
-          ),
+          title: Text(title, style: AppTypography.titleLarge),
           content: Text(
-            'Developer builds are updated frequently during active development and may contain experimental features, incomplete work, or bugs.\n\nAre you sure you want to switch?',
+            body,
             style: AppTypography.bodyMedium.copyWith(
               color: AppColors.textSecondary,
               height: 1.45,
             ),
           ),
           actions: [
-            TextButton(
+            TvFocusable(
+              autofocus: true,
+              borderRadius: BorderRadius.circular(8),
               onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: AppColors.textSecondary),
-              ),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.brandRed,
-                foregroundColor: AppColors.textOnBrand,
-                shape: RoundedRectangleBorder(
+              builder: (context, isFocused, _) => Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: isFocused
+                      ? AppColors.surfaceHighlight
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isFocused
+                        ? AppColors.brandRedLight
+                        : AppColors.borderMedium,
+                    width: isFocused ? 2.5 : 1.0,
+                  ),
+                ),
+                child: const Text(
+                  'Cancel',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
+            ),
+            const SizedBox(width: 8),
+            TvFocusable(
+              borderRadius: BorderRadius.circular(8),
               onPressed: () {
                 Navigator.pop(ctx);
                 ref
                     .read(updateControllerProvider.notifier)
-                    .switchChannel(AppChannel.developer);
+                    .switchChannel(targetChannel);
               },
-              child: const Text('Switch to Developer'),
-            ),
-          ],
-        ),
-      );
-    } else {
-      // Switching to Production
-      final currentCode = ref
-          .read(updateControllerProvider)
-          .installedVersionCode;
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: AppColors.surfaceElevated,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: AppColors.borderMedium),
-          ),
-          title: Text(
-            'Switch to Production Channel?',
-            style: AppTypography.titleLarge,
-          ),
-          content: Text(
-            'You are returning to the stable release channel.\n\nNote: If your current Developer build (Build $currentCode) is newer than the latest Production release, your app will remain on this build until a newer Production version is published to avoid unsafe downgrades.',
-            style: AppTypography.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-              height: 1.45,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: AppColors.textSecondary),
-              ),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.brandRed,
-                foregroundColor: AppColors.textOnBrand,
-                shape: RoundedRectangleBorder(
+              builder: (context, isFocused, _) => Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.brandRed,
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isFocused ? Colors.white : Colors.transparent,
+                    width: isFocused ? 2.5 : 1.0,
+                  ),
+                ),
+                child: Text(
+                  confirmLabel,
+                  style: const TextStyle(
+                    color: AppColors.textOnBrand,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              onPressed: () {
-                Navigator.pop(ctx);
-                ref
-                    .read(updateControllerProvider.notifier)
-                    .switchChannel(AppChannel.production);
-              },
-              child: const Text('Switch to Production'),
             ),
           ],
         ),
-      );
-    }
+      ),
+    );
   }
 
   @override
@@ -155,6 +154,7 @@ class SettingsContent extends ConsumerWidget {
         _buildSectionHeader('SERVER & CONNECTION'),
         const SizedBox(height: 8),
         TvFocusable(
+          autofocus: isModal,
           borderRadius: BorderRadius.circular(12),
           borderWidth: 4,
           focusedBorderColor: AppColors.brandRedLight,

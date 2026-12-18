@@ -118,6 +118,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   PlayerTrackInfo _trackInfo = const PlayerTrackInfo();
   List<PlayerSubtitleTrack> _sidecarSubtitles = [];
   List<String> _subtitleLines = const [];
+  bool _userSelectedSubtitleThisSession = false;
 
   // In-player coordinated overlay status
   PlaybackOverlayType _overlayType = PlaybackOverlayType.none;
@@ -497,12 +498,63 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     } catch (_) {}
   }
 
-  Future<void> _fetchSidecarSubtitles() async {
-    if (widget.customController != null && widget.customDio == null) return;
+  /// Combines native container subtitle tracks with server-discovered tracks,
+  /// deduplicating server `embed:<idx>` entries whenever libmpv already exposed
+  /// native embedded tracks from the container.
+  List<PlayerSubtitleTrack> _buildCombinedSubtitleTracks([
+    List<PlayerSubtitleTrack>? sidecarsOverride,
+  ]) {
+    final sidecars = sidecarsOverride ?? _sidecarSubtitles;
+    final combined = <PlayerSubtitleTrack>[];
+    final seenIds = <String>{};
+    final seenUris = <String>{};
+
+    bool hasNativeEmbedded = false;
+    for (final t in _trackInfo.subtitleTracks) {
+      if (t.id != 'no' && t.id != 'auto' && !t.isExternal) {
+        hasNativeEmbedded = true;
+      }
+      final idKey = t.id.trim().toLowerCase();
+      if (seenIds.add(idKey)) {
+        combined.add(t);
+        final uriKey = t.effectiveUri?.trim().toLowerCase();
+        if (uriKey != null && uriKey.isNotEmpty) {
+          seenUris.add(uriKey);
+        }
+      }
+    }
+
+    for (final s in sidecars) {
+      // Avoid duplicating embedded container tracks on Direct Play when libmpv
+      // already provides them natively. On HLS streams (where native embedded
+      // tracks are absent), server-extracted `embed:<idx>` entries are kept.
+      if (s.isServerEmbedded && hasNativeEmbedded) {
+        continue;
+      }
+      final idKey = s.id.trim().toLowerCase();
+      final uriKey = s.effectiveUri?.trim().toLowerCase();
+      if (uriKey != null && uriKey.isNotEmpty && seenUris.contains(uriKey)) {
+        continue;
+      }
+      if (seenIds.add(idKey)) {
+        combined.add(s);
+        if (uriKey != null && uriKey.isNotEmpty) {
+          seenUris.add(uriKey);
+        }
+      }
+    }
+
+    return combined;
+  }
+
+  Future<List<PlayerSubtitleTrack>> _fetchSidecarSubtitlesList() async {
+    if (widget.customController != null && widget.customDio == null) {
+      return const [];
+    }
     try {
       final filename = _resolveFilename();
       final serverOrigin = _apiServerOrigin();
-      if (filename == null || serverOrigin == null) return;
+      if (filename == null || serverOrigin == null) return const [];
 
       _subtitlesCancelToken?.cancel();
       _subtitlesCancelToken = CancelToken();
@@ -513,18 +565,64 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         filename: filename,
         cancelToken: _subtitlesCancelToken,
       );
-      if (!mounted) return;
+      if (!mounted) return const [];
       setState(() => _sidecarSubtitles = sidecars);
+      return sidecars;
+    } catch (_) {
+      return const [];
+    }
+  }
 
-      // Phase 5: Auto-activate default sidecar subtitle if track is auto or unselected
-      final defaultSidecar = sidecars.where((s) => s.isDefault).firstOrNull;
-      if (defaultSidecar != null &&
-          (_trackInfo.currentSubtitleTrack.id == 'auto' ||
-              _trackInfo.currentSubtitleTrack.id == 'no' ||
-              _trackInfo.currentSubtitleTrack.id.isEmpty)) {
-        await _controller.setSubtitleTrack(defaultSidecar);
+  Future<void> _applyInitialSubtitlePreference(
+    Future<List<PlayerSubtitleTrack>> sidecarsFuture,
+  ) async {
+    final sidecars = await sidecarsFuture;
+    if (!mounted || _userSelectedSubtitleThisSession) return;
+
+    await ref.read(subtitleSettingsProvider.notifier).ensureLoaded();
+    if (!mounted || _userSelectedSubtitleThisSession) return;
+
+    final subPrefs = ref.read(subtitleSettingsProvider);
+    final filename = _resolveFilename();
+
+    // 1. Respect persisted Off preference — never override with defaultSidecar.
+    if (!subPrefs.subtitlesEnabled) {
+      if (_trackInfo.currentSubtitleTrack.id != 'no') {
+        await _controller.setSubtitleTrack(PlayerSubtitleTrack.no);
       }
-    } catch (_) {}
+      return;
+    }
+
+    final combined = _buildCombinedSubtitleTracks(sidecars);
+
+    // 2. Restore saved per-movie track ID if present in available tracks.
+    final savedId = subPrefs.savedTrackIdFor(filename);
+    if (savedId != null && savedId.isNotEmpty) {
+      final savedMatch = combined
+          .where((t) => t.id == savedId || t.effectiveUri == savedId)
+          .firstOrNull;
+      if (savedMatch != null) {
+        await _controller.setSubtitleTrack(savedMatch);
+        return;
+      }
+    }
+
+    // 3. If an explicit external subtitle URL was passed into PlayerScreen, keep it.
+    if (widget.externalSubtitleUrl != null &&
+        widget.externalSubtitleUrl!.isNotEmpty) {
+      return;
+    }
+
+    // 4. Only auto-activate when track is currently unselected/auto, and reject forced tracks.
+    final currentId = _trackInfo.currentSubtitleTrack.id;
+    final canAutoSelect =
+        currentId == 'auto' || currentId == 'no' || currentId.isEmpty;
+    if (!canAutoSelect) return;
+
+    final preferred = MediaKitPlayerAdapter.pickBestNonForcedTrack(combined);
+    if (preferred != null) {
+      await _controller.setSubtitleTrack(preferred);
+    }
   }
 
   Future<void> _loadMovieMeta() async {
@@ -676,7 +774,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
 
     _loadPreviewMeta();
-    _fetchSidecarSubtitles();
+    final sidecarsFuture = _fetchSidecarSubtitlesList();
 
     try {
       String deviceId = widget.deviceId ?? 'dev_flutter_client';
@@ -700,6 +798,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         unawaited(
           _controller.setSubtitlePosition(subPrefs.verticalPosition.mpvSubPos),
         );
+        unawaited(_applyInitialSubtitlePreference(sidecarsFuture));
         _keyboardFocusNode.requestFocus();
       }
     } catch (e) {
@@ -957,14 +1056,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   void _openSettingsSheet() {
     _onUserInteraction();
-    final combinedSubtitles = <PlayerSubtitleTrack>[];
-    final seen = <String>{};
-    for (final t in _trackInfo.subtitleTracks) {
-      if (seen.add(t.id)) combinedSubtitles.add(t);
-    }
-    for (final s in _sidecarSubtitles) {
-      if (seen.add(s.id)) combinedSubtitles.add(s);
-    }
+    final combinedSubtitles = _buildCombinedSubtitleTracks();
 
     PlayerSettingsSheet.show(
       context: context,
@@ -984,7 +1076,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       subtitleTracks: combinedSubtitles,
       currentSubtitleTrack: _trackInfo.currentSubtitleTrack,
       onSubtitleTrackSelected: (track) async {
+        _userSelectedSubtitleThisSession = true;
         await _controller.setSubtitleTrack(track);
+        unawaited(
+          ref
+              .read(subtitleSettingsProvider.notifier)
+              .recordTrackSelection(track, filename: _resolveFilename()),
+        );
         if (mounted) {
           final label = track.id == 'no' ? 'Subtitles Off' : track.title;
           _showHudToast(label, icon: Icons.subtitles_rounded);
@@ -1044,21 +1142,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   void _openSubtitleTrackSheet() {
     _onUserInteraction();
-    final combined = <PlayerSubtitleTrack>[];
-    final seen = <String>{};
-    for (final t in _trackInfo.subtitleTracks) {
-      if (seen.add(t.id)) combined.add(t);
-    }
-    for (final s in _sidecarSubtitles) {
-      if (seen.add(s.id)) combined.add(s);
-    }
+    final combined = _buildCombinedSubtitleTracks();
 
     SubtitleTrackSheet.show(
       context: context,
       tracks: combined,
       currentTrack: _trackInfo.currentSubtitleTrack,
       onTrackSelected: (track) async {
+        _userSelectedSubtitleThisSession = true;
         await _controller.setSubtitleTrack(track);
+        unawaited(
+          ref
+              .read(subtitleSettingsProvider.notifier)
+              .recordTrackSelection(track, filename: _resolveFilename()),
+        );
         if (mounted) {
           final label = track.id == 'no' ? 'Subtitles Off' : track.title;
           _showHudToast(label, icon: Icons.subtitles_rounded);

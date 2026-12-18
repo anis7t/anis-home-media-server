@@ -166,6 +166,8 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
             "run_cargo_test",
             "run_web_typecheck",
             "run_web_test",
+            "run_flutter_analyze",
+            "run_flutter_test",
             "run_mcp_tests",
             "inspect_toolchain",
             "get_job_status",
@@ -185,6 +187,8 @@ def test_streamable_http_auth_and_tools(monkeypatch: pytest.MonkeyPatch) -> None
         assert tools_by_name["read_file"]["annotations"]["destructiveHint"] is False
         assert tools_by_name["git_status"]["annotations"]["readOnlyHint"] is True
         assert tools_by_name["run_cargo_test"]["annotations"]["readOnlyHint"] is True
+        assert tools_by_name["run_flutter_test"]["annotations"]["readOnlyHint"] is True
+        assert tools_by_name["run_flutter_test"]["annotations"]["destructiveHint"] is False
         assert tools_by_name["run_mcp_tests"]["annotations"]["readOnlyHint"] is True
         assert tools_by_name["run_mcp_tests"]["annotations"]["destructiveHint"] is False
         assert tools_by_name["inspect_toolchain"]["annotations"]["readOnlyHint"] is True
@@ -1353,3 +1357,114 @@ def test_web_build_android_build_and_ssm_param_helpers(monkeypatch: pytest.Monke
             )
             assert blocked.status_code == 200
             assert blocked.json()["result"].get("isError") is True
+
+
+def test_run_flutter_test_args_timeout_and_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typing import Any
+
+    import server as srv
+
+    monkeypatch.setenv("MCP_BEARER_TOKEN", "flutter-test-token-12345")
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "testserver,127.0.0.1:8787")
+    monkeypatch.setattr(srv, "FLUTTER_BIN", "/usr/local/bin/flutter")
+
+    recorded: list[tuple[list[str], str, int | None]] = []
+
+    async def _fake_run_command_args(args: list[str], **kwargs: Any) -> dict[str, Any]:
+        recorded.append((list(args), str(kwargs.get("cwd", "")), kwargs.get("timeout")))
+        return {"returncode": 0, "timed_out": False, "stdout": "All tests passed!\n", "stderr": ""}
+
+    monkeypatch.setattr(srv, "run_command_args", _fake_run_command_args)
+
+    app = create_app()
+    headers = {
+        "Authorization": "Bearer flutter-test-token-12345",
+        "Accept": "application/json, text/event-stream",
+    }
+    with TestClient(app) as client:
+        # 1. Default invocation
+        res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 60,
+                "method": "tools/call",
+                "params": {"name": "run_flutter_test", "arguments": {"wait_seconds": 5}},
+            },
+            headers=headers,
+        )
+        assert res.status_code == 200
+        assert res.json()["result"].get("isError") is not True
+        assert recorded[-1][0] == ["/usr/local/bin/flutter", "test"]
+        assert recorded[-1][1].endswith("flutter_client")
+        assert recorded[-1][2] == 300
+
+        # 2. Explicit test_path (with flutter_client/ prefix normalization), name_filter, no_pub, timeout_seconds
+        res2 = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 61,
+                "method": "tools/call",
+                "params": {
+                    "name": "run_flutter_test",
+                    "arguments": {
+                        "test_path": "flutter_client/test/features/player/player_settings_sheet_test.dart",
+                        "name_filter": "didUpdateWidget",
+                        "no_pub": True,
+                        "timeout_seconds": 600,
+                        "wait_seconds": 5,
+                    },
+                },
+            },
+            headers=headers,
+        )
+        assert res2.status_code == 200
+        assert res2.json()["result"].get("isError") is not True
+        assert recorded[-1][0] == [
+            "/usr/local/bin/flutter",
+            "test",
+            "--no-pub",
+            "--name",
+            "didUpdateWidget",
+            "test/features/player/player_settings_sheet_test.dart",
+        ]
+        assert recorded[-1][2] == 600
+
+        # 3. timeout_seconds clamping (60..3600)
+        for raw_timeout, expected_timeout in ((10, 60), (9999, 3600)):
+            clamp_res = client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 62,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "run_flutter_test",
+                        "arguments": {"timeout_seconds": raw_timeout, "wait_seconds": 5},
+                    },
+                },
+                headers=headers,
+            )
+            assert clamp_res.status_code == 200
+            assert clamp_res.json()["result"].get("isError") is not True
+            assert recorded[-1][2] == expected_timeout
+
+        # 4. Reject traversal and flag injection
+        for bad_args in (
+            {"test_path": "../rust/Cargo.toml"},
+            {"test_path": "--coverage"},
+            {"name_filter": "--plain-name"},
+        ):
+            bad_res = client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 63,
+                    "method": "tools/call",
+                    "params": {"name": "run_flutter_test", "arguments": bad_args},
+                },
+                headers=headers,
+            )
+            assert bad_res.status_code == 200
+            assert bad_res.json()["result"].get("isError") is True

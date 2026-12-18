@@ -237,5 +237,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'didUpdateWidget syncs subtitle and decoder selections when parent props update',
+      (tester) async {
+        var activeSub = PlayerSubtitleTrack.no;
+        var activeDecoder = DecoderMode.hardwareDirect;
+        late StateSetter outerSetState;
+
+        const englishSub = PlayerSubtitleTrack(
+          id: 'embed:2',
+          title: 'English (Full)',
+          language: 'en',
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    outerSetState = setState;
+                    return PlayerSettingsSheet(
+                      currentFit: BoxFit.contain,
+                      onFitSelected: (_) {},
+                      audioTracks: audioTracks,
+                      currentAudioTrack: audioTracks.first,
+                      onAudioTrackSelected: (_) {},
+                      subtitleTracks: const [
+                        PlayerSubtitleTrack.no,
+                        englishSub,
+                      ],
+                      currentSubtitleTrack: activeSub,
+                      onSubtitleTrackSelected: (_) {},
+                      currentDecoderMode: activeDecoder,
+                      onDecoderModeSelected: (_) {},
+                      title: 'Dune Part Two (2024)',
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Off'), findsWidgets);
+
+        outerSetState(() {
+          activeSub = englishSub;
+          activeDecoder = DecoderMode.software;
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.text('English (Full)'), findsOneWidget);
+        expect(find.text(DecoderMode.software.settingsBadge), findsOneWidget);
+      },
+    );
   });
 }

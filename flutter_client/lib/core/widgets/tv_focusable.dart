@@ -115,21 +115,12 @@ class _TvFocusableState extends State<TvFocusable> {
       if (hasFocus && widget.autoScroll && mounted) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            if (widget.autoScrollAlignment != null) {
-              Scrollable.ensureVisible(
-                context,
-                alignment: widget.autoScrollAlignment!,
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-              );
-            } else {
-              Scrollable.ensureVisible(
-                context,
-                alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-              );
-            }
+            Scrollable.ensureVisible(
+              context,
+              alignment: widget.autoScrollAlignment ?? 0.5,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+            );
           }
         });
       }

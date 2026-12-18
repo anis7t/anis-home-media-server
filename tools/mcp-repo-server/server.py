@@ -1262,6 +1262,75 @@ def build_mcp_server(
 
         return await _audited("run_flutter_analyze", {"no_pub": no_pub, "wait_seconds": wait_seconds}, _op())
 
+    @mcp.tool(annotations=READ_ONLY_CHECK)
+    async def run_flutter_test(
+        test_path: str = "",
+        name_filter: str = "",
+        no_pub: bool = False,
+        timeout_seconds: int = 300,
+        wait_seconds: int = 15,
+    ) -> str:
+        """Run `flutter test` inside `flutter_client/` (non-blocking if >wait_seconds; timeout_seconds clamped 60..3600)."""
+        async def _op() -> str:
+            clamped_timeout = max(60, min(int(timeout_seconds), 3600))
+            args = [FLUTTER_BIN, "test"]
+            if no_pub:
+                args.append("--no-pub")
+
+            cleaned_name = name_filter.strip()
+            if cleaned_name:
+                if (
+                    cleaned_name.startswith("-")
+                    or "\x00" in cleaned_name
+                    or any(ch in cleaned_name for ch in ("\n", "\r"))
+                ):
+                    raise ValueError(
+                        "Invalid name_filter: must not start with '-' or contain null/newline characters."
+                    )
+                args.extend(["--name", cleaned_name])
+
+            cleaned_path = test_path.strip()
+            if cleaned_path:
+                if (
+                    cleaned_path.startswith("-")
+                    or "\x00" in cleaned_path
+                    or any(ch in cleaned_path for ch in ("\n", "\r"))
+                ):
+                    raise ValueError(
+                        "Invalid test_path: must be a relative path inside flutter_client/ without leading '-'."
+                    )
+                normalized = cleaned_path.replace("\\", "/")
+                if normalized.startswith("flutter_client/"):
+                    normalized = normalized[len("flutter_client/") :]
+                flutter_root = (repo_root / "flutter_client").resolve()
+                resolved = (flutter_root / normalized).resolve()
+                try:
+                    resolved.relative_to(flutter_root)
+                except ValueError as exc:
+                    raise PermissionError("test_path escapes flutter_client/ directory.") from exc
+                args.append(normalized)
+
+            job = _start_cmd_job(
+                tool="run_flutter_test",
+                lock_key="flutter",
+                args=args,
+                cwd=repo_root / "flutter_client",
+                timeout=clamped_timeout,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited(
+            "run_flutter_test",
+            {
+                "test_path": test_path,
+                "name_filter": name_filter,
+                "no_pub": no_pub,
+                "timeout_seconds": timeout_seconds,
+                "wait_seconds": wait_seconds,
+            },
+            _op(),
+        )
+
     @mcp.tool(annotations=READ_ONLY_LOCAL)
     async def inspect_toolchain(include_msvc: bool = True, refresh: bool = False) -> str:
         """Inspect resolved build/media tool paths (ffmpeg, ffprobe, mkvextract, MSVC, Windows SDK) without exposing secrets."""

@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'player_models.dart';
 
 /// Subtitle font size presets matching the web player.
 enum SubtitleFontSize {
@@ -87,6 +91,9 @@ class SubtitleSettings {
   final SubtitleTextColor textColor;
   final SubtitleBackgroundOpacity backgroundOpacity;
   final double delaySeconds;
+  final bool subtitlesEnabled;
+  final String? preferredLanguage;
+  final Map<String, String> trackIdByFilename;
 
   const SubtitleSettings({
     this.fontSize = SubtitleFontSize.normal,
@@ -95,6 +102,9 @@ class SubtitleSettings {
     this.textColor = SubtitleTextColor.white,
     this.backgroundOpacity = SubtitleBackgroundOpacity.high,
     this.delaySeconds = 0.0,
+    this.subtitlesEnabled = true,
+    this.preferredLanguage,
+    this.trackIdByFilename = const {},
   });
 
   SubtitleSettings copyWith({
@@ -104,6 +114,10 @@ class SubtitleSettings {
     SubtitleTextColor? textColor,
     SubtitleBackgroundOpacity? backgroundOpacity,
     double? delaySeconds,
+    bool? subtitlesEnabled,
+    String? preferredLanguage,
+    bool clearPreferredLanguage = false,
+    Map<String, String>? trackIdByFilename,
   }) {
     return SubtitleSettings(
       fontSize: fontSize ?? this.fontSize,
@@ -112,7 +126,18 @@ class SubtitleSettings {
       textColor: textColor ?? this.textColor,
       backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
       delaySeconds: delaySeconds ?? this.delaySeconds,
+      subtitlesEnabled: subtitlesEnabled ?? this.subtitlesEnabled,
+      preferredLanguage: clearPreferredLanguage
+          ? null
+          : (preferredLanguage ?? this.preferredLanguage),
+      trackIdByFilename: trackIdByFilename ?? this.trackIdByFilename,
     );
+  }
+
+  /// Returns the persisted subtitle track ID for [filename], if any.
+  String? savedTrackIdFor(String? filename) {
+    if (filename == null || filename.isEmpty) return null;
+    return trackIdByFilename[filename];
   }
 
   /// Human-readable sync status matching the web player's readout.
@@ -158,15 +183,24 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
   static const _keyColor = 'subtitle_text_color';
   static const _keyBgOpacity = 'subtitle_bg_opacity';
   static const _keyDelay = 'subtitle_delay_seconds';
+  static const _keyEnabled = 'subtitle_enabled';
+  static const _keyPreferredLang = 'subtitle_preferred_lang';
+  static const _keyTrackByFile = 'subtitle_track_by_file';
+  static const _maxSavedTracks = 200;
 
   final Set<String> _mutatedKeys = <String>{};
+  Future<void>? _loadFuture;
 
   @override
   SubtitleSettings build() {
     _mutatedKeys.clear();
-    _load();
+    _loadFuture = _load();
     return const SubtitleSettings();
   }
+
+  /// Awaits initial SharedPreferences hydration so callers can read persisted
+  /// subtitle track preferences before auto-selecting captions.
+  Future<void> ensureLoaded() => _loadFuture ?? Future<void>.value();
 
   static double clampDelay(double seconds) {
     final rounded = (seconds * 100).round() / 100.0;
@@ -188,6 +222,9 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
       final colorName = prefs.getString(_keyColor);
       final bgName = prefs.getString(_keyBgOpacity);
       final savedDelay = prefs.getDouble(_keyDelay) ?? 0.0;
+      final savedEnabled = prefs.getBool(_keyEnabled) ?? true;
+      final savedLang = prefs.getString(_keyPreferredLang);
+      final savedTrackMap = _decodeTrackMap(prefs.getString(_keyTrackByFile));
 
       final size = SubtitleFontSize.values.firstWhere(
         (e) => e.name == sizeName,
@@ -225,7 +262,96 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettings> {
         delaySeconds: _mutatedKeys.contains(_keyDelay)
             ? state.delaySeconds
             : clampDelay(savedDelay),
+        subtitlesEnabled: _mutatedKeys.contains(_keyEnabled)
+            ? state.subtitlesEnabled
+            : savedEnabled,
+        preferredLanguage: _mutatedKeys.contains(_keyPreferredLang)
+            ? state.preferredLanguage
+            : savedLang,
+        trackIdByFilename: _mutatedKeys.contains(_keyTrackByFile)
+            ? state.trackIdByFilename
+            : savedTrackMap,
       );
+    } catch (_) {}
+  }
+
+  static Map<String, String> _decodeTrackMap(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final result = <String, String>{};
+        decoded.forEach((k, v) {
+          if (k is String && v is String && k.isNotEmpty && v.isNotEmpty) {
+            result[k] = v;
+          }
+        });
+        return Map<String, String>.unmodifiable(result);
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  Future<void> setSubtitlesEnabled(bool enabled) async {
+    _mutatedKeys.add(_keyEnabled);
+    state = state.copyWith(subtitlesEnabled: enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyEnabled, enabled);
+    } catch (_) {}
+  }
+
+  /// Persists the user's explicit subtitle choice (Off, Auto, or a specific
+  /// track ID scoped to [filename]).
+  Future<void> recordTrackSelection(
+    PlayerSubtitleTrack track, {
+    String? filename,
+  }) async {
+    final nextMap = Map<String, String>.from(state.trackIdByFilename);
+    bool nextEnabled = state.subtitlesEnabled;
+    String? nextLang = state.preferredLanguage;
+
+    if (track.id == 'no') {
+      nextEnabled = false;
+      _mutatedKeys.add(_keyEnabled);
+    } else if (track.id == 'auto') {
+      nextEnabled = true;
+      _mutatedKeys.add(_keyEnabled);
+      if (filename != null && filename.isNotEmpty) {
+        nextMap.remove(filename);
+        _mutatedKeys.add(_keyTrackByFile);
+      }
+    } else {
+      nextEnabled = true;
+      _mutatedKeys.add(_keyEnabled);
+      if (filename != null && filename.isNotEmpty) {
+        nextMap.remove(filename);
+        nextMap[filename] = track.id;
+        while (nextMap.length > _maxSavedTracks) {
+          nextMap.remove(nextMap.keys.first);
+        }
+        _mutatedKeys.add(_keyTrackByFile);
+      }
+      final lang = track.language?.trim().toLowerCase();
+      if (lang != null && lang.isNotEmpty && lang != 'und') {
+        nextLang = lang;
+        _mutatedKeys.add(_keyPreferredLang);
+      }
+    }
+
+    state = state.copyWith(
+      subtitlesEnabled: nextEnabled,
+      preferredLanguage: nextLang,
+      trackIdByFilename: Map<String, String>.unmodifiable(nextMap),
+    );
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyEnabled, nextEnabled);
+      await prefs.setString(_keyTrackByFile, jsonEncode(nextMap));
+      if (nextLang != null && nextLang.isNotEmpty) {
+        await prefs.setString(_keyPreferredLang, nextLang);
+      }
     } catch (_) {}
   }
 

@@ -172,6 +172,23 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
   }
 
   @override
+  void didUpdateWidget(covariant PlayerSettingsSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.currentFit != oldWidget.currentFit) {
+      _selectedFit = widget.currentFit;
+    }
+    if (widget.currentAudioTrack != oldWidget.currentAudioTrack) {
+      _selectedAudio = widget.currentAudioTrack;
+    }
+    if (widget.currentSubtitleTrack != oldWidget.currentSubtitleTrack) {
+      _selectedSubtitle = widget.currentSubtitleTrack;
+    }
+    if (widget.currentDecoderMode != oldWidget.currentDecoderMode) {
+      _selectedDecoder = widget.currentDecoderMode;
+    }
+  }
+
+  @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
     super.dispose();
@@ -501,16 +518,17 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                     ],
                   ),
           ),
-          IconButton(
-            tooltip: 'Close',
-            icon: const Icon(
-              Icons.close_rounded,
-              color: Colors.white70,
-              size: 20,
+          ExcludeFocus(
+            child: IconButton(
+              tooltip: 'Close',
+              icon: const Icon(
+                Icons.close_rounded,
+                color: Colors.white70,
+                size: 20,
+              ),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              onPressed: () => Navigator.of(context).pop(),
             ),
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-            focusNode: FocusNode(canRequestFocus: false),
-            onPressed: () => Navigator.of(context).pop(),
           ),
         ],
       ),

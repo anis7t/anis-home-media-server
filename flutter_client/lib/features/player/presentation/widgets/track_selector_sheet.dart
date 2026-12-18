@@ -69,66 +69,72 @@ class AudioTrackSheet extends StatelessWidget {
 
     final hasMatch = displayTracks.any((t) => t.id == currentTrack.id);
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF141822),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 1)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Drag handle pill
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
+    return FocusScope(
+      autofocus: true,
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF141822),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 1)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Drag handle pill
+              Center(
+                child: Container(
+                  margin: const EdgeInsets.only(top: 10, bottom: 8),
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            // Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.audiotrack_rounded,
-                    color: Color(0xFFFF334B),
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'Audio Tracks',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white70,
+              // Header
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.audiotrack_rounded,
+                      color: Color(0xFFFF334B),
                       size: 20,
                     ),
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
+                    const SizedBox(width: 10),
+                    const Text(
+                      'Audio Tracks',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                    focusNode: FocusNode(canRequestFocus: false),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+                    const Spacer(),
+                    ExcludeFocus(
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
+                          size: 20,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             const Divider(color: Color(0x1FFFFFFF), height: 1),
             // Tracks list
             ConstrainedBox(
@@ -246,6 +252,7 @@ class AudioTrackSheet extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -336,67 +343,73 @@ class _SubtitleTrackSheetState extends ConsumerState<SubtitleTrackSheet> {
     final displayTracks = _getDeduplicatedTracks();
     final hasMatch = displayTracks.any((t) => t.id == widget.currentTrack.id);
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF141822),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 1)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Drag handle pill
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
+    return FocusScope(
+      autofocus: true,
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF141822),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 1)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Drag handle pill
+              Center(
+                child: Container(
+                  margin: const EdgeInsets.only(top: 10, bottom: 8),
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
 
-            // Header & Navigation Tabs
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.subtitles_rounded,
-                    color: Color(0xFFFF334B),
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'Subtitles',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white70,
+              // Header & Navigation Tabs
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 4,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.subtitles_rounded,
+                      color: Color(0xFFFF334B),
                       size: 20,
                     ),
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
+                    const SizedBox(width: 10),
+                    const Text(
+                      'Subtitles',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                    focusNode: FocusNode(canRequestFocus: false),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+                    const Spacer(),
+                    ExcludeFocus(
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
+                          size: 20,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
 
             // Section Tabs: [ Tracks ] [ Size ] [ Position ]
             Padding(
@@ -608,6 +621,7 @@ class _SubtitleTrackSheetState extends ConsumerState<SubtitleTrackSheet> {
           ],
         ),
       ),
+    ),
     );
   }
 }

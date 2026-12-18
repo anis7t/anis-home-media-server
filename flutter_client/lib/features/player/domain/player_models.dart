@@ -5,11 +5,18 @@ enum PlayerPlaybackState { idle, opening, playing, paused, completed, error }
 
 /// Generic subtitle track model.
 class PlayerSubtitleTrack {
+  static final RegExp _forcedTokenRe = RegExp(
+    r'(?:^|[^a-z0-9])(forced|signs|songs)(?:$|[^a-z0-9])',
+    caseSensitive: false,
+  );
+
   final String id;
   final String title;
   final String? language;
   final bool isExternal;
   final bool isDefault;
+  final bool isForced;
+  final String? uri;
 
   const PlayerSubtitleTrack({
     required this.id,
@@ -17,10 +24,53 @@ class PlayerSubtitleTrack {
     this.language,
     this.isExternal = false,
     this.isDefault = false,
+    this.isForced = false,
+    this.uri,
   });
 
   static const auto = PlayerSubtitleTrack(id: 'auto', title: 'Auto');
   static const no = PlayerSubtitleTrack(id: 'no', title: 'Off');
+
+  /// Whether this track is a server-extracted embedded track (`embed:<idx>`).
+  bool get isServerEmbedded => id.startsWith('embed:');
+
+  /// Resolved remote/external URI for loading via `SubtitleTrack.uri`, if any.
+  String? get effectiveUri {
+    if (uri != null && uri!.isNotEmpty) return uri;
+    if (isExternal && id.isNotEmpty && id != 'no' && id != 'auto') return id;
+    return null;
+  }
+
+  /// Heuristic + explicit flag check for forced/signs/songs tracks.
+  bool get isForcedTrack => detectForced(
+    isForcedFlag: isForced,
+    title: title,
+    id: id,
+    uri: uri,
+  );
+
+  /// Whether this track represents English captions.
+  bool get isEnglish {
+    final lang = (language ?? '').trim().toLowerCase();
+    if (lang == 'en' || lang == 'eng' || lang.startsWith('en-')) return true;
+    return title.toLowerCase().contains('english');
+  }
+
+  static bool detectForced({
+    bool isForcedFlag = false,
+    String? title,
+    String? id,
+    String? uri,
+  }) {
+    if (isForcedFlag) return true;
+    final basename = uri != null && uri.isNotEmpty ? uri.split('/').last : null;
+    for (final field in [title, id, basename]) {
+      if (field != null && field.isNotEmpty && _forcedTokenRe.hasMatch(field)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   @override
   bool operator ==(Object other) =>
