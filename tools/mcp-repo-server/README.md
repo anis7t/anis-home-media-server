@@ -3,8 +3,8 @@
 Exposes `e:\MediaServer` over **Streamable HTTP (`POST /mcp`)** for `gemini.google.com` (**Settings -> Connected Apps -> Custom apps**) and Gemini CLI, with:
 - Workspace-jailed file tools (`.env`, `secrets/`, `*.pem`, `terraform.tfvars` blocked)
 - Admin Git & GitHub CLI tools (`git_*`, `gh_auth_status`, `gh_pr_list`, `gh_pr_create`, `gh_run` with interactive `auth login` and destructive `repo delete` blocked)
-- Build/test & diagnostics tools (`run_cargo_test`, `run_web_typecheck`, `run_web_test`, `run_flutter_analyze`, `run_mcp_tests`, `inspect_toolchain`) with non-blocking background jobs (`wait_seconds` fast-path + `get_job_status` / `list_jobs` / `cancel_job` polling so Gemini MCP HTTP calls never hit `DEADLINE_EXCEEDED`)
-- AWS ECR deploy & EC2/SSM operations tools (`trigger_ecr_release` via GitHub Actions OIDC, `build_and_push_ecr` local Docker + ECR push with live step progress, `aws_ec2_status` for EC2 + SSM agent health, `aws_ec2_start` / `aws_ec2_stop` for EC2 lifecycle control, and `aws_ssm_run` for non-blocking `AWS-RunShellScript` commands)
+- Build/test & diagnostics tools (`run_cargo_test`, `run_web_typecheck`, `run_web_test`, `run_web_build`, `run_android_build` with optional `timeout_seconds` defaulting to `900` and clamped `60..3600`, `run_flutter_analyze`, `run_mcp_tests`, `inspect_toolchain`) with per-toolchain locks (`WEB_LOCK`, `FLUTTER_LOCK`, etc.) and non-blocking background jobs (`wait_seconds` fast-path + `get_job_status` / `list_jobs` / `cancel_job` polling so Gemini MCP HTTP calls never hit `DEADLINE_EXCEEDED`)
+- AWS ECR deploy & EC2/SSM operations tools (`trigger_ecr_release` via GitHub Actions OIDC, `build_and_push_ecr` local Docker + ECR push with live step progress, `aws_ec2_status` for EC2 + SSM agent health, `aws_ec2_start` / `aws_ec2_stop` for EC2 lifecycle control, `aws_ssm_run` for non-blocking `AWS-RunShellScript` commands, and `/media-server-pilot/*`-scoped `aws_ssm_param_get` / `aws_ssm_param_set` with secret parameters blocked). All EC2 and SSM tools default to the least-privilege `ahms-aws-mcp` profile (`MediaServerMcpDeployRole`).
 - Bearer / OAuth 2.0 PKCE JWT authentication + JSONL audit log (`logs/audit.jsonl`) + automatic redaction of classic (`gh[pousr]_`) and fine-grained (`github_pat_`) GitHub PATs and AWS keys
 
 ## Configuration (`tools/mcp-repo-server/.env`)
@@ -26,6 +26,8 @@ GH_TOKEN=github_pat_...
 - Active `GH_TOKEN`/`GITHUB_TOKEN` values and `gh[pousr]_` / `github_pat_` token patterns are automatically masked (`***REDACTED_GH_TOKEN***`) in subprocess output.
 
 ## Run Locally / Tests / Windows Service
+
+- **NSSM `LocalSystem` Environment Notes:** Ensure `AppEnvironmentExtra` for `MediaServerMCP` includes `ANDROID_HOME=D:\platform-tools-latest-windows` and `ANDROID_SDK_ROOT=D:\platform-tools-latest-windows` (alongside `USERPROFILE`, `HOME`, `PUB_CACHE`, `CARGO_HOME`, `RUSTUP_HOME`, and `AWS_PROFILE`) so `run_android_build` can locate the Android SDK under `LocalSystem`. When updating via `nssm set MediaServerMCP AppEnvironmentExtra`, pass the full list of `KEY=VALUE` pairs (do not prefix keys with `+`).
 
 ```powershell
 # Install dependencies into a local venv (also run automatically in GitHub Actions CI `python-quality`):

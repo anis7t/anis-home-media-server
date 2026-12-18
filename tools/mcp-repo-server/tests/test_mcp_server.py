@@ -1162,9 +1162,11 @@ def test_web_build_android_build_and_ssm_param_helpers(monkeypatch: pytest.Monke
     monkeypatch.setattr(srv, "AWS_BIN", "/usr/local/bin/aws")
 
     recorded: list[tuple[list[str], str]] = []
+    recorded_timeouts: list[int | None] = []
 
     async def _fake_run_command_args(args: list[str], **kwargs: Any) -> dict[str, Any]:
         recorded.append((list(args), str(kwargs.get("cwd", ""))))
+        recorded_timeouts.append(kwargs.get("timeout"))
         if args[1:3] == ["ssm", "get-parameter"]:
             return {
                 "returncode": 0,
@@ -1213,7 +1215,7 @@ def test_web_build_android_build_and_ssm_param_helpers(monkeypatch: pytest.Monke
         assert web_res.json()["result"].get("isError") is not True
         assert recorded[-1][0] == ["/usr/local/bin/npm", "--prefix", "web", "run", "build"]
 
-        # 2. run_android_build debug mode vs release dry-run script
+        # 2. run_android_build debug mode vs release dry-run script and timeout_seconds clamping
         dbg_res = client.post(
             "/mcp",
             json={
@@ -1228,6 +1230,7 @@ def test_web_build_android_build_and_ssm_param_helpers(monkeypatch: pytest.Monke
         assert dbg_res.json()["result"].get("isError") is not True
         assert recorded[-1][0] == ["/usr/local/bin/flutter", "build", "apk", "--debug"]
         assert recorded[-1][1].endswith("flutter_client")
+        assert recorded_timeouts[-1] == 900
 
         rel_res = client.post(
             "/mcp",
@@ -1243,6 +1246,7 @@ def test_web_build_android_build_and_ssm_param_helpers(monkeypatch: pytest.Monke
                         "version": "1.0.5-dev.105",
                         "notes": "subtitle sync",
                         "dry_run": True,
+                        "timeout_seconds": 1800,
                         "wait_seconds": 5,
                     },
                 },
@@ -1253,6 +1257,25 @@ def test_web_build_android_build_and_ssm_param_helpers(monkeypatch: pytest.Monke
         assert rel_res.json()["result"].get("isError") is not True
         assert "scripts/release_android.py" in rel_args if (rel_args := recorded[-1][0]) else False
         assert "--dry-run" in recorded[-1][0]
+        assert recorded_timeouts[-1] == 1800
+
+        for raw_timeout, expected_timeout in ((10, 60), (9999, 3600)):
+            clamp_res = client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 52,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "run_android_build",
+                        "arguments": {"timeout_seconds": raw_timeout, "wait_seconds": 5},
+                    },
+                },
+                headers=headers,
+            )
+            assert clamp_res.status_code == 200
+            assert clamp_res.json()["result"].get("isError") is not True
+            assert recorded_timeouts[-1] == expected_timeout
 
         # Reject invalid release args
         bad_rel = client.post(

@@ -15,7 +15,7 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 & $nssm set MediaServerMCP AppStderr "$logDir\service-stderr.log"
 & $nssm set MediaServerMCP AppRotateFiles 1
 & $nssm set MediaServerMCP AppRotateBytes 10485760
-& $nssm set MediaServerMCP AppEnvironmentExtra "USERPROFILE=C:\Users\anis7" "HOME=C:\Users\anis7" "RUSTUP_HOME=C:\Users\anis7\.rustup" "CARGO_HOME=C:\Users\anis7\.cargo" "APPDATA=C:\Users\anis7\AppData\Roaming" "LOCALAPPDATA=C:\Users\anis7\AppData\Local" "PUB_CACHE=C:\Users\anis7\AppData\Local\Pub\Cache" "CI=true" "FLUTTER_SUPPRESS_ANALYTICS=true" "GIT_TERMINAL_PROMPT=0" "AWS_PROFILE=ahms-aws-project"
+& $nssm set MediaServerMCP AppEnvironmentExtra "USERPROFILE=C:\Users\anis7" "HOME=C:\Users\anis7" "RUSTUP_HOME=C:\Users\anis7\.rustup" "CARGO_HOME=C:\Users\anis7\.cargo" "APPDATA=C:\Users\anis7\AppData\Roaming" "LOCALAPPDATA=C:\Users\anis7\AppData\Local" "PUB_CACHE=C:\Users\anis7\AppData\Local\Pub\Cache" "ANDROID_HOME=D:\platform-tools-latest-windows" "ANDROID_SDK_ROOT=D:\platform-tools-latest-windows" "CI=true" "FLUTTER_SUPPRESS_ANALYTICS=true" "GIT_TERMINAL_PROMPT=0" "AWS_PROFILE=ahms-aws-project"
 & $nssm set MediaServerMCP Start SERVICE_AUTO_START
 & $nssm start MediaServerMCP
 
