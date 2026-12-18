@@ -95,7 +95,7 @@ class PrivacyPolicyDialog extends StatelessWidget {
                       const SizedBox(height: 14),
                       _buildSection(
                         title: 'Encrypted Remote Transport',
-                        body: 'Remote access is routed through a dedicated Cloudflare Named Tunnel strictly as an encrypted transport bridge; no user-facing trackers or third-party cookies are injected.',
+                        body: "Remote access is served directly over HTTPS via Caddy with Let's Encrypt TLS termination (no Cloudflare tunnel in the traffic path); no user-facing trackers or third-party cookies are injected.",
                       ),
                     ],
                   ),

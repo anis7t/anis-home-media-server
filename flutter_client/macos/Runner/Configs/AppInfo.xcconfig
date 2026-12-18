@@ -11,4 +11,4 @@ PRODUCT_NAME = media_server_client
 PRODUCT_BUNDLE_IDENTIFIER = in.anisparvez.mediaServerClient
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 in.anisparvez. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 Anis Parvez. Licensed under the MIT License.

@@ -580,7 +580,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             {/* Copyright and Legal Notice */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/40">
-              <p>© 2026 Anis&apos; Home Media Server. All rights reserved.</p>
+              <p>© 2026 Anis Parvez · Anis&apos; Home Media Server · MIT License</p>
               <p>Self-hosted private streaming · Zero 3rd-party tracking · Direct hardware pipeline</p>
             </div>
           </div>
@@ -648,7 +648,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <div>
                     <h4 className="text-white font-semibold mb-1">Encrypted Remote Transport</h4>
                     <p>
-                      Remote access is routed through a dedicated Cloudflare Named Tunnel strictly as an encrypted transport bridge; no user-facing trackers or third-party cookies are injected.
+                      Remote access is served directly over HTTPS via Caddy with Let&apos;s Encrypt TLS termination (no Cloudflare tunnel in the traffic path); no user-facing trackers or third-party cookies are injected.
                     </p>
                   </div>
                 </div>
