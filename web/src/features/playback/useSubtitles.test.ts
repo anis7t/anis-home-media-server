@@ -6,6 +6,7 @@ import {
   applySubStyles,
   elevateCues,
   extractActiveCueTexts,
+  isForcedTrack,
   loadSavedPrefs,
   useSubtitles,
   DEFAULT_SUB_SIZE,
@@ -344,5 +345,176 @@ describe('useSubtitles helpers & flicker-free offset logic', () => {
     // Delay by +0.2s -> cue shifts to 10.2..12.2, visible again at 10.5
     applyCueTiming(cue, 0.2);
     expect(extractActiveCueTexts(mockVideo, 0)).toEqual(['Synced line']);
+  });
+
+  it('isForcedTrack matches forced/signs/songs tokens without false positives', () => {
+    expect(isForcedTrack({ label: 'English', lang: 'en', src: '/subtitles/movie_forced_en.srt' })).toBe(true);
+    expect(isForcedTrack({ label: 'English (Signs & Songs)', lang: 'en', src: '/subtitles/a.vtt' })).toBe(true);
+    expect(isForcedTrack({ label: 'English', lang: 'en', src: '/subtitles/a.vtt', is_forced: true })).toBe(true);
+    expect(isForcedTrack({ label: 'English', lang: 'en', src: '/subtitles/enforced.srt' })).toBe(false);
+    expect(isForcedTrack({ label: 'English', lang: 'en', src: '/subtitles/designs.srt' })).toBe(false);
+  });
+
+  it('skips forced English tracks on auto-select and keeps global enabled pref when none qualify', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    });
+    const fetchSpy = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/subtitles/mixed.mkv') {
+        return {
+          ok: true,
+          json: async () => ({
+            tracks: [
+              { id: 'eng-forced', label: 'English - Forced', lang: 'en', src: '/subtitles/mixed/1.vtt', is_forced: true, default: true },
+              { id: 'eng-fn', label: 'English', lang: 'en', src: '/subtitles/movie_forced_en.srt' },
+              { id: 'eng-full', label: 'English (Full)', lang: 'en', src: '/subtitles/mixed/2.vtt' },
+            ],
+          }),
+        };
+      }
+      if (url === '/api/subtitles/forced-only.mkv') {
+        return {
+          ok: true,
+          json: async () => ({
+            tracks: [
+              { id: 'eng-forced', label: 'English - Forced', lang: 'en', src: '/subtitles/forced-only/1.vtt', is_forced: true },
+              { id: 'und-1', label: 'Subtitles', lang: 'und', src: '/subtitles/forced-only/2.vtt' },
+            ],
+          }),
+        };
+      }
+      return { ok: true, text: async () => 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n' };
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    try {
+      const mockVideoRef = { current: null };
+      let mixed!: ReturnType<typeof renderHook<ReturnType<typeof useSubtitles>, unknown>>;
+      await act(async () => {
+        mixed = renderHook(() => useSubtitles(mockVideoRef, 'mixed.mkv', vi.fn()));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(mixed.result.current.tracks).toHaveLength(3);
+        expect(mixed.result.current.activeTrackIndex).toBe(2);
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      mixed.unmount();
+
+      store.clear();
+      let forcedOnly!: ReturnType<typeof renderHook<ReturnType<typeof useSubtitles>, unknown>>;
+      await act(async () => {
+        forcedOnly = renderHook(() => useSubtitles(mockVideoRef, 'forced-only.mkv', vi.fn()));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(forcedOnly.result.current.tracks).toHaveLength(2);
+        expect(forcedOnly.result.current.activeTrackIndex).toBe(-1);
+      });
+      expect(forcedOnly.result.current.prefs.enabled).toBe(true);
+      forcedOnly.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('respects saved Off preference on reload and restores per-movie trackId when enabled or toggled', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    });
+    const fetchSpy = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/subtitles/')) {
+        return {
+          ok: true,
+          json: async () => ({
+            tracks: [
+              { id: 'eng-1', label: 'English', lang: 'en', src: '/subtitles/movie/1.vtt', default: true },
+              { id: 'spa-1', label: 'Spanish', lang: 'es', src: '/subtitles/movie/2.vtt' },
+            ],
+          }),
+        };
+      }
+      return { ok: true, text: async () => 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHola\n' };
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    try {
+      // 1. Saved Off preference must stay Off on reload, and toggleCC restores per-movie trackId.
+      store.set('media_sub_settings', JSON.stringify({ enabled: false, trackIndex: -1 }));
+      store.set('media_sub_track_by_file', JSON.stringify({ 'movie.mkv': 'spa-1' }));
+
+      const mockVideoRef = { current: null };
+      let offHook!: ReturnType<typeof renderHook<ReturnType<typeof useSubtitles>, unknown>>;
+      await act(async () => {
+        offHook = renderHook(() => useSubtitles(mockVideoRef, 'movie.mkv', vi.fn()));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(offHook.result.current.tracks).toHaveLength(2);
+      });
+      expect(offHook.result.current.activeTrackIndex).toBe(-1);
+      expect(offHook.result.current.prefs.enabled).toBe(false);
+
+      await act(async () => {
+        offHook.result.current.toggleCC();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(offHook.result.current.activeTrackIndex).toBe(1);
+      expect(offHook.result.current.prefs.enabled).toBe(true);
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      offHook.unmount();
+
+      // 2. Saved per-movie trackId overrides English default when enabled.
+      store.set('media_sub_settings', JSON.stringify({ enabled: true, trackIndex: 0 }));
+      store.set('media_sub_track_by_file', JSON.stringify({ 'movie.mkv': 'spa-1' }));
+
+      let restoreHook!: ReturnType<typeof renderHook<ReturnType<typeof useSubtitles>, unknown>>;
+      await act(async () => {
+        restoreHook = renderHook(() => useSubtitles(mockVideoRef, 'movie.mkv', vi.fn()));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(restoreHook.result.current.tracks).toHaveLength(2);
+        expect(restoreHook.result.current.activeTrackIndex).toBe(1);
+      });
+
+      await act(async () => {
+        restoreHook.result.current.selectTrack(0);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(JSON.parse(store.get('media_sub_track_by_file') || '{}')['movie.mkv']).toBe('eng-1');
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      restoreHook.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

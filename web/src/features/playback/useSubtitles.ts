@@ -7,6 +7,7 @@ export interface SubtitleTrack {
   lang: string;
   src: string;
   default?: boolean;
+  is_forced?: boolean;
 }
 
 export type SubtitleVerticalPos = 'lowered' | 'bottom' | 'raised' | 'middle' | 'top';
@@ -30,6 +31,7 @@ export interface UseSubtitlesOptions {
 }
 
 const SUB_KEY = 'media_sub_settings';
+const SUB_TRACK_MAP_KEY = 'media_sub_track_by_file';
 export const DEFAULT_SUB_SIZE = 'clamp(22px, 2.8vw, 36px)';
 
 const VALID_VERTICAL_POS: ReadonlySet<string> = new Set<SubtitleVerticalPos>([
@@ -111,6 +113,56 @@ function savePrefs(prefs: SubtitlePrefs) {
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+}
+
+function loadSavedTrackMap(): Record<string, string> {
+  try {
+    if (typeof localStorage === 'undefined' || typeof localStorage?.getItem !== 'function') {
+      return {};
+    }
+    const raw = localStorage.getItem(SUB_TRACK_MAP_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadSavedTrackId(filename: string): string | null {
+  if (!filename) return null;
+  const map = loadSavedTrackMap();
+  const val = map[filename];
+  return typeof val === 'string' && val.length > 0 ? val : null;
+}
+
+function saveTrackId(filename: string, trackId: string | null) {
+  if (!filename) return;
+  try {
+    if (typeof localStorage === 'undefined' || typeof localStorage?.setItem !== 'function') {
+      return;
+    }
+    const map = loadSavedTrackMap();
+    if (trackId) {
+      map[filename] = trackId;
+    } else {
+      delete map[filename];
+    }
+    localStorage.setItem(SUB_TRACK_MAP_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+const FORCED_TOKEN_RE = /(?:^|[^a-z0-9])(forced|signs|songs)(?:$|[^a-z0-9])/i;
+
+export function isForcedTrack(track: SubtitleTrack): boolean {
+  if (track.is_forced) return true;
+  const basename = typeof track.src === 'string' ? (track.src.split('/').pop() ?? '') : '';
+  const fields = [track.label, track.name, track.id, basename];
+  return fields.some((f) => typeof f === 'string' && FORCED_TOKEN_RE.test(f));
 }
 
 export function applySubStyles(prefs: SubtitlePrefs) {
@@ -340,9 +392,9 @@ function findEnglishTrack(trks: SubtitleTrack[]): number {
       b.startsWith('eng ')
     );
   };
-  const idx = trks.findIndex((t) => isEn(t.lang, t.label));
+  const idx = trks.findIndex((t) => !isForcedTrack(t) && isEn(t.lang, t.label));
   if (idx >= 0) return idx;
-  const defIdx = trks.findIndex((t) => t.default);
+  const defIdx = trks.findIndex((t) => !isForcedTrack(t) && Boolean(t.default));
   return defIdx >= 0 ? defIdx : -1;
 }
 
@@ -368,6 +420,7 @@ export function useSubtitles(
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestPrefsRef = useRef(prefs);
+  const filenameRef = useRef(filename);
   const tracksRef = useRef(tracks);
   const resolvedSrcsRef = useRef(resolvedSrcs);
   const activeTrackIndexRef = useRef(activeTrackIndex);
@@ -378,13 +431,14 @@ export function useSubtitles(
 
   useEffect(() => {
     latestPrefsRef.current = prefs;
+    filenameRef.current = filename;
     tracksRef.current = tracks;
     resolvedSrcsRef.current = resolvedSrcs;
     activeTrackIndexRef.current = activeTrackIndex;
     controlsVisibleRef.current = controlsVisible;
     isPipActiveRef.current = isPipActive;
     onShowHudRef.current = onShowHud;
-  }, [prefs, tracks, resolvedSrcs, activeTrackIndex, controlsVisible, isPipActive, onShowHud]);
+  }, [prefs, filename, tracks, resolvedSrcs, activeTrackIndex, controlsVisible, isPipActive, onShowHud]);
 
   const getVideo = useCallback(
     () => videoEl ?? videoRef.current,
@@ -612,21 +666,28 @@ export function useSubtitles(
     syncTrackModes(activeTrackIndex);
   }, [activeTrackIndex, resolvedSrcs, isPipActive, videoEl, syncTrackModes]);
 
-  const selectTrack = useCallback((idx: number, showFeedback = true) => {
+  const selectTrack = useCallback((idx: number, showFeedback = true, persist = showFeedback) => {
     const index = Number(idx);
     activeTrackIndexRef.current = index;
     setActiveTrackIndex(index);
-    setPrefs((prev) => {
-      const next = { ...prev, trackIndex: index, enabled: index >= 0 };
-      latestPrefsRef.current = next;
-      savePrefs(next);
-      return next;
-    });
+    const currentTracks = tracksRef.current;
+
+    if (persist) {
+      if (index >= 0 && currentTracks[index]) {
+        const track = currentTracks[index];
+        saveTrackId(filenameRef.current, track.id || track.src);
+      }
+      setPrefs((prev) => {
+        const next = { ...prev, trackIndex: index, enabled: index >= 0 };
+        latestPrefsRef.current = next;
+        savePrefs(next);
+        return next;
+      });
+    }
 
     syncTrackModesRef.current(index);
 
     if (showFeedback && onShowHudRef.current) {
-      const currentTracks = tracksRef.current;
       if (index < 0) {
         onShowHudRef.current('Subtitles Off');
       } else if (currentTracks[index]) {
@@ -642,12 +703,23 @@ export function useSubtitles(
     if (activeTrackIndex >= 0) {
       selectTrack(-1);
     } else {
-      let target = findEnglishTrack(tracks);
+      const savedId = loadSavedTrackId(filenameRef.current);
+      let target = savedId
+        ? tracks.findIndex((t) => (t.id && t.id === savedId) || t.src === savedId)
+        : -1;
       if (target < 0) {
-        target =
-          prefs.trackIndex >= 0 && prefs.trackIndex < tracks.length
-            ? prefs.trackIndex
-            : 0;
+        target = findEnglishTrack(tracks);
+      }
+      if (target < 0) {
+        if (
+          prefs.trackIndex >= 0 &&
+          prefs.trackIndex < tracks.length &&
+          !isForcedTrack(tracks[prefs.trackIndex])
+        ) {
+          target = prefs.trackIndex;
+        } else {
+          target = 0;
+        }
       }
       selectTrack(target);
     }
@@ -694,20 +766,20 @@ export function useSubtitles(
           if (!initializedRef.current) {
             initializedRef.current = true;
             const currentPrefs = latestPrefsRef.current;
+            const savedTrackId = loadSavedTrackId(filename);
+            const savedIdx = savedTrackId
+              ? trks.findIndex((t) => (t.id && t.id === savedTrackId) || t.src === savedTrackId)
+              : -1;
             const engIdx = findEnglishTrack(trks);
             let initIdx = -1;
-            if (engIdx >= 0) {
+            if (!currentPrefs.enabled) {
+              initIdx = -1;
+            } else if (savedIdx >= 0) {
+              initIdx = savedIdx;
+            } else if (engIdx >= 0) {
               initIdx = engIdx;
-            } else if (
-              currentPrefs.enabled &&
-              currentPrefs.trackIndex >= 0 &&
-              currentPrefs.trackIndex < trks.length
-            ) {
-              initIdx = currentPrefs.trackIndex;
-            } else if (currentPrefs.enabled) {
-              initIdx = 0;
             }
-            selectTrack(initIdx, false);
+            selectTrack(initIdx, false, false);
           }
         }
       } catch (err: unknown) {
