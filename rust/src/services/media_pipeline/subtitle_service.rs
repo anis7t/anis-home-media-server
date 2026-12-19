@@ -430,6 +430,25 @@ impl SubtitleService {
         ))
     }
 
+    /// Detect whether a subtitle title or filename marks a forced / signs-and-songs track.
+    pub fn is_forced_label(text: &str) -> bool {
+        text.split(|c: char| !c.is_alphanumeric()).any(|tok| {
+            tok.eq_ignore_ascii_case("forced")
+                || tok.eq_ignore_ascii_case("signs")
+                || tok.eq_ignore_ascii_case("songs")
+        })
+    }
+
+    /// Mark the first non-forced English track as default (clearing any prior default flags).
+    pub fn mark_default_track(tracks: &mut [SubtitleTrack]) {
+        for t in tracks.iter_mut() {
+            t.default = false;
+        }
+        if let Some(track) = tracks.iter_mut().find(|t| t.lang == "en" && !t.is_forced) {
+            track.default = true;
+        }
+    }
+
     /// Discover available local sidecar subtitle tracks for a movie.
     pub fn list_tracks(
         video_path: &Path,
@@ -545,25 +564,27 @@ impl SubtitleService {
                         _ => "Subtitles",
                     };
 
+                    let is_forced = Self::is_forced_label(&sub_stem);
+                    let display_label = if is_forced {
+                        format!("{} - Forced (Local)", label)
+                    } else {
+                        format!("{} (Local)", label)
+                    };
+
                     results.push(SubtitleTrack {
                         id: format!("dir:{}", sub_name),
                         name: sub_name.clone(),
                         src: format!("/subtitles/{}/{}", rel_filename, sub_name),
                         lang,
-                        label: format!("{} (Local)", label),
+                        label: display_label,
                         default: false,
+                        is_forced,
                     });
                 }
             }
         }
 
-        // Mark the first English track as default
-        for t in &mut results {
-            if t.lang == "en" {
-                t.default = true;
-                break;
-            }
-        }
+        Self::mark_default_track(&mut results);
 
         results
     }
@@ -772,7 +793,7 @@ impl SubtitleService {
     ) -> bool {
         // 1. Check local sidecars
         let local_tracks = Self::list_tracks(video_path, rel_filename, roots);
-        if local_tracks.iter().any(|t| t.lang == "en") {
+        if local_tracks.iter().any(|t| t.lang == "en" && !t.is_forced) {
             return true;
         }
 
@@ -801,13 +822,14 @@ impl SubtitleService {
         // 3. Check embedded tracks
         let embedded = Self::probe_embedded_subtitles(video_path).await;
         embedded.iter().any(|s| {
-            s.language == "eng"
-                || s.language == "en"
-                || s.title
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_lowercase()
-                    .contains("english")
+            !s.is_forced
+                && (s.language == "eng"
+                    || s.language == "en"
+                    || s.title
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains("english"))
         })
     }
 
@@ -1043,6 +1065,13 @@ impl SubtitleService {
                 .and_then(|t| t.get("title"))
                 .and_then(|t| t.as_str())
                 .map(String::from);
+            let forced_disposition = s
+                .get("disposition")
+                .and_then(|d| d.get("forced"))
+                .and_then(|f| f.as_i64())
+                == Some(1);
+            let is_forced =
+                forced_disposition || title.as_deref().map(Self::is_forced_label).unwrap_or(false);
 
             results.push(FfprobeSubtitleMapping {
                 stream: EmbeddedSubtitleStream {
@@ -1050,6 +1079,7 @@ impl SubtitleService {
                     codec_name: codec,
                     language,
                     title,
+                    is_forced,
                 },
                 subtitle_ordinal: current_ordinal,
             });
@@ -1759,7 +1789,7 @@ impl SubtitleService {
         // 1. Local directory sidecars
         let local_tracks = Self::list_tracks(video_path, rel_filename, roots);
         for track in local_tracks {
-            if track.lang == "en" {
+            if track.lang == "en" && !track.is_forced {
                 found_english = true;
             }
             results.push(track);
@@ -1816,10 +1846,9 @@ impl SubtitleService {
                     .as_deref()
                     .unwrap_or("")
                     .to_lowercase()
-                    .contains("english")
-                || (stream.language == "und" && !found_english && results.is_empty());
+                    .contains("english");
 
-            if is_eng {
+            if is_eng && !stream.is_forced {
                 found_english = true;
             }
 
@@ -1843,11 +1872,21 @@ impl SubtitleService {
                     }
                 });
 
+            let title_has_forced = stream
+                .title
+                .as_deref()
+                .map(|t| t.to_lowercase().contains("forced"))
+                .unwrap_or(false);
+            let forced_suffix = if stream.is_forced && !title_has_forced {
+                " - Forced"
+            } else {
+                ""
+            };
             let full_label = match &stream.title {
                 Some(t) if !t.is_empty() && !t.eq_ignore_ascii_case(lang_label) => {
-                    format!("{} - {} (Embedded)", lang_label, t)
+                    format!("{} - {}{} (Embedded)", lang_label, t, forced_suffix)
                 }
-                _ => format!("{} (Embedded)", lang_label),
+                _ => format!("{}{} (Embedded)", lang_label, forced_suffix),
             };
 
             results.push(SubtitleTrack {
@@ -1857,6 +1896,7 @@ impl SubtitleService {
                 lang: lang_code,
                 label: full_label,
                 default: false,
+                is_forced: stream.is_forced,
             });
         }
 
@@ -1871,17 +1911,12 @@ impl SubtitleService {
                     lang: "en".to_string(),
                     label: "English (OpenSubtitles)".to_string(),
                     default: false,
+                    is_forced: false,
                 });
             }
         }
 
-        // Mark the first English track as default
-        for t in &mut results {
-            if t.lang == "en" {
-                t.default = true;
-                break;
-            }
-        }
+        Self::mark_default_track(&mut results);
 
         results
     }

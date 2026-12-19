@@ -8,6 +8,8 @@ pub struct SubtitleTrack {
     pub lang: String,
     pub label: String,
     pub default: bool,
+    #[serde(default)]
+    pub is_forced: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,4 +31,6 @@ pub struct EmbeddedSubtitleStream {
     pub codec_name: String,
     pub language: String,
     pub title: Option<String>,
+    #[serde(default)]
+    pub is_forced: bool,
 }

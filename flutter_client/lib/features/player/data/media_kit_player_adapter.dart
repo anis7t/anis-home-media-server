@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
@@ -7,14 +8,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/player_controller_interface.dart';
 
+/// Optional hook used to wait for an external/server-extracted subtitle URL
+/// (e.g. HTTP 202/503 extraction in progress) before handing it to libmpv.
+typedef SubtitleUrlReadyPoller = Future<bool> Function(
+  String url,
+  Map<String, String>? headers,
+);
+
 /// Concrete adapter wrapping [Player] and [VideoController] behind [PlayerControllerInterface].
 class MediaKitPlayerAdapter implements PlayerControllerInterface {
   static const String prefDecoderModeKey = 'player_decoder_mode';
+  static const int _maxSubtitlePollAttempts = 12;
 
   final Player player;
+  final SubtitleUrlReadyPoller? subtitleReadyPoller;
   VideoController? _videoController;
 
   DecoderMode _decoderMode = DecoderMode.hardwareDirect;
+  late final Future<void> _decoderModeLoaded;
 
   @override
   DecoderMode get decoderMode => _decoderMode;
@@ -45,6 +56,12 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   double _subtitleDelaySeconds = 0.0;
   int _subtitlePositionPercent = 96;
 
+  PlayerSubtitleTrack? _desiredSubtitleTrack;
+  PlayerAudioTrack? _desiredAudioTrack;
+  int _openGeneration = 0;
+  int _subtitleApplySeq = 0;
+  bool _disposed = false;
+
   bool _hwdecFailed = false;
   bool _firstFrameRendered = false;
   bool _hasCompletedFirstFrameEver = false;
@@ -56,18 +73,57 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   String? _currentUrl;
   Map<String, String>? _currentHeaders;
   String? _currentExternalSubtitleUrl;
+  File? _activeTempSubtitleFile;
 
   MediaKitPlayerAdapter({
     Player? player,
     VideoController? videoController,
     DecoderMode? initialDecoderMode,
+    this.subtitleReadyPoller,
   }) : player = player ?? Player() {
     _videoController = videoController;
     if (initialDecoderMode != null) {
       _decoderMode = initialDecoderMode;
     }
-    _loadSavedDecoderMode();
+    _decoderModeLoaded = _loadSavedDecoderMode();
+    unawaited(_configureNativeSubtitleDefaults());
     _initStreams();
+  }
+
+  /// Picks the best non-forced subtitle track from [tracks], preferring
+  /// default English -> any non-forced English -> any non-forced default.
+  /// Returns `null` if no non-forced candidate qualifies.
+  static PlayerSubtitleTrack? pickBestNonForcedTrack(
+    List<PlayerSubtitleTrack> tracks,
+  ) {
+    final candidates = tracks
+        .where((t) => t.id != 'no' && t.id != 'auto' && !t.isForcedTrack)
+        .toList();
+    if (candidates.isEmpty) return null;
+    for (final t in candidates) {
+      if (t.isDefault && t.isEnglish) return t;
+    }
+    for (final t in candidates) {
+      if (t.isEnglish) return t;
+    }
+    for (final t in candidates) {
+      if (t.isDefault) return t;
+    }
+    return null;
+  }
+
+  Future<void> _configureNativeSubtitleDefaults() async {
+    try {
+      final nativePlatform = player.platform;
+      if (nativePlatform != null) {
+        // Prevent libmpv from silently auto-selecting a forced container track.
+        await (nativePlatform as dynamic).setProperty('sub-auto', 'no');
+      }
+    } catch (e) {
+      debugPrint(
+        '[MediaKitPlayerAdapter] Failed to configure native sub-auto: $e',
+      );
+    }
   }
 
   Future<void> _loadSavedDecoderMode() async {
@@ -115,9 +171,13 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       final nativePlatform = player.platform;
       if (nativePlatform != null) {
         await (nativePlatform as dynamic).setProperty('hwdec', hwdec);
-        // If actively playing or loaded, seek to current position to reinitialize decoder buffers cleanly
+        // If actively playing or loaded, re-anchor cleanly (using full HLS seek when on .m3u8)
         if (player.state.playing || player.state.position > Duration.zero) {
-          await player.seek(player.state.position);
+          if (_currentUrl != null && _currentUrl!.contains('.m3u8')) {
+            await seek(position);
+          } else {
+            await player.seek(player.state.position);
+          }
         }
       }
     } catch (e) {
@@ -141,7 +201,11 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
         await (nativePlatform as dynamic).setProperty('hwdec', 'no');
         // Trigger a seek to current position so mpv flushes decoder buffers cleanly
         if (player.state.playing || player.state.position > Duration.zero) {
-          await player.seek(player.state.position);
+          if (_currentUrl != null && _currentUrl!.contains('.m3u8')) {
+            await seek(position);
+          } else {
+            await player.seek(player.state.position);
+          }
         }
       }
     } catch (e) {
@@ -248,6 +312,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   }
 
   void _updateTracks() {
+    if (_disposed) return;
     final nativeSubs = player.state.tracks.subtitle;
     final activeSub = player.state.track.subtitle;
 
@@ -258,22 +323,49 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
 
     for (final s in nativeSubs) {
       if (s.id == 'no' || s.id == 'auto') continue;
+      final title = s.title ?? s.language ?? 'Track ${s.id}';
       subTracks.add(
         PlayerSubtitleTrack(
           id: s.id,
-          title: s.title ?? s.language ?? 'Track ${s.id}',
+          title: title,
           language: s.language,
           isExternal: s.uri,
+          isForced: PlayerSubtitleTrack.detectForced(title: title, id: s.id),
         ),
       );
     }
 
-    final currentSub = PlayerSubtitleTrack(
+    PlayerSubtitleTrack currentSub = PlayerSubtitleTrack(
       id: activeSub.id,
       title: activeSub.title ?? activeSub.language ?? activeSub.id,
       language: activeSub.language,
       isExternal: activeSub.uri,
+      isForced: PlayerSubtitleTrack.detectForced(
+        title: activeSub.title,
+        id: activeSub.id,
+      ),
     );
+
+    // Prevent stale asynchronous libmpv `track` events (e.g. reverting to
+    // `auto` while an external VTT is polling or after an explicit `no`) from
+    // overwriting the user's explicit selection.
+    final desiredSub = _desiredSubtitleTrack;
+    if (desiredSub != null) {
+      if (desiredSub.id == 'no') {
+        currentSub = PlayerSubtitleTrack.no;
+      } else if (desiredSub.effectiveUri != null) {
+        if (activeSub.uri ||
+            activeSub.id == 'auto' ||
+            activeSub.id == 'no' ||
+            activeSub.id.isEmpty ||
+            activeSub.id == desiredSub.effectiveUri) {
+          currentSub = desiredSub;
+        }
+      } else if (desiredSub.id != 'auto' &&
+          (activeSub.id == 'auto' || activeSub.id.isEmpty)) {
+        currentSub = desiredSub;
+      }
+    }
 
     final nativeAudios = player.state.tracks.audio;
     final activeAudio = player.state.track.audio;
@@ -295,12 +387,19 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       );
     }
 
-    final currentAudio = PlayerAudioTrack(
+    PlayerAudioTrack currentAudio = PlayerAudioTrack(
       id: activeAudio.id,
       title: activeAudio.title ?? activeAudio.language ?? activeAudio.id,
       language: activeAudio.language,
       channels: activeAudio.channels,
     );
+
+    final desiredAudio = _desiredAudioTrack;
+    if (desiredAudio != null &&
+        desiredAudio.id != 'auto' &&
+        (activeAudio.id == 'auto' || activeAudio.id.isEmpty)) {
+      currentAudio = desiredAudio;
+    }
 
     _trackInfo = PlayerTrackInfo(
       subtitleTracks: subTracks,
@@ -371,12 +470,17 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     String? externalSubtitleUrl,
     bool play = true,
   }) async {
+    final openGen = ++_openGeneration;
     _updateState(PlayerPlaybackState.opening);
+
+    // Ensure saved decoder mode is loaded before applying native properties.
+    await _decoderModeLoaded;
 
     // Teardown previous playback pipeline to flush hardware decoders on format/codec change
     _firstFrameTimeout?.cancel();
     _frameWatchdogSub?.cancel();
     _firstFrameRendered = false;
+    await _cleanupTempSubtitleFile();
 
     try {
       if (player.state.playing ||
@@ -389,7 +493,9 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     }
 
     _currentUrl = url;
-    _currentHeaders = headers;
+    if (headers != null) {
+      _currentHeaders = headers;
+    }
     _currentExternalSubtitleUrl = externalSubtitleUrl;
 
     final isHls = url.contains('.m3u8');
@@ -415,11 +521,11 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       }
     }
 
-    // Set mpv native start property prior to open so libmpv natively anchors the timeline
-    // For sliced HLS streams, the playlist starts directly at the target segment, so libmpv start must be none
+    // Set mpv native start & sub-auto properties prior to open
     try {
       final nativePlatform = player.platform;
       if (nativePlatform != null) {
+        await (nativePlatform as dynamic).setProperty('sub-auto', 'no');
         if (!isHls && hasStartPosition) {
           final sec = (startPosition.inMilliseconds / 1000.0).toStringAsFixed(
             3,
@@ -466,16 +572,20 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       );
     }
 
-    if (externalSubtitleUrl != null && externalSubtitleUrl.isNotEmpty) {
-      try {
-        await player.setSubtitleTrack(
-          SubtitleTrack.uri(externalSubtitleUrl, title: 'External Subtitle'),
-        );
-      } catch (e) {
-        debugPrint(
-          '[MediaKitPlayerAdapter] Failed to set external subtitle: $e',
-        );
-      }
+    if (externalSubtitleUrl != null &&
+        externalSubtitleUrl.isNotEmpty &&
+        _desiredSubtitleTrack == null) {
+      _desiredSubtitleTrack = PlayerSubtitleTrack(
+        id: externalSubtitleUrl,
+        title: 'External Subtitle',
+        isExternal: true,
+        uri: externalSubtitleUrl,
+      );
+    }
+
+    // Re-apply user-selected subtitle/audio tracks across HLS seeks & quality switches.
+    if (_desiredSubtitleTrack != null || _desiredAudioTrack != null) {
+      unawaited(_restoreDesiredTracksAfterOpen(openGen));
     }
 
     await _applyNativeSubtitleProperties();
@@ -557,28 +667,217 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   @override
   Future<void> setVolume(double volume) => player.setVolume(volume);
 
+  Future<void> _restoreDesiredTracksAfterOpen(int openGen) async {
+    if (_disposed || openGen != _openGeneration) return;
+
+    final desiredSub = _desiredSubtitleTrack;
+    final desiredAudio = _desiredAudioTrack;
+    final needsNativeTracks =
+        (desiredAudio != null &&
+            desiredAudio.id != 'auto' &&
+            desiredAudio.id != 'no') ||
+        (desiredSub != null &&
+            desiredSub.id != 'no' &&
+            desiredSub.effectiveUri == null);
+
+    if (needsNativeTracks) {
+      final alreadyHasNative =
+          player.state.tracks.subtitle.any(
+            (s) => s.id != 'no' && s.id != 'auto',
+          ) ||
+          player.state.tracks.audio.any((a) => a.id != 'no' && a.id != 'auto');
+      if (!alreadyHasNative) {
+        try {
+          await player.stream.tracks
+              .firstWhere(
+                (t) =>
+                    t.subtitle.any((s) => s.id != 'no' && s.id != 'auto') ||
+                    t.audio.any((a) => a.id != 'no' && a.id != 'auto'),
+              )
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {
+          // Timeout or stream closed — proceed with whatever tracks exist.
+        }
+      }
+    }
+
+    if (_disposed || openGen != _openGeneration) return;
+
+    // Restore explicit audio track if set.
+    final activeDesiredAudio = _desiredAudioTrack;
+    if (activeDesiredAudio != null && activeDesiredAudio.id != 'auto') {
+      await _applyAudioTrackInternal(activeDesiredAudio);
+    }
+
+    // Restore explicit subtitle track if set.
+    final activeDesiredSub = _desiredSubtitleTrack;
+    if (activeDesiredSub != null) {
+      await _applySubtitleTrackInternal(activeDesiredSub, ++_subtitleApplySeq);
+    }
+  }
+
+  Future<void> _cleanupTempSubtitleFile() async {
+    final prev = _activeTempSubtitleFile;
+    _activeTempSubtitleFile = null;
+    if (prev != null) {
+      try {
+        if (await prev.exists()) {
+          await prev.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Polls an HTTP(S) subtitle URL when the server returns `202 Accepted` or
+  /// `503 Service Unavailable` (on-demand embedded subtitle extraction), and
+  /// downloads the `200 OK` WebVTT payload to a local temp `.vtt` file so
+  /// `libmpv` does not need to re-authenticate or follow redirects.
+  Future<String?> _prepareExternalSubtitleUri(
+    String url,
+    Map<String, String>? headers,
+    int applySeq,
+  ) async {
+    if (subtitleReadyPoller != null) {
+      final ready = await subtitleReadyPoller!(url, headers);
+      return ready ? url : null;
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return url;
+    }
+
+    final client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 10);
+    try {
+      for (int attempt = 0; attempt < _maxSubtitlePollAttempts; attempt++) {
+        if (_disposed || applySeq != _subtitleApplySeq) return null;
+        try {
+          final request = await client.getUrl(uri);
+          headers?.forEach((k, v) => request.headers.set(k, v));
+          final response = await request.close();
+          if (response.statusCode == 200) {
+            final bytes = await response.fold<List<int>>(
+              <int>[],
+              (acc, chunk) => acc..addAll(chunk),
+            );
+            if (_disposed || applySeq != _subtitleApplySeq) return null;
+            if (bytes.isEmpty) return null;
+            await _cleanupTempSubtitleFile();
+            final tempFile = File(
+              '${Directory.systemTemp.path}${Platform.pathSeparator}'
+              'ms_sub_${identityHashCode(this)}_$applySeq.vtt',
+            );
+            await tempFile.writeAsBytes(bytes, flush: true);
+            _activeTempSubtitleFile = tempFile;
+            return tempFile.uri.toString();
+          }
+          await response.drain<void>();
+          if (response.statusCode == 202 || response.statusCode == 503) {
+            final retryHeader = response.headers.value('retry-after');
+            final parsedSec = int.tryParse(retryHeader ?? '');
+            final waitMs = parsedSec != null
+                ? (parsedSec.clamp(1, 4) * 1000)
+                : 1500;
+            await Future<void>.delayed(Duration(milliseconds: waitMs));
+            continue;
+          }
+          // Non-retryable HTTP status (e.g. 404/401)
+          return null;
+        } catch (e) {
+          debugPrint(
+            '[MediaKitPlayerAdapter] Subtitle poll attempt ${attempt + 1} failed: $e',
+          );
+          if (attempt + 1 < _maxSubtitlePollAttempts) {
+            await Future<void>.delayed(const Duration(milliseconds: 1000));
+          }
+        }
+      }
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   @override
   Future<void> setSubtitleTrack(PlayerSubtitleTrack track) async {
-    if (track.id == 'no') {
-      await player.setSubtitleTrack(SubtitleTrack.no());
-    } else if (track.id == 'auto') {
-      await player.setSubtitleTrack(SubtitleTrack.auto());
-    } else if (track.isExternal) {
-      await player.setSubtitleTrack(
-        SubtitleTrack.uri(track.id, title: track.title),
-      );
-    } else {
-      final nativeSub = player.state.tracks.subtitle.firstWhere(
-        (s) => s.id == track.id,
-        orElse: () => SubtitleTrack.auto(),
-      );
-      await player.setSubtitleTrack(nativeSub);
-    }
-    _updateTracks();
-    if (track.isExternal || track.id == 'no' || track.id == 'auto') {
-      _trackInfo = _trackInfo.copyWith(currentSubtitleTrack: track);
+    _desiredSubtitleTrack = track;
+    final applySeq = ++_subtitleApplySeq;
+
+    // Reflect the user's pick immediately in _trackInfo so UI never flickers.
+    _trackInfo = _trackInfo.copyWith(currentSubtitleTrack: track);
+    if (!_disposed) {
       _tracksController.add(_trackInfo);
     }
+
+    await _applySubtitleTrackInternal(track, applySeq);
+  }
+
+  Future<void> _applySubtitleTrackInternal(
+    PlayerSubtitleTrack track,
+    int applySeq,
+  ) async {
+    if (_disposed || applySeq != _subtitleApplySeq) return;
+
+    if (track.id == 'no') {
+      await _cleanupTempSubtitleFile();
+      await player.setSubtitleTrack(SubtitleTrack.no());
+    } else if (track.id == 'auto') {
+      final best = pickBestNonForcedTrack(_trackInfo.subtitleTracks);
+      if (best != null && best.effectiveUri != null) {
+        await _applySubtitleTrackInternal(best, applySeq);
+        return;
+      } else if (best != null) {
+        final nativeBest = player.state.tracks.subtitle
+            .where((s) => s.id == best.id)
+            .firstOrNull;
+        await player.setSubtitleTrack(nativeBest ?? SubtitleTrack.no());
+      } else {
+        await player.setSubtitleTrack(SubtitleTrack.no());
+      }
+    } else if (track.effectiveUri != null) {
+      final url = track.effectiveUri!;
+      final resolvedUri = await _prepareExternalSubtitleUri(
+        url,
+        _currentHeaders,
+        applySeq,
+      );
+      if (_disposed || applySeq != _subtitleApplySeq) return;
+      if (resolvedUri == null) {
+        debugPrint(
+          '[MediaKitPlayerAdapter] Subtitle URL did not become ready: $url',
+        );
+        return;
+      }
+      await player.setSubtitleTrack(
+        SubtitleTrack.uri(
+          resolvedUri,
+          title: track.title,
+          language: track.language,
+        ),
+      );
+    } else {
+      SubtitleTrack? matched = player.state.tracks.subtitle
+          .where((s) => s.id == track.id)
+          .firstOrNull;
+      if (matched == null &&
+          track.language != null &&
+          track.language!.isNotEmpty) {
+        final targetLang = track.language!.toLowerCase();
+        matched = player.state.tracks.subtitle
+            .where(
+              (s) =>
+                  s.id != 'no' &&
+                  s.id != 'auto' &&
+                  (s.language ?? '').toLowerCase() == targetLang &&
+                  !PlayerSubtitleTrack.detectForced(title: s.title, id: s.id),
+            )
+            .firstOrNull;
+      }
+      await player.setSubtitleTrack(matched ?? SubtitleTrack.no());
+    }
+
+    if (_disposed || applySeq != _subtitleApplySeq) return;
+    _updateTracks();
     await _applyNativeSubtitleProperties();
   }
 
@@ -641,16 +940,38 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
 
   @override
   Future<void> setAudioTrack(PlayerAudioTrack track) async {
+    _desiredAudioTrack = track;
+    _trackInfo = _trackInfo.copyWith(currentAudioTrack: track);
+    if (!_disposed) {
+      _tracksController.add(_trackInfo);
+    }
+    await _applyAudioTrackInternal(track);
+  }
+
+  Future<void> _applyAudioTrackInternal(PlayerAudioTrack track) async {
+    if (_disposed) return;
     if (track.id == 'no') {
       await player.setAudioTrack(AudioTrack.no());
     } else if (track.id == 'auto') {
       await player.setAudioTrack(AudioTrack.auto());
     } else {
-      final nativeAudio = player.state.tracks.audio.firstWhere(
-        (a) => a.id == track.id,
-        orElse: () => AudioTrack.auto(),
-      );
-      await player.setAudioTrack(nativeAudio);
+      AudioTrack? nativeAudio = player.state.tracks.audio
+          .where((a) => a.id == track.id)
+          .firstOrNull;
+      if (nativeAudio == null &&
+          track.language != null &&
+          track.language!.isNotEmpty) {
+        final targetLang = track.language!.toLowerCase();
+        nativeAudio = player.state.tracks.audio
+            .where(
+              (a) =>
+                  a.id != 'no' &&
+                  a.id != 'auto' &&
+                  (a.language ?? '').toLowerCase() == targetLang,
+            )
+            .firstOrNull;
+      }
+      await player.setAudioTrack(nativeAudio ?? AudioTrack.auto());
     }
     _updateTracks();
   }
@@ -663,8 +984,12 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
+    _subtitleApplySeq++;
+    _openGeneration++;
     _firstFrameTimeout?.cancel();
     _frameWatchdogSub?.cancel();
+    unawaited(_cleanupTempSubtitleFile());
     for (final s in _subscriptions) {
       await s.cancel();
     }

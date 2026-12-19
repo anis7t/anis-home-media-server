@@ -237,5 +237,99 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'didUpdateWidget syncs subtitle and decoder selections when parent props update',
+      (tester) async {
+        var activeSub = PlayerSubtitleTrack.no;
+        var activeDecoder = DecoderMode.hardwareDirect;
+        late StateSetter outerSetState;
+
+        const englishSub = PlayerSubtitleTrack(
+          id: 'embed:2',
+          title: 'English (Full)',
+          language: 'en',
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    outerSetState = setState;
+                    return PlayerSettingsSheet(
+                      currentFit: BoxFit.contain,
+                      onFitSelected: (_) {},
+                      audioTracks: audioTracks,
+                      currentAudioTrack: audioTracks.first,
+                      onAudioTrackSelected: (_) {},
+                      subtitleTracks: const [
+                        PlayerSubtitleTrack.no,
+                        englishSub,
+                      ],
+                      currentSubtitleTrack: activeSub,
+                      onSubtitleTrackSelected: (_) {},
+                      currentDecoderMode: activeDecoder,
+                      onDecoderModeSelected: (_) {},
+                      title: 'Dune Part Two (2024)',
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Off'), findsWidgets);
+
+        outerSetState(() {
+          activeSub = englishSub;
+          activeDecoder = DecoderMode.software;
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.text('English (Full)'), findsOneWidget);
+        expect(find.text(DecoderMode.software.settingsBadge), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'D-pad drill-down transfers focus into Decoder Mode and back to root',
+      (tester) async {
+        await tester.pumpWidget(buildSheet());
+        await tester.pumpAndSettle();
+
+        // Root initially has focus on a TvFocusable item (Aspect Ratio)
+        final initialFocus = FocusManager.instance.primaryFocus;
+        expect(initialFocus, isNotNull);
+
+        // Navigate down to Decoder Mode (3 steps down from Aspect Ratio)
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+
+        expect(find.text('HW-DIRECT'), findsOneWidget);
+        final decoderFocus = FocusManager.instance.primaryFocus;
+        expect(decoderFocus, isNotNull);
+        expect(decoderFocus?.debugLabel, 'settings_level_initial');
+
+        // Go back to root via Back/Escape -> focus should return to Decoder Mode row
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Player Settings'), findsOneWidget);
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'root_decoderMode',
+        );
+      },
+    );
   });
 }

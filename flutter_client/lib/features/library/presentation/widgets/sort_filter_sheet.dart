@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/widgets/tv_focusable.dart';
 import '../controllers/library_controller.dart';
 
 /// Modal bottom sheet for customizing library sorting and filtering.
@@ -28,137 +29,142 @@ class SortFilterSheet extends ConsumerWidget {
     final genres = state.availableGenres;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
 
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      decoration: const BoxDecoration(
-        color: Color(0xFF141822),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 1)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Drag handle pill
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
+    return FocusScope(
+      autofocus: true,
+      child: Container(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        decoration: const BoxDecoration(
+          color: Color(0xFF141822),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 1)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Drag handle pill
+              Center(
+                child: Container(
+                  margin: const EdgeInsets.only(top: 10, bottom: 8),
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
 
-            // Header Bar
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.filter_list_rounded,
-                    color: AppColors.brandRed,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'Sort & Filter',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  if (state.hasActiveFilters) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.brandRed,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '${state.activeFilterCount}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const Spacer(),
-                  if (state.hasActiveFilters)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                      ),
-                      onPressed: () => notifier.resetFilters(),
-                      child: const Text(
-                        'Reset All',
-                        style: TextStyle(
-                          color: AppColors.brandRedLight,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white70,
+              // Header Bar
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.filter_list_rounded,
+                      color: AppColors.brandRed,
                       size: 20,
                     ),
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
+                    const SizedBox(width: 10),
+                    const Text(
+                      'Sort & Filter',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(color: Color(0x1FFFFFFF), height: 1),
-
-            // Scrollable Content
-            Flexible(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Section 1: Watch Status
-                    _buildSectionHeader('Watch Status'),
-                    const SizedBox(height: 8),
-                    _buildWatchStatusFilter(state, notifier),
-                    const SizedBox(height: 20),
-
-                    // Section 2: Genres
-                    if (genres.isNotEmpty) ...[
-                      _buildSectionHeader('Genre'),
-                      const SizedBox(height: 8),
-                      _buildGenreFilter(state, notifier, genres),
-                      const SizedBox(height: 20),
+                    if (state.hasActiveFilters) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.brandRed,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${state.activeFilterCount}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ],
-
-                    // Section 3: Sort Options
-                    _buildSectionHeader('Sort By'),
-                    const SizedBox(height: 8),
-                    _buildSortOptions(state, notifier),
+                    const Spacer(),
+                    if (state.hasActiveFilters)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () => notifier.resetFilters(),
+                        child: const Text(
+                          'Reset All',
+                          style: TextStyle(
+                            color: AppColors.brandRedLight,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ExcludeFocus(
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
+                          size: 20,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-          ],
+              const Divider(color: Color(0x1FFFFFFF), height: 1),
+
+              // Scrollable Content
+              Flexible(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Section 1: Watch Status
+                      _buildSectionHeader('Watch Status'),
+                      const SizedBox(height: 8),
+                      _buildWatchStatusFilter(state, notifier),
+                      const SizedBox(height: 20),
+
+                      // Section 2: Genres
+                      if (genres.isNotEmpty) ...[
+                        _buildSectionHeader('Genre'),
+                        const SizedBox(height: 8),
+                        _buildGenreFilter(state, notifier, genres),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Section 3: Sort Options
+                      _buildSectionHeader('Sort By'),
+                      const SizedBox(height: 8),
+                      _buildSortOptions(state, notifier),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -235,33 +241,40 @@ class SortFilterSheet extends ConsumerWidget {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
+    return TvFocusable(
+      borderRadius: BorderRadius.circular(20),
+      onPressed: onTap,
+      builder: (context, isFocused, child) {
+        return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: isSelected
-                ? AppColors.brandRed.withValues(alpha: 0.20)
-                : AppColors.surfaceElevated,
+            color: isFocused
+                ? const Color(0x33FF334B)
+                : (isSelected
+                      ? AppColors.brandRed.withValues(alpha: 0.20)
+                      : AppColors.surfaceElevated),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: isSelected ? AppColors.brandRed : AppColors.borderSubtle,
-              width: 1,
+              color: isFocused || isSelected
+                  ? AppColors.brandRed
+                  : AppColors.borderSubtle,
+              width: isFocused ? 2.0 : 1.0,
             ),
           ),
           child: Text(
             label,
             style: TextStyle(
-              color: isSelected ? Colors.white : AppColors.textSecondary,
+              color: isSelected || isFocused
+                  ? Colors.white
+                  : AppColors.textSecondary,
               fontSize: 13,
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              fontWeight: isSelected || isFocused
+                  ? FontWeight.w600
+                  : FontWeight.w500,
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -291,31 +304,36 @@ class SortFilterSheet extends ConsumerWidget {
     return Column(
       children: options.map((opt) {
         final isSelected = state.sortOption == opt.$1;
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => notifier.setSortOption(opt.$1),
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
+        return TvFocusable(
+          autofocus: isSelected,
+          borderRadius: BorderRadius.circular(10),
+          onPressed: () => notifier.setSortOption(opt.$1),
+          builder: (context, isFocused, child) {
+            return Container(
               height: 48,
+              margin: const EdgeInsets.symmetric(vertical: 2),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: isSelected
-                    ? AppColors.surfaceElevated
-                    : Colors.transparent,
+                color: isFocused
+                    ? const Color(0x33FF334B)
+                    : (isSelected
+                          ? AppColors.surfaceElevated
+                          : Colors.transparent),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: isSelected
-                      ? AppColors.brandRed.withValues(alpha: 0.4)
-                      : Colors.transparent,
-                  width: 1,
+                  color: isFocused
+                      ? AppColors.brandRed
+                      : (isSelected
+                            ? AppColors.brandRed.withValues(alpha: 0.4)
+                            : Colors.transparent),
+                  width: isFocused ? 2.0 : 1.0,
                 ),
               ),
               child: Row(
                 children: [
                   Icon(
                     opt.$3,
-                    color: isSelected
+                    color: isSelected || isFocused
                         ? AppColors.brandRed
                         : AppColors.textMuted,
                     size: 18,
@@ -325,11 +343,11 @@ class SortFilterSheet extends ConsumerWidget {
                     child: Text(
                       opt.$2,
                       style: TextStyle(
-                        color: isSelected
+                        color: isSelected || isFocused
                             ? Colors.white
                             : AppColors.textPrimary,
                         fontSize: 13.5,
-                        fontWeight: isSelected
+                        fontWeight: isSelected || isFocused
                             ? FontWeight.w600
                             : FontWeight.normal,
                       ),
@@ -343,8 +361,8 @@ class SortFilterSheet extends ConsumerWidget {
                     ),
                 ],
               ),
-            ),
-          ),
+            );
+          },
         );
       }).toList(),
     );

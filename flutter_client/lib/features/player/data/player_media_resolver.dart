@@ -224,19 +224,30 @@ class PlayerMediaResolver {
       final sidecars = <PlayerSubtitleTrack>[];
       for (final item in rawTracks) {
         if (item is Map) {
+          final rawId = (item['id'] as String? ?? '').trim();
           final src = item['src'] as String? ?? '';
           final label =
               item['label'] as String? ?? item['name'] as String? ?? 'Subtitle';
           final lang = item['lang'] as String?;
           final isDefault = item['default'] == true;
           final fullUrl = src.startsWith('http') ? src : '$serverOrigin$src';
+          final effectiveId = rawId.isNotEmpty ? rawId : fullUrl;
+          final isServerEmbedded = effectiveId.startsWith('embed:');
+          final isForced = PlayerSubtitleTrack.detectForced(
+            isForcedFlag: item['is_forced'] == true,
+            title: label,
+            id: effectiveId,
+            uri: fullUrl,
+          );
           sidecars.add(
             PlayerSubtitleTrack(
-              id: fullUrl,
+              id: effectiveId,
               title: label,
               language: lang,
-              isExternal: true,
-              isDefault: isDefault,
+              isExternal: !isServerEmbedded,
+              isDefault: isDefault && !isForced,
+              isForced: isForced,
+              uri: fullUrl,
             ),
           );
         }

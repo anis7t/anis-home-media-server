@@ -935,3 +935,271 @@ async fn test_embedded_subtitle_nonblocking_in_progress_and_http_serving() {
     assert_eq!(body.matches("WEBVTT").count(), 1);
     assert!(body.contains("English embedded cue"));
 }
+
+#[test]
+fn test_is_forced_label_and_mark_default_track() {
+    use media_server_api::models::subtitle::SubtitleTrack;
+
+    assert!(SubtitleService::is_forced_label("movie_forced_en"));
+    assert!(SubtitleService::is_forced_label("English Forced"));
+    assert!(SubtitleService::is_forced_label("Signs & Songs"));
+    assert!(SubtitleService::is_forced_label("eng.signs"));
+    assert!(!SubtitleService::is_forced_label("enforced"));
+    assert!(!SubtitleService::is_forced_label("designs"));
+    assert!(!SubtitleService::is_forced_label("English (Local)"));
+
+    let mut tracks = vec![
+        SubtitleTrack {
+            id: "es".to_string(),
+            name: "es.srt".to_string(),
+            src: "/subtitles/m.mkv/es.srt".to_string(),
+            lang: "es".to_string(),
+            label: "Spanish (Local)".to_string(),
+            default: true,
+            is_forced: false,
+        },
+        SubtitleTrack {
+            id: "en-forced".to_string(),
+            name: "m.en.forced.srt".to_string(),
+            src: "/subtitles/m.mkv/m.en.forced.srt".to_string(),
+            lang: "en".to_string(),
+            label: "English - Forced (Local)".to_string(),
+            default: true,
+            is_forced: true,
+        },
+        SubtitleTrack {
+            id: "en-full".to_string(),
+            name: "m.en.srt".to_string(),
+            src: "/subtitles/m.mkv/m.en.srt".to_string(),
+            lang: "en".to_string(),
+            label: "English (Local)".to_string(),
+            default: false,
+            is_forced: false,
+        },
+    ];
+    SubtitleService::mark_default_track(&mut tracks);
+    assert!(!tracks[0].default);
+    assert!(!tracks[1].default);
+    assert!(tracks[2].default);
+
+    let mut forced_only = vec![
+        tracks[1].clone(),
+        SubtitleTrack {
+            id: "und".to_string(),
+            name: "und.vtt".to_string(),
+            src: "/subtitles/embedded/m.mkv/2.vtt".to_string(),
+            lang: "und".to_string(),
+            label: "Subtitles (Embedded)".to_string(),
+            default: true,
+            is_forced: false,
+        },
+    ];
+    SubtitleService::mark_default_track(&mut forced_only);
+    assert!(forced_only.iter().all(|t| !t.default));
+}
+
+#[tokio::test]
+async fn test_has_english_subtitles_ignores_forced_sidecar() {
+    let dir = SubtitleTestDir::new("forced_sidecar");
+    let roots = vec![dir.path().to_path_buf()];
+    let cache_dir = dir.path().join("cache");
+    fs::create_dir_all(&cache_dir).unwrap();
+
+    let video_path = dir.path().join("Cinema.mkv");
+    fs::write(&video_path, vec![0u8; 150 * 1024]).unwrap();
+
+    let forced_sidecar = dir.path().join("Cinema.en.forced.srt");
+    fs::write(
+        &forced_sidecar,
+        "1\n00:00:01,000 --> 00:00:03,000\nThis is a forced sign translation for the movie.\n",
+    )
+    .unwrap();
+
+    let listed = SubtitleService::list_tracks(&video_path, "Cinema.mkv", &roots);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].lang, "en");
+    assert!(listed[0].is_forced);
+    assert!(!listed[0].default);
+    assert!(listed[0].label.contains("Forced (Local)"));
+
+    assert!(
+        !SubtitleService::has_english_subtitles(&video_path, "Cinema.mkv", &roots, &cache_dir)
+            .await
+    );
+}
+
+#[tokio::test]
+async fn test_forced_embedded_disposition_and_und_not_promoted() {
+    use sha2::{Digest, Sha256};
+
+    let dir = SubtitleTestDir::new("forced_embed");
+    let roots = vec![dir.path().to_path_buf()];
+    let cache_dir = dir.path().join("cache");
+    fs::create_dir_all(&cache_dir).unwrap();
+
+    let forced_srt = dir.path().join("forced.srt");
+    let full_srt = dir.path().join("full.srt");
+    let und_srt = dir.path().join("und.srt");
+    let mixed_mkv = dir.path().join("mixed_forced.mkv");
+    let forced_only_mkv = dir.path().join("forced_only.mkv");
+
+    fs::write(&forced_srt, "1\n00:00:00,200 --> 00:00:01,000\n[SIGN]\n").unwrap();
+    fs::write(
+        &full_srt,
+        "1\n00:00:00,200 --> 00:00:01,000\nFull English line\n",
+    )
+    .unwrap();
+    fs::write(&und_srt, "1\n00:00:00,200 --> 00:00:01,000\nUnknown line\n").unwrap();
+
+    let status_mixed = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1:size=160x120:rate=24",
+            "-i",
+            forced_srt.to_str().unwrap(),
+            "-i",
+            full_srt.to_str().unwrap(),
+            "-i",
+            und_srt.to_str().unwrap(),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:0",
+            "-map",
+            "2:0",
+            "-map",
+            "3:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:s:0",
+            "subrip",
+            "-metadata:s:s:0",
+            "language=eng",
+            "-disposition:s:0",
+            "forced",
+            "-c:s:1",
+            "subrip",
+            "-metadata:s:s:1",
+            "language=eng",
+            "-metadata:s:s:1",
+            "title=Full English",
+            "-c:s:2",
+            "subrip",
+            "-metadata:s:s:2",
+            "language=und",
+            mixed_mkv.to_str().unwrap(),
+        ])
+        .status()
+        .expect("Failed to invoke ffmpeg for mixed forced MKV fixture");
+    assert!(status_mixed.success());
+
+    let probed = SubtitleService::probe_embedded_subtitles(&mixed_mkv).await;
+    assert_eq!(probed.len(), 3);
+    assert!(probed[0].is_forced);
+    assert!(!probed[1].is_forced);
+    assert!(!probed[2].is_forced);
+
+    let tracks = SubtitleService::list_tracks_async(
+        &mixed_mkv,
+        "mixed_forced.mkv",
+        &roots,
+        &cache_dir,
+        Some("Mixed"),
+    )
+    .await;
+    assert_eq!(tracks.len(), 3);
+    assert!(tracks[0].is_forced);
+    assert!(!tracks[0].default);
+    assert!(tracks[0].label.contains("Forced"));
+    assert!(!tracks[1].is_forced);
+    assert!(tracks[1].default);
+    assert_eq!(tracks[2].lang, "und");
+    assert!(!tracks[2].default);
+
+    // Build MKV with only a forced English track + an undetermined track.
+    let status_only = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1:size=160x120:rate=24",
+            "-i",
+            forced_srt.to_str().unwrap(),
+            "-i",
+            und_srt.to_str().unwrap(),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:0",
+            "-map",
+            "2:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:s:0",
+            "subrip",
+            "-metadata:s:s:0",
+            "language=eng",
+            "-metadata:s:s:0",
+            "title=Signs & Songs",
+            "-c:s:1",
+            "subrip",
+            "-metadata:s:s:1",
+            "language=und",
+            forced_only_mkv.to_str().unwrap(),
+        ])
+        .status()
+        .expect("Failed to invoke ffmpeg for forced-only MKV fixture");
+    assert!(status_only.success());
+
+    // Add negative-match marker so list_tracks_async does not hit OpenSubtitles.
+    let meta = fs::metadata(&forced_only_mkv).unwrap();
+    let path_str = forced_only_mkv.to_string_lossy();
+    let clean_path = path_str.strip_prefix(r"\\?\").unwrap_or(&path_str);
+    let stamp = format!("{}:{}", clean_path, meta.len());
+    let mut hasher = Sha256::new();
+    hasher.update(stamp.as_bytes());
+    let short_hash = &hex::encode(hasher.finalize())[..16];
+    let online_dir = cache_dir.join("subtitles").join("online");
+    fs::create_dir_all(&online_dir).unwrap();
+    fs::write(
+        online_dir.join(format!("{}.nomatch", short_hash)),
+        b"no_match",
+    )
+    .unwrap();
+
+    assert!(
+        !SubtitleService::has_english_subtitles(
+            &forced_only_mkv,
+            "forced_only.mkv",
+            &roots,
+            &cache_dir
+        )
+        .await
+    );
+
+    let forced_only_tracks = SubtitleService::list_tracks_async(
+        &forced_only_mkv,
+        "forced_only.mkv",
+        &roots,
+        &cache_dir,
+        Some("Forced Only"),
+    )
+    .await;
+    assert_eq!(forced_only_tracks.len(), 2);
+    assert!(forced_only_tracks[0].is_forced);
+    assert!(forced_only_tracks[0].label.contains("Forced"));
+    assert_eq!(forced_only_tracks[1].lang, "und");
+    assert!(forced_only_tracks.iter().all(|t| !t.default));
+}

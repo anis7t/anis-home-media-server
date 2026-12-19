@@ -846,6 +846,27 @@ resource "aws_iam_role_policy" "github_ecr_push" {
           "ecr:UploadLayerPart"
         ]
         Resource = [aws_ecr_repository.api.arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:PutParameter"]
+        Resource = [aws_ssm_parameter.image_ref.arn]
+      },
+      {
+        Effect = "Allow"
+        Action = ["ssm:SendCommand"]
+        Resource = [
+          aws_instance.api.arn,
+          "arn:aws:ssm:${var.aws_region}::document/AWS-RunShellScript"
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ssm:GetCommandInvocation",
+          "ec2:DescribeInstances"
+        ]
+        Resource = ["*"]
       }
     ]
   })

@@ -144,225 +144,252 @@ class _TranscodeGateDialogState extends ConsumerState<TranscodeGateDialog> {
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: Container(
-        width: 480,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceElevated,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.borderMedium, width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.75),
-              blurRadius: 32,
-              spreadRadius: 4,
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header
-            Row(
-              children: [
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: _isReady
-                        ? AppColors.statusSuccess
-                        : AppColors.brandRed,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _isReady
-                        ? '✓ Transcoding Complete'
-                        : 'Full Transcode Required',
-                    style: AppTypography.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+      child: FocusScope(
+        autofocus: true,
+        child: Container(
+          width: 480,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceElevated,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.borderMedium, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.75),
+                blurRadius: 32,
+                spreadRadius: 4,
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Header
+              Row(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: _isReady
+                          ? AppColors.statusSuccess
+                          : AppColors.brandRed,
+                      shape: BoxShape.circle,
                     ),
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: AppColors.textMuted,
-                    size: 20,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                  tooltip: 'Close',
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Description
-            Text(
-              _isReady
-                  ? 'Dual-GPU conversion is complete! You can now start streaming with full seek support.'
-                  : 'This title requires 100% complete transcoding before streaming begins. Dual-GPU conversion is running.',
-              style: AppTypography.bodyMedium.copyWith(
-                color: AppColors.textSecondary,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 18),
-
-            // Telemetry Card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.04),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.borderSubtle),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        _isReady
-                            ? '✓ Transcode Ready'
-                            : '⚡ Dual-GPU Transcoding',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
-                        ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _isReady
+                          ? '✓ Transcoding Complete'
+                          : 'Full Transcode Required',
+                      style: AppTypography.titleMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
                       ),
-                      Text(
-                        '${_percent.toStringAsFixed(1)}%',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: _isReady
+                    ),
+                  ),
+                  ExcludeFocus(
+                    child: IconButton(
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: AppColors.textMuted,
+                        size: 20,
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
+                      tooltip: 'Close',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Description
+              Text(
+                _isReady
+                    ? 'Dual-GPU conversion is complete! You can now start streaming with full seek support.'
+                    : 'This title requires 100% complete transcoding before streaming begins. Dual-GPU conversion is running.',
+                style: AppTypography.bodyMedium.copyWith(
+                  color: AppColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 18),
+
+              // Telemetry Card
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.borderSubtle),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _isReady
+                              ? '✓ Transcode Ready'
+                              : '⚡ Dual-GPU Transcoding',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          '${_percent.toStringAsFixed(1)}%',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: _isReady
+                                ? AppColors.statusSuccess
+                                : AppColors.brandRed,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Progress Bar
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: _percent / 100.0,
+                        minHeight: 7,
+                        backgroundColor: Colors.white12,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          _isReady
                               ? AppColors.statusSuccess
                               : AppColors.brandRed,
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Progress Bar
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: _percent / 100.0,
-                      minHeight: 7,
-                      backgroundColor: Colors.white12,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        _isReady ? AppColors.statusSuccess : AppColors.brandRed,
-                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
+                    const SizedBox(height: 10),
 
-                  // Telemetry meta
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        _timeStr,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      if (_speed.isNotEmpty)
-                        Text(
-                          _speed,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.brandRedLight,
+                    // Telemetry meta
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _timeStr,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textMuted,
+                            ),
                           ),
                         ),
-                      Text(
-                        _eta,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
+                        if (_speed.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            _speed,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.brandRedLight,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            _eta,
+                            textAlign: TextAlign.right,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-
-            // Action Buttons
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TvFocusable(
-                  borderRadius: BorderRadius.circular(8),
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.textSecondary,
-                      side: const BorderSide(color: AppColors.borderMedium),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
+                      ],
                     ),
-                    child: const Text('Wait in Background'),
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 12),
+              ),
+              const SizedBox(height: 22),
 
-                TvFocusable(
-                  borderRadius: BorderRadius.circular(8),
-                  autofocus: isTv && _isReady,
-                  onPressed: _isReady
-                      ? () {
-                          Navigator.of(context).pop();
-                          widget.onPlayReady();
-                        }
-                      : null,
-                  child: ElevatedButton(
+              // Action Buttons
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  TvFocusable(
+                    borderRadius: BorderRadius.circular(8),
+                    autofocus: isTv && !_isReady,
+                    onPressed: () => Navigator.of(context).pop(),
+                    builder: (context, isFocused, child) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isFocused
+                              ? const Color(0x33FF334B)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isFocused
+                                ? AppColors.brandRed
+                                : AppColors.borderMedium,
+                            width: isFocused ? 2.0 : 1.0,
+                          ),
+                        ),
+                        child: const Text(
+                          'Wait in Background',
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+
+                  TvFocusable(
                     key: const ValueKey('transcode_gate_play_btn'),
+                    borderRadius: BorderRadius.circular(8),
+                    autofocus: isTv && _isReady,
                     onPressed: _isReady
                         ? () {
                             Navigator.of(context).pop();
                             widget.onPlayReady();
                           }
                         : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _isReady
-                          ? AppColors.brandRed
-                          : Colors.white12,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: Colors.white10,
-                      disabledForegroundColor: Colors.white38,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                    ),
-                    child: Text(
-                      _isReady ? '▶ Play Now' : 'Waiting for 100%...',
-                    ),
+                    builder: (context, isFocused, child) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _isReady ? AppColors.brandRed : Colors.white10,
+                          borderRadius: BorderRadius.circular(8),
+                          border: isFocused
+                              ? Border.all(color: Colors.white, width: 2.0)
+                              : null,
+                        ),
+                        child: Text(
+                          _isReady ? '▶ Play Now' : 'Waiting for 100%...',
+                          style: TextStyle(
+                            color: _isReady ? Colors.white : Colors.white38,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

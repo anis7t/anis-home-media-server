@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/widgets/tv_focusable.dart';
 import '../../domain/playback_mode.dart';
 
 /// Top brand header shown above the video player in mobile portrait view.
@@ -136,116 +137,144 @@ class PlayerDetailsPanel extends StatelessWidget {
       isScrollControlled: true,
       builder: (ctx) {
         final textCtrl = TextEditingController(text: serverOrigin);
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.dns_rounded,
-                        color: AppColors.brandRedLight,
-                        size: 20,
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Server Connection',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+        return FocusScope(
+          autofocus: true,
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 20,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.dns_rounded,
+                          color: AppColors.brandRedLight,
+                          size: 20,
                         ),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close,
-                      color: AppColors.textMuted,
-                      size: 20,
+                        SizedBox(width: 8),
+                        Text(
+                          'Server Connection',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: textCtrl,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-                decoration: InputDecoration(
-                  labelText: 'Active Server URL',
-                  labelStyle: const TextStyle(color: AppColors.textSecondary),
-                  prefixIcon: const Icon(
-                    Icons.link,
-                    color: AppColors.textMuted,
-                    size: 18,
-                  ),
-                  filled: true,
-                  fillColor: AppColors.surfaceElevated,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: AppColors.borderSubtle),
+                    ExcludeFocus(
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.close,
+                          color: AppColors.textMuted,
+                          size: 20,
+                        ),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: textCtrl,
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                  decoration: InputDecoration(
+                    labelText: 'Active Server URL',
+                    labelStyle: const TextStyle(color: AppColors.textSecondary),
+                    prefixIcon: const Icon(
+                      Icons.link,
+                      color: AppColors.textMuted,
+                      size: 18,
+                    ),
+                    filled: true,
+                    fillColor: AppColors.surfaceElevated,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: AppColors.borderSubtle,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Quick Presets:',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  _buildPresetChip(
-                    'LAN (192.168.1.16)',
-                    'http://192.168.1.16:8000',
-                    textCtrl,
-                  ),
-                  _buildPresetChip(
-                    'WAN (Cloudflare)',
-                    'https://media.anisparvez.in',
-                    textCtrl,
-                  ),
-                  _buildPresetChip(
-                    'Localhost',
-                    'http://127.0.0.1:8000',
-                    textCtrl,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: () async {
-                  final newUrl = textCtrl.text.trim();
-                  if (newUrl.isNotEmpty) {
-                    await onServerUrlChanged(newUrl);
-                  }
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brandRed,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Quick Presets:',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
                 ),
-                icon: const Icon(Icons.save_rounded, size: 18),
-                label: const Text('Save Active Server'),
-              ),
-            ],
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _buildPresetChip(
+                      'LAN (192.168.1.16)',
+                      'http://192.168.1.16:8000',
+                      textCtrl,
+                    ),
+                    _buildPresetChip(
+                      'WAN (Cloudflare)',
+                      'https://media.anisparvez.in',
+                      textCtrl,
+                    ),
+                    _buildPresetChip(
+                      'Localhost',
+                      'http://127.0.0.1:8000',
+                      textCtrl,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TvFocusable(
+                  borderRadius: BorderRadius.circular(10),
+                  onPressed: () async {
+                    final newUrl = textCtrl.text.trim();
+                    if (newUrl.isNotEmpty) {
+                      await onServerUrlChanged(newUrl);
+                    }
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                  builder: (context, isFocused, child) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.brandRed,
+                        borderRadius: BorderRadius.circular(10),
+                        border: isFocused
+                            ? Border.all(color: Colors.white, width: 2.0)
+                            : null,
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.save_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Save Active Server',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -335,51 +364,58 @@ class PlayerDetailsPanel extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 // Server URL Chip (Interactive)
-                InkWell(
-                  onTap: () => _showServerUrlBottomSheet(context),
+                TvFocusable(
                   borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceElevated,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: AppColors.brandRed.withValues(alpha: 0.4),
+                  onPressed: () => _showServerUrlBottomSheet(context),
+                  builder: (context, isFocused, child) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
                       ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: const BoxDecoration(
-                            color: AppColors.statusSuccess,
-                            shape: BoxShape.circle,
+                      decoration: BoxDecoration(
+                        color: isFocused
+                            ? const Color(0x33FF334B)
+                            : AppColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isFocused
+                              ? AppColors.brandRed
+                              : AppColors.brandRed.withValues(alpha: 0.4),
+                          width: isFocused ? 2.0 : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: AppColors.statusSuccess,
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          serverOrigin,
-                          style: const TextStyle(
-                            color: AppColors.brandRedLight,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            fontFamily: 'monospace',
+                          const SizedBox(width: 5),
+                          Text(
+                            serverOrigin,
+                            style: const TextStyle(
+                              color: AppColors.brandRedLight,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              fontFamily: 'monospace',
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.edit_outlined,
-                          size: 12,
-                          color: AppColors.textMuted,
-                        ),
-                      ],
-                    ),
-                  ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.edit_outlined,
+                            size: 12,
+                            color: AppColors.textMuted,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
 
                 // Quality Badge

@@ -146,6 +146,7 @@ class PlayerSettingsSheet extends ConsumerStatefulWidget {
 
 class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
   late PlayerSettingsLevel _level;
+  PlayerSettingsLevel _lastOpenedLevel = PlayerSettingsLevel.root;
   bool _navigatingForward = true;
   SubtitleSheetTab _subtitleTab = SubtitleSheetTab.tracks;
 
@@ -153,6 +154,18 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
   late PlayerAudioTrack _selectedAudio;
   late PlayerSubtitleTrack _selectedSubtitle;
   late DecoderMode _selectedDecoder;
+
+  final Map<PlayerSettingsLevel, FocusNode> _rootRowNodes = {
+    for (final lvl in PlayerSettingsLevel.values)
+      if (lvl != PlayerSettingsLevel.root)
+        lvl: FocusNode(debugLabel: 'root_${lvl.name}'),
+  };
+  final FocusNode _levelInitialFocusNode = FocusNode(
+    debugLabel: 'settings_level_initial',
+  );
+  final FocusNode _headerBackFocusNode = FocusNode(
+    debugLabel: 'settings_header_back',
+  );
 
   static const List<DecoderMode> _decoderModes = [
     DecoderMode.hardwareDirect,
@@ -169,12 +182,54 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
     _selectedSubtitle = widget.currentSubtitleTrack;
     _selectedDecoder = widget.currentDecoderMode;
     HardwareKeyboard.instance.addHandler(_onHardwareKeyEvent);
+    _scheduleLevelFocus(_level);
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerSettingsSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.currentFit != oldWidget.currentFit) {
+      _selectedFit = widget.currentFit;
+    }
+    if (widget.currentAudioTrack != oldWidget.currentAudioTrack) {
+      _selectedAudio = widget.currentAudioTrack;
+    }
+    if (widget.currentSubtitleTrack != oldWidget.currentSubtitleTrack) {
+      _selectedSubtitle = widget.currentSubtitleTrack;
+    }
+    if (widget.currentDecoderMode != oldWidget.currentDecoderMode) {
+      _selectedDecoder = widget.currentDecoderMode;
+    }
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
+    for (final node in _rootRowNodes.values) {
+      node.dispose();
+    }
+    _levelInitialFocusNode.dispose();
+    _headerBackFocusNode.dispose();
     super.dispose();
+  }
+
+  void _scheduleLevelFocus(PlayerSettingsLevel level) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _level != level) return;
+      final FocusNode target;
+      if (level == PlayerSettingsLevel.root) {
+        target =
+            _rootRowNodes[_lastOpenedLevel] ??
+            _rootRowNodes[PlayerSettingsLevel.aspectRatio]!;
+      } else if (level == PlayerSettingsLevel.mediaInfo) {
+        target = _headerBackFocusNode;
+      } else {
+        target = _levelInitialFocusNode;
+      }
+      if (target.canRequestFocus) {
+        target.requestFocus();
+      }
+    });
   }
 
   bool _onHardwareKeyEvent(KeyEvent event) {
@@ -192,10 +247,14 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
   }
 
   void _navigateTo(PlayerSettingsLevel next) {
+    if (next != PlayerSettingsLevel.root) {
+      _lastOpenedLevel = next;
+    }
     setState(() {
       _navigatingForward = next != PlayerSettingsLevel.root;
       _level = next;
     });
+    _scheduleLevelFocus(next);
   }
 
   void _goBackToRoot() {
@@ -418,35 +477,32 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
             )
           else
             TvFocusable(
+              focusNode: _headerBackFocusNode,
               borderRadius: BorderRadius.circular(20),
               onPressed: _goBackToRoot,
               builder: (context, isFocused, child) {
                 return Tooltip(
                   message: 'Back to Settings',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: _goBackToRoot,
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isFocused
+                          ? const Color(0x33FF334B)
+                          : Colors.white10,
+                      shape: BoxShape.circle,
+                      border: Border.all(
                         color: isFocused
-                            ? const Color(0x33FF334B)
-                            : Colors.white10,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isFocused
-                              ? const Color(0xFFFF334B)
-                              : Colors.white12,
-                          width: isFocused ? 2.0 : 1.0,
-                        ),
+                            ? const Color(0xFFFF334B)
+                            : Colors.white12,
+                        width: isFocused ? 2.0 : 1.0,
                       ),
-                      child: const Icon(
-                        Icons.arrow_back_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
+                    ),
+                    child: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: Colors.white,
+                      size: 18,
                     ),
                   ),
                 );
@@ -501,16 +557,17 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                     ],
                   ),
           ),
-          IconButton(
-            tooltip: 'Close',
-            icon: const Icon(
-              Icons.close_rounded,
-              color: Colors.white70,
-              size: 20,
+          ExcludeFocus(
+            child: IconButton(
+              tooltip: 'Close',
+              icon: const Icon(
+                Icons.close_rounded,
+                color: Colors.white70,
+                size: 20,
+              ),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              onPressed: () => Navigator.of(context).pop(),
             ),
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-            focusNode: FocusNode(canRequestFocus: false),
-            onPressed: () => Navigator.of(context).pop(),
           ),
         ],
       ),
@@ -524,9 +581,11 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
     Widget? trailing,
     bool isSelected = false,
     bool autofocus = false,
+    FocusNode? focusNode,
     required VoidCallback onPressed,
   }) {
     return TvFocusable(
+      focusNode: focusNode,
       autofocus: autofocus,
       borderRadius: BorderRadius.circular(12),
       onPressed: onPressed,
@@ -611,7 +670,10 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _buildOptionTile(
-          autofocus: true,
+          focusNode: _rootRowNodes[PlayerSettingsLevel.aspectRatio],
+          autofocus:
+              _lastOpenedLevel == PlayerSettingsLevel.root ||
+              _lastOpenedLevel == PlayerSettingsLevel.aspectRatio,
           leading: const Icon(
             Icons.aspect_ratio_rounded,
             color: Colors.white70,
@@ -627,6 +689,8 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
           onPressed: () => _navigateTo(PlayerSettingsLevel.aspectRatio),
         ),
         _buildOptionTile(
+          focusNode: _rootRowNodes[PlayerSettingsLevel.audioTracks],
+          autofocus: _lastOpenedLevel == PlayerSettingsLevel.audioTracks,
           leading: const Icon(
             Icons.audiotrack_rounded,
             color: Colors.white70,
@@ -642,6 +706,8 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
           onPressed: () => _navigateTo(PlayerSettingsLevel.audioTracks),
         ),
         _buildOptionTile(
+          focusNode: _rootRowNodes[PlayerSettingsLevel.subtitles],
+          autofocus: _lastOpenedLevel == PlayerSettingsLevel.subtitles,
           leading: const Icon(
             Icons.subtitles_rounded,
             color: Colors.white70,
@@ -657,6 +723,8 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
           onPressed: () => _navigateTo(PlayerSettingsLevel.subtitles),
         ),
         _buildOptionTile(
+          focusNode: _rootRowNodes[PlayerSettingsLevel.decoderMode],
+          autofocus: _lastOpenedLevel == PlayerSettingsLevel.decoderMode,
           leading: const Icon(
             Icons.memory_rounded,
             color: Colors.white70,
@@ -672,6 +740,8 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
           onPressed: () => _navigateTo(PlayerSettingsLevel.decoderMode),
         ),
         _buildOptionTile(
+          focusNode: _rootRowNodes[PlayerSettingsLevel.mediaInfo],
+          autofocus: _lastOpenedLevel == PlayerSettingsLevel.mediaInfo,
           leading: const Icon(
             Icons.info_outline_rounded,
             color: Colors.white70,
@@ -717,6 +787,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
       children: options.map((opt) {
         final isSelected = _selectedFit == opt.fit;
         return _buildOptionTile(
+          focusNode: isSelected ? _levelInitialFocusNode : null,
           autofocus: isSelected,
           isSelected: isSelected,
           leading: Icon(
@@ -757,6 +828,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
             final isSelected = _selectedAudio.id == track.id;
             final isAutofocus = isSelected || (!hasMatch && idx == 0);
             return _buildOptionTile(
+              focusNode: isAutofocus ? _levelInitialFocusNode : null,
               autofocus: isAutofocus,
               isSelected: isSelected,
               leading: Icon(
@@ -861,6 +933,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                   final isSelected = _selectedSubtitle.id == track.id;
                   final isAutofocus = isSelected || (!hasMatch && idx == 0);
                   return _buildOptionTile(
+                    focusNode: isAutofocus ? _levelInitialFocusNode : null,
                     autofocus: isAutofocus,
                     isSelected: isSelected,
                     leading: Icon(
@@ -931,6 +1004,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
       children: _decoderModes.map((mode) {
         final isSelected = _selectedDecoder == mode;
         return _buildOptionTile(
+          focusNode: isSelected ? _levelInitialFocusNode : null,
           autofocus: isSelected,
           isSelected: isSelected,
           leading: Icon(

@@ -313,15 +313,37 @@ pub async fn list_s3_subtitle_tracks(
                     continue;
                 }
                 let lower = sub_name.to_ascii_lowercase();
-                let lang = if lower.contains("_hi_") || lower.contains(".hi.") {
+                let sub_stem = StdPath::new(&lower)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                let lang = if lower.contains("_hi_")
+                    || lower.contains(".hi.")
+                    || sub_stem.ends_with(".hi")
+                    || sub_stem.ends_with("_hi")
+                {
                     "hi"
-                } else {
+                } else if lower.contains("_en_")
+                    || lower.contains(".en.")
+                    || lower.contains(".eng.")
+                    || sub_stem.ends_with(".en")
+                    || sub_stem.ends_with(".eng")
+                    || sub_stem.ends_with("_en")
+                {
                     "en"
-                };
-                let label = if lang == "hi" {
-                    "Hindi".to_string()
                 } else {
-                    "English".to_string()
+                    "und"
+                };
+                let base_label = match lang {
+                    "hi" => "Hindi",
+                    "en" => "English",
+                    _ => "Subtitles",
+                };
+                let is_forced = SubtitleService::is_forced_label(sub_name);
+                let label = if is_forced {
+                    format!("{} - Forced", base_label)
+                } else {
+                    base_label.to_string()
                 };
                 tracks.push(crate::models::subtitle::SubtitleTrack {
                     id: sub_name.to_string(),
@@ -329,33 +351,71 @@ pub async fn list_s3_subtitle_tracks(
                     src: format!("/subtitles/{}/{}", obj.rel_path, sub_name),
                     label,
                     lang: lang.to_string(),
-                    default: tracks.is_empty(),
+                    default: false,
+                    is_forced,
                 });
             }
         }
     }
     if let Ok(target) = media.probe_target().await {
         for stream in SubtitleService::probe_embedded_subtitles_target(&target).await {
-            let lang = if stream.language == "und" {
+            let is_eng = stream.language == "eng"
+                || stream.language == "en"
+                || stream
+                    .title
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains("english");
+            let lang = if is_eng {
                 "en".to_string()
             } else {
                 stream.language.clone()
             };
+            let label_lang = if lang == "und" {
+                "Subtitles".to_string()
+            } else {
+                lang.to_uppercase()
+            };
+            let title_has_forced = stream
+                .title
+                .as_deref()
+                .map(|t| t.to_lowercase().contains("forced"))
+                .unwrap_or(false);
             let label = stream
                 .title
                 .clone()
-                .unwrap_or_else(|| format!("Embedded ({})", lang.to_uppercase()));
-            let emb_name = format!("Embedded ({})", lang.to_uppercase());
+                .map(|t| {
+                    if stream.is_forced && !title_has_forced {
+                        format!("{} - Forced", t)
+                    } else {
+                        t
+                    }
+                })
+                .unwrap_or_else(|| {
+                    if stream.is_forced {
+                        format!("Embedded ({}) - Forced", label_lang)
+                    } else {
+                        format!("Embedded ({})", label_lang)
+                    }
+                });
+            let emb_name = if stream.is_forced {
+                format!("Embedded ({}) - Forced", label_lang)
+            } else {
+                format!("Embedded ({})", label_lang)
+            };
             tracks.push(crate::models::subtitle::SubtitleTrack {
                 id: format!("embedded:{}", stream.index),
                 name: emb_name,
                 src: format!("/subtitles/embedded/{}/{}.vtt", obj.rel_path, stream.index),
                 label,
                 lang,
-                default: tracks.is_empty(),
+                default: false,
+                is_forced: stream.is_forced,
             });
         }
     }
+    SubtitleService::mark_default_track(&mut tracks);
     tracks
 }
 

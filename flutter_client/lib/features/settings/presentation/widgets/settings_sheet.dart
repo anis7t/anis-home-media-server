@@ -26,69 +26,74 @@ class SettingsSheet extends ConsumerWidget {
       maxChildSize: 0.92,
       minChildSize: 0.45,
       builder: (ctx, scrollController) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            border: Border.fromBorderSide(
-              BorderSide(color: AppColors.borderMedium),
+        return FocusScope(
+          autofocus: true,
+          child: Container(
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              border: Border.fromBorderSide(
+                BorderSide(color: AppColors.borderMedium),
+              ),
             ),
-          ),
-          child: Column(
-            children: [
-              // Top drag pill
-              Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 6),
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.borderMedium,
-                  borderRadius: BorderRadius.circular(2),
+            child: Column(
+              children: [
+                // Top drag pill
+                Container(
+                  margin: const EdgeInsets.only(top: 10, bottom: 6),
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.borderMedium,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
 
-              // Header Row
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.settings_rounded,
-                      color: AppColors.brandRed,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Settings',
-                      style: AppTypography.titleLarge.copyWith(
-                        fontWeight: FontWeight.w700,
+                // Header Row
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.settings_rounded,
+                        color: AppColors.brandRed,
+                        size: 22,
                       ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        color: AppColors.textSecondary,
-                        size: 20,
+                      const SizedBox(width: 10),
+                      Text(
+                        'Settings',
+                        style: AppTypography.titleLarge.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
+                      const Spacer(),
+                      ExcludeFocus(
+                        child: IconButton(
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: AppColors.textSecondary,
+                            size: 20,
+                          ),
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const Divider(color: AppColors.borderSubtle, height: 1),
+                const Divider(color: AppColors.borderSubtle, height: 1),
 
-              // Reusable Settings Content
-              Expanded(
-                child: SettingsContent(
-                  scrollController: scrollController,
-                  isModal: true,
+                // Reusable Settings Content
+                Expanded(
+                  child: SettingsContent(
+                    scrollController: scrollController,
+                    isModal: true,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
