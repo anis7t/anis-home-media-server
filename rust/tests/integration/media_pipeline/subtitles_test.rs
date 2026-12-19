@@ -1173,7 +1173,11 @@ async fn test_forced_embedded_disposition_and_und_not_promoted() {
     let short_hash = &hex::encode(hasher.finalize())[..16];
     let online_dir = cache_dir.join("subtitles").join("online");
     fs::create_dir_all(&online_dir).unwrap();
-    fs::write(online_dir.join(format!("{}.nomatch", short_hash)), b"no_match").unwrap();
+    fs::write(
+        online_dir.join(format!("{}.nomatch", short_hash)),
+        b"no_match",
+    )
+    .unwrap();
 
     assert!(
         !SubtitleService::has_english_subtitles(

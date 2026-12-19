@@ -1070,11 +1070,8 @@ impl SubtitleService {
                 .and_then(|d| d.get("forced"))
                 .and_then(|f| f.as_i64())
                 == Some(1);
-            let is_forced = forced_disposition
-                || title
-                    .as_deref()
-                    .map(Self::is_forced_label)
-                    .unwrap_or(false);
+            let is_forced =
+                forced_disposition || title.as_deref().map(Self::is_forced_label).unwrap_or(false);
 
             results.push(FfprobeSubtitleMapping {
                 stream: EmbeddedSubtitleStream {
