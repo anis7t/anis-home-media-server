@@ -92,6 +92,7 @@ def _resolve_bin(name: str, fallbacks: list[str]) -> str:
 
 CARGO_BIN = _resolve_bin("cargo", [r"C:\Users\anis7\.cargo\bin\cargo.exe"])
 FLUTTER_BIN = _resolve_bin("flutter.bat", [r"D:\src\flutter\bin\flutter.bat"])
+DART_BIN = _resolve_bin("dart.bat", [r"D:\src\flutter\bin\dart.bat"])
 NPM_BIN = _resolve_bin("npm.cmd" if os.name == "nt" else "npm", [r"C:\Program Files\nodejs\npm.cmd"])
 GH_BIN = _resolve_bin(
     "gh",
@@ -560,7 +561,7 @@ def _build_subprocess_env(*, include_msvc: bool = False) -> dict[str, str]:
     """Ensure toolchain directories, optional MSVC linker env, and CI flags are present under NSSM LocalSystem."""
     env = os.environ.copy()
     extra_dirs: list[str] = []
-    for binary in (CARGO_BIN, FLUTTER_BIN, NPM_BIN, GH_BIN, AWS_BIN):
+    for binary in (CARGO_BIN, FLUTTER_BIN, DART_BIN, NPM_BIN, GH_BIN, AWS_BIN):
         p = Path(binary)
         if p.parent.is_dir() and str(p.parent) not in {".", ""}:
             extra_dirs.append(str(p.parent))
@@ -1129,6 +1130,69 @@ def build_mcp_server(
             _op(),
         )
 
+    @mcp.tool(annotations=MUTATING_LOCAL)
+    async def run_cargo_fmt(check_only: bool = False, wait_seconds: int = 15) -> str:
+        """Run `cargo fmt --manifest-path rust/Cargo.toml` (with `--check` when check_only=True)."""
+        async def _op() -> str:
+            args = [CARGO_BIN, "fmt", "--manifest-path", "rust/Cargo.toml"]
+            if check_only:
+                args.append("--check")
+            job = _start_cmd_job(
+                tool="run_cargo_fmt",
+                lock_key="cargo",
+                args=args,
+                cwd=repo_root,
+                timeout=120,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited(
+            "run_cargo_fmt",
+            {"check_only": check_only, "wait_seconds": wait_seconds},
+            _op(),
+        )
+
+    @mcp.tool(annotations=READ_ONLY_CHECK)
+    async def run_cargo_clippy(wait_seconds: int = 15) -> str:
+        """Run `cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings` (non-blocking if >wait_seconds)."""
+        async def _op() -> str:
+            args = [
+                CARGO_BIN,
+                "clippy",
+                "--manifest-path",
+                "rust/Cargo.toml",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ]
+            job = _start_cmd_job(
+                tool="run_cargo_clippy",
+                lock_key="cargo",
+                args=args,
+                cwd=repo_root,
+                timeout=300,
+                include_msvc=True,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited("run_cargo_clippy", {"wait_seconds": wait_seconds}, _op())
+
+    @mcp.tool(annotations=READ_ONLY_CHECK)
+    async def run_web_lint(wait_seconds: int = 15) -> str:
+        """Run React 19 SPA linter (`npm --prefix web run lint`)."""
+        async def _op() -> str:
+            job = _start_cmd_job(
+                tool="run_web_lint",
+                lock_key="web",
+                args=[NPM_BIN, "--prefix", "web", "run", "lint"],
+                cwd=repo_root,
+                timeout=120,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited("run_web_lint", {"wait_seconds": wait_seconds}, _op())
+
     @mcp.tool(annotations=READ_ONLY_CHECK)
     async def run_web_typecheck(wait_seconds: int = 15) -> str:
         """Run React 19 SPA TypeScript check (`npm --prefix web run typecheck`)."""
@@ -1241,6 +1305,53 @@ def build_mcp_server(
                 "timeout_seconds": timeout_seconds,
                 "wait_seconds": wait_seconds,
             },
+            _op(),
+        )
+
+    @mcp.tool(annotations=MUTATING_LOCAL)
+    async def run_dart_format(
+        paths: list[str] | None = None,
+        check_only: bool = False,
+        wait_seconds: int = 15,
+    ) -> str:
+        """Run `dart format` inside `flutter_client/` (with `--output=none --set-exit-if-changed` when check_only=True)."""
+        async def _op() -> str:
+            args = [DART_BIN, "format"]
+            if check_only:
+                args.extend(["--output=none", "--set-exit-if-changed"])
+            target_paths = paths if paths else ["lib", "test"]
+            flutter_root = (repo_root / "flutter_client").resolve()
+            for raw_path in target_paths:
+                cleaned = raw_path.strip()
+                if (
+                    not cleaned
+                    or cleaned.startswith("-")
+                    or "\x00" in cleaned
+                    or any(ch in cleaned for ch in ("\n", "\r"))
+                ):
+                    raise ValueError(
+                        "Invalid path in paths: must be a safe relative path inside flutter_client/."
+                    )
+                normalized = cleaned.replace("\\", "/").removeprefix("flutter_client/")
+                resolved = (flutter_root / normalized).resolve()
+                try:
+                    resolved.relative_to(flutter_root)
+                except ValueError as exc:
+                    raise PermissionError("dart format path escapes flutter_client/ directory.") from exc
+                args.append(normalized)
+
+            job = _start_cmd_job(
+                tool="run_dart_format",
+                lock_key="flutter",
+                args=args,
+                cwd=repo_root / "flutter_client",
+                timeout=120,
+            )
+            return await job_manager.wait_and_format(job, wait_seconds=wait_seconds)
+
+        return await _audited(
+            "run_dart_format",
+            {"paths": paths, "check_only": check_only, "wait_seconds": wait_seconds},
             _op(),
         )
 
