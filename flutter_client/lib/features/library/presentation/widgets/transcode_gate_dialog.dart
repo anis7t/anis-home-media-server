@@ -144,7 +144,9 @@ class _TranscodeGateDialogState extends ConsumerState<TranscodeGateDialog> {
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: Container(
+      child: FocusScope(
+        autofocus: true,
+        child: Container(
         width: 480,
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
@@ -188,14 +190,16 @@ class _TranscodeGateDialogState extends ConsumerState<TranscodeGateDialog> {
                     ),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: AppColors.textMuted,
-                    size: 20,
+                ExcludeFocus(
+                  child: IconButton(
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: AppColors.textMuted,
+                      size: 20,
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    tooltip: 'Close',
                   ),
-                  onPressed: () => Navigator.of(context).pop(),
-                  tooltip: 'Close',
                 ),
               ],
             ),
@@ -269,14 +273,18 @@ class _TranscodeGateDialogState extends ConsumerState<TranscodeGateDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        _timeStr,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
+                      Flexible(
+                        child: Text(
+                          _timeStr,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textMuted,
+                          ),
                         ),
                       ),
-                      if (_speed.isNotEmpty)
+                      if (_speed.isNotEmpty) ...[
+                        const SizedBox(width: 8),
                         Text(
                           _speed,
                           style: const TextStyle(
@@ -284,11 +292,17 @@ class _TranscodeGateDialogState extends ConsumerState<TranscodeGateDialog> {
                             color: AppColors.brandRedLight,
                           ),
                         ),
-                      Text(
-                        _eta,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
+                      ],
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          _eta,
+                          textAlign: TextAlign.right,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textMuted,
+                          ),
                         ),
                       ),
                     ],
@@ -299,31 +313,46 @@ class _TranscodeGateDialogState extends ConsumerState<TranscodeGateDialog> {
             const SizedBox(height: 22),
 
             // Action Buttons
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 12,
+              runSpacing: 8,
               children: [
                 TvFocusable(
                   borderRadius: BorderRadius.circular(8),
+                  autofocus: isTv && !_isReady,
                   onPressed: () => Navigator.of(context).pop(),
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.textSecondary,
-                      side: const BorderSide(color: AppColors.borderMedium),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                  builder: (context, isFocused, child) {
+                    return Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 12,
                       ),
-                    ),
-                    child: const Text('Wait in Background'),
-                  ),
+                      decoration: BoxDecoration(
+                        color: isFocused
+                            ? const Color(0x33FF334B)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: isFocused
+                              ? AppColors.brandRed
+                              : AppColors.borderMedium,
+                          width: isFocused ? 2.0 : 1.0,
+                        ),
+                      ),
+                      child: const Text(
+                        'Wait in Background',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    );
+                  },
                 ),
-                const SizedBox(width: 12),
 
                 TvFocusable(
+                  key: const ValueKey('transcode_gate_play_btn'),
                   borderRadius: BorderRadius.circular(8),
                   autofocus: isTv && _isReady,
                   onPressed: _isReady
@@ -332,37 +361,35 @@ class _TranscodeGateDialogState extends ConsumerState<TranscodeGateDialog> {
                           widget.onPlayReady();
                         }
                       : null,
-                  child: ElevatedButton(
-                    key: const ValueKey('transcode_gate_play_btn'),
-                    onPressed: _isReady
-                        ? () {
-                            Navigator.of(context).pop();
-                            widget.onPlayReady();
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _isReady
-                          ? AppColors.brandRed
-                          : Colors.white12,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: Colors.white10,
-                      disabledForegroundColor: Colors.white38,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                  builder: (context, isFocused, child) {
+                    return Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 20,
                         vertical: 12,
                       ),
-                    ),
-                    child: Text(
-                      _isReady ? '▶ Play Now' : 'Waiting for 100%...',
-                    ),
-                  ),
+                      decoration: BoxDecoration(
+                        color: _isReady
+                            ? AppColors.brandRed
+                            : Colors.white10,
+                        borderRadius: BorderRadius.circular(8),
+                        border: isFocused
+                            ? Border.all(color: Colors.white, width: 2.0)
+                            : null,
+                      ),
+                      child: Text(
+                        _isReady ? '▶ Play Now' : 'Waiting for 100%...',
+                        style: TextStyle(
+                          color: _isReady ? Colors.white : Colors.white38,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
           ],
+        ),
         ),
       ),
     );

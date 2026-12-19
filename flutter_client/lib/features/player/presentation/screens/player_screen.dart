@@ -1044,11 +1044,32 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _showHudToast('Quality: $toastLabel', icon: Icons.high_quality_rounded);
 
     try {
+      final previousSubtitle = _trackInfo.currentSubtitleTrack;
       await _controller.open(
         newUrl,
         startPosition: currentPos,
         play: wasPlaying,
       );
+      if (mounted) {
+        final subPrefs = ref.read(subtitleSettingsProvider);
+        unawaited(_controller.setSubtitleDelay(subPrefs.delaySeconds));
+        unawaited(
+          _controller.setSubtitlePosition(subPrefs.verticalPosition.mpvSubPos),
+        );
+        if (_userSelectedSubtitleThisSession &&
+            previousSubtitle.id.isNotEmpty &&
+            previousSubtitle.id != 'auto') {
+          unawaited(_controller.setSubtitleTrack(previousSubtitle));
+        } else {
+          unawaited(
+            _applyInitialSubtitlePreference(
+              _sidecarSubtitles.isNotEmpty
+                  ? Future.value(_sidecarSubtitles)
+                  : _fetchSidecarSubtitlesList(),
+            ),
+          );
+        }
+      }
     } catch (e) {
       debugPrint('[PlayerScreen] Failed to switch quality URL: $e');
     }

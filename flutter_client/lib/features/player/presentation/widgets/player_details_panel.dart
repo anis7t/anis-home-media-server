@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/widgets/tv_focusable.dart';
 import '../../domain/playback_mode.dart';
 
 /// Top brand header shown above the video player in mobile portrait view.
@@ -136,48 +137,52 @@ class PlayerDetailsPanel extends StatelessWidget {
       isScrollControlled: true,
       builder: (ctx) {
         final textCtrl = TextEditingController(text: serverOrigin);
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.dns_rounded,
-                        color: AppColors.brandRedLight,
-                        size: 20,
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Server Connection',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+        return FocusScope(
+          autofocus: true,
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 20,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.dns_rounded,
+                          color: AppColors.brandRedLight,
+                          size: 20,
                         ),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close,
-                      color: AppColors.textMuted,
-                      size: 20,
+                        SizedBox(width: 8),
+                        Text(
+                          'Server Connection',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
+                    ExcludeFocus(
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.close,
+                          color: AppColors.textMuted,
+                          size: 20,
+                        ),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 12),
               TextField(
                 controller: textCtrl,
@@ -226,7 +231,8 @@ class PlayerDetailsPanel extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              ElevatedButton.icon(
+              TvFocusable(
+                borderRadius: BorderRadius.circular(10),
                 onPressed: () async {
                   final newUrl = textCtrl.text.trim();
                   if (newUrl.isNotEmpty) {
@@ -234,19 +240,36 @@ class PlayerDetailsPanel extends StatelessWidget {
                   }
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brandRed,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                icon: const Icon(Icons.save_rounded, size: 18),
-                label: const Text('Save Active Server'),
+                builder: (context, isFocused, child) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.brandRed,
+                      borderRadius: BorderRadius.circular(10),
+                      border: isFocused
+                          ? Border.all(color: Colors.white, width: 2.0)
+                          : null,
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.save_rounded, size: 18, color: Colors.white),
+                        SizedBox(width: 8),
+                        Text(
+                          'Save Active Server',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ],
           ),
+        ),
         );
       },
     );
@@ -335,51 +358,58 @@ class PlayerDetailsPanel extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 // Server URL Chip (Interactive)
-                InkWell(
-                  onTap: () => _showServerUrlBottomSheet(context),
+                TvFocusable(
                   borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceElevated,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: AppColors.brandRed.withValues(alpha: 0.4),
+                  onPressed: () => _showServerUrlBottomSheet(context),
+                  builder: (context, isFocused, child) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
                       ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: const BoxDecoration(
-                            color: AppColors.statusSuccess,
-                            shape: BoxShape.circle,
+                      decoration: BoxDecoration(
+                        color: isFocused
+                            ? const Color(0x33FF334B)
+                            : AppColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isFocused
+                              ? AppColors.brandRed
+                              : AppColors.brandRed.withValues(alpha: 0.4),
+                          width: isFocused ? 2.0 : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: AppColors.statusSuccess,
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          serverOrigin,
-                          style: const TextStyle(
-                            color: AppColors.brandRedLight,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            fontFamily: 'monospace',
+                          const SizedBox(width: 5),
+                          Text(
+                            serverOrigin,
+                            style: const TextStyle(
+                              color: AppColors.brandRedLight,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              fontFamily: 'monospace',
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.edit_outlined,
-                          size: 12,
-                          color: AppColors.textMuted,
-                        ),
-                      ],
-                    ),
-                  ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.edit_outlined,
+                            size: 12,
+                            color: AppColors.textMuted,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
 
                 // Quality Badge

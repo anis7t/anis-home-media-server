@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/widgets/tv_focusable.dart';
 import '../controllers/library_controller.dart';
 
 /// Modal bottom sheet for customizing library sorting and filtering.
@@ -28,8 +29,10 @@ class SortFilterSheet extends ConsumerWidget {
     final genres = state.availableGenres;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
 
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
+    return FocusScope(
+      autofocus: true,
+      child: Container(
+        constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: const BoxDecoration(
         color: Color(0xFF141822),
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -111,17 +114,19 @@ class SortFilterSheet extends ConsumerWidget {
                         ),
                       ),
                     ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white70,
-                      size: 20,
+                  ExcludeFocus(
+                    child: IconButton(
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white70,
+                        size: 20,
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 40,
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
@@ -160,6 +165,7 @@ class SortFilterSheet extends ConsumerWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -235,33 +241,40 @@ class SortFilterSheet extends ConsumerWidget {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
+    return TvFocusable(
+      borderRadius: BorderRadius.circular(20),
+      onPressed: onTap,
+      builder: (context, isFocused, child) {
+        return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: isSelected
-                ? AppColors.brandRed.withValues(alpha: 0.20)
-                : AppColors.surfaceElevated,
+            color: isFocused
+                ? const Color(0x33FF334B)
+                : (isSelected
+                      ? AppColors.brandRed.withValues(alpha: 0.20)
+                      : AppColors.surfaceElevated),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: isSelected ? AppColors.brandRed : AppColors.borderSubtle,
-              width: 1,
+              color: isFocused || isSelected
+                  ? AppColors.brandRed
+                  : AppColors.borderSubtle,
+              width: isFocused ? 2.0 : 1.0,
             ),
           ),
           child: Text(
             label,
             style: TextStyle(
-              color: isSelected ? Colors.white : AppColors.textSecondary,
+              color: isSelected || isFocused
+                  ? Colors.white
+                  : AppColors.textSecondary,
               fontSize: 13,
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              fontWeight: isSelected || isFocused
+                  ? FontWeight.w600
+                  : FontWeight.w500,
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -291,31 +304,36 @@ class SortFilterSheet extends ConsumerWidget {
     return Column(
       children: options.map((opt) {
         final isSelected = state.sortOption == opt.$1;
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => notifier.setSortOption(opt.$1),
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
+        return TvFocusable(
+          autofocus: isSelected,
+          borderRadius: BorderRadius.circular(10),
+          onPressed: () => notifier.setSortOption(opt.$1),
+          builder: (context, isFocused, child) {
+            return Container(
               height: 48,
+              margin: const EdgeInsets.symmetric(vertical: 2),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: isSelected
-                    ? AppColors.surfaceElevated
-                    : Colors.transparent,
+                color: isFocused
+                    ? const Color(0x33FF334B)
+                    : (isSelected
+                          ? AppColors.surfaceElevated
+                          : Colors.transparent),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: isSelected
-                      ? AppColors.brandRed.withValues(alpha: 0.4)
-                      : Colors.transparent,
-                  width: 1,
+                  color: isFocused
+                      ? AppColors.brandRed
+                      : (isSelected
+                            ? AppColors.brandRed.withValues(alpha: 0.4)
+                            : Colors.transparent),
+                  width: isFocused ? 2.0 : 1.0,
                 ),
               ),
               child: Row(
                 children: [
                   Icon(
                     opt.$3,
-                    color: isSelected
+                    color: isSelected || isFocused
                         ? AppColors.brandRed
                         : AppColors.textMuted,
                     size: 18,
@@ -325,11 +343,11 @@ class SortFilterSheet extends ConsumerWidget {
                     child: Text(
                       opt.$2,
                       style: TextStyle(
-                        color: isSelected
+                        color: isSelected || isFocused
                             ? Colors.white
                             : AppColors.textPrimary,
                         fontSize: 13.5,
-                        fontWeight: isSelected
+                        fontWeight: isSelected || isFocused
                             ? FontWeight.w600
                             : FontWeight.normal,
                       ),
@@ -343,8 +361,8 @@ class SortFilterSheet extends ConsumerWidget {
                     ),
                 ],
               ),
-            ),
-          ),
+            );
+          },
         );
       }).toList(),
     );

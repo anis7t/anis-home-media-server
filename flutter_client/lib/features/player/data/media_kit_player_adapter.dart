@@ -71,6 +71,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
   String? _currentUrl;
   Map<String, String>? _currentHeaders;
   String? _currentExternalSubtitleUrl;
+  File? _activeTempSubtitleFile;
 
   MediaKitPlayerAdapter({
     Player? player,
@@ -477,6 +478,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     _firstFrameTimeout?.cancel();
     _frameWatchdogSub?.cancel();
     _firstFrameRendered = false;
+    await _cleanupTempSubtitleFile();
 
     try {
       if (player.state.playing ||
@@ -489,7 +491,9 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     }
 
     _currentUrl = url;
-    _currentHeaders = headers;
+    if (headers != null) {
+      _currentHeaders = headers;
+    }
     _currentExternalSubtitleUrl = externalSubtitleUrl;
 
     final isHls = url.contains('.m3u8');
@@ -713,34 +717,62 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     }
   }
 
+  Future<void> _cleanupTempSubtitleFile() async {
+    final prev = _activeTempSubtitleFile;
+    _activeTempSubtitleFile = null;
+    if (prev != null) {
+      try {
+        if (await prev.exists()) {
+          await prev.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
   /// Polls an HTTP(S) subtitle URL when the server returns `202 Accepted` or
-  /// `503 Service Unavailable` (on-demand embedded subtitle extraction).
-  Future<bool> _waitForExternalSubtitleReady(
+  /// `503 Service Unavailable` (on-demand embedded subtitle extraction), and
+  /// downloads the `200 OK` WebVTT payload to a local temp `.vtt` file so
+  /// `libmpv` does not need to re-authenticate or follow redirects.
+  Future<String?> _prepareExternalSubtitleUri(
     String url,
     Map<String, String>? headers,
     int applySeq,
   ) async {
     if (subtitleReadyPoller != null) {
-      return subtitleReadyPoller!(url, headers);
+      final ready = await subtitleReadyPoller!(url, headers);
+      return ready ? url : null;
     }
     final uri = Uri.tryParse(url);
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      return true;
+      return url;
     }
 
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
     try {
       for (int attempt = 0; attempt < _maxSubtitlePollAttempts; attempt++) {
-        if (_disposed || applySeq != _subtitleApplySeq) return false;
+        if (_disposed || applySeq != _subtitleApplySeq) return null;
         try {
           final request = await client.getUrl(uri);
           headers?.forEach((k, v) => request.headers.set(k, v));
           final response = await request.close();
-          await response.drain<void>();
           if (response.statusCode == 200) {
-            return true;
+            final bytes = await response.fold<List<int>>(
+              <int>[],
+              (acc, chunk) => acc..addAll(chunk),
+            );
+            if (_disposed || applySeq != _subtitleApplySeq) return null;
+            if (bytes.isEmpty) return null;
+            await _cleanupTempSubtitleFile();
+            final tempFile = File(
+              '${Directory.systemTemp.path}${Platform.pathSeparator}'
+              'ms_sub_${identityHashCode(this)}_$applySeq.vtt',
+            );
+            await tempFile.writeAsBytes(bytes, flush: true);
+            _activeTempSubtitleFile = tempFile;
+            return tempFile.uri.toString();
           }
+          await response.drain<void>();
           if (response.statusCode == 202 || response.statusCode == 503) {
             final retryHeader = response.headers.value('retry-after');
             final parsedSec = int.tryParse(retryHeader ?? '');
@@ -751,7 +783,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
             continue;
           }
           // Non-retryable HTTP status (e.g. 404/401)
-          return false;
+          return null;
         } catch (e) {
           debugPrint(
             '[MediaKitPlayerAdapter] Subtitle poll attempt ${attempt + 1} failed: $e',
@@ -761,7 +793,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
           }
         }
       }
-      return false;
+      return null;
     } finally {
       client.close(force: true);
     }
@@ -788,10 +820,14 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     if (_disposed || applySeq != _subtitleApplySeq) return;
 
     if (track.id == 'no') {
+      await _cleanupTempSubtitleFile();
       await player.setSubtitleTrack(SubtitleTrack.no());
     } else if (track.id == 'auto') {
       final best = pickBestNonForcedTrack(_trackInfo.subtitleTracks);
-      if (best != null) {
+      if (best != null && best.effectiveUri != null) {
+        await _applySubtitleTrackInternal(best, applySeq);
+        return;
+      } else if (best != null) {
         final nativeBest = player.state.tracks.subtitle
             .where((s) => s.id == best.id)
             .firstOrNull;
@@ -801,20 +837,24 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
       }
     } else if (track.effectiveUri != null) {
       final url = track.effectiveUri!;
-      final ready = await _waitForExternalSubtitleReady(
+      final resolvedUri = await _prepareExternalSubtitleUri(
         url,
         _currentHeaders,
         applySeq,
       );
       if (_disposed || applySeq != _subtitleApplySeq) return;
-      if (!ready) {
+      if (resolvedUri == null) {
         debugPrint(
           '[MediaKitPlayerAdapter] Subtitle URL did not become ready: $url',
         );
         return;
       }
       await player.setSubtitleTrack(
-        SubtitleTrack.uri(url, title: track.title),
+        SubtitleTrack.uri(
+          resolvedUri,
+          title: track.title,
+          language: track.language,
+        ),
       );
     } else {
       SubtitleTrack? matched = player.state.tracks.subtitle
@@ -950,6 +990,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     _openGeneration++;
     _firstFrameTimeout?.cancel();
     _frameWatchdogSub?.cancel();
+    unawaited(_cleanupTempSubtitleFile());
     for (final s in _subscriptions) {
       await s.cancel();
     }
