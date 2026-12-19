@@ -55,6 +55,13 @@ impl ScanService {
         SCANNER_BUSY.store(busy, Ordering::SeqCst);
     }
 
+    /// Clear the cached last scan report (for testing / mocking purposes).
+    pub fn clear_last_report_for_test() {
+        if let Ok(mut lock) = last_report().lock() {
+            *lock = None;
+        }
+    }
+
     /// Get telemetry snapshot of the last completed scan.
     pub fn get_last_report() -> Option<ScannerReport> {
         last_report().lock().ok().and_then(|guard| guard.clone())
@@ -124,8 +131,9 @@ impl ScanService {
                 tokio::time::sleep(initial_delay).await;
             }
 
+            // Tokio's interval fires its first tick immediately, so the first scan
+            // runs right after `initial_delay` instead of waiting a full `interval`.
             let mut timer = tokio::time::interval(interval);
-            timer.tick().await;
 
             while !shutdown_flag.load(Ordering::Relaxed) {
                 timer.tick().await;

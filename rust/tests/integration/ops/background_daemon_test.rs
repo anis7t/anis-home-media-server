@@ -6,6 +6,58 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[tokio::test]
+async fn test_scan_service_daemon_first_scan_runs_after_initial_delay() {
+    let config = media_server_api::test_support::test_config().await;
+    let pool = db::create_pool(&config.database_url)
+        .await
+        .expect("Failed to connect to test database");
+    let empty_dir =
+        std::env::temp_dir().join(format!("ms_test_scan_initial_{}", std::process::id()));
+    std::fs::create_dir_all(&empty_dir).expect("Failed to create temp media root");
+    let media_roots = Arc::new(vec![empty_dir.clone()]);
+    let cache_dir = Arc::new(config.cache_dir);
+    let shutdown_flag = Arc::new(AtomicBool::new(false));
+
+    let _ = ScanService::wait_until_idle(Duration::from_secs(5)).await;
+    ScanService::set_busy_for_test(false);
+    ScanService::clear_last_report_for_test();
+
+    // Long interval ensures the first scan only runs within 5s if the initial
+    // Tokio interval tick is NOT discarded.
+    let handle = ScanService::start_daemon(
+        pool,
+        media_roots,
+        cache_dir,
+        None,
+        Duration::from_secs(60),
+        Duration::from_millis(20),
+        shutdown_flag.clone(),
+    );
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut ran_first_scan = false;
+    while tokio::time::Instant::now() < deadline {
+        if ScanService::get_last_report().is_some() {
+            ran_first_scan = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    shutdown_flag.store(true, Ordering::Relaxed);
+    handle.abort();
+    let _ = handle.await;
+    let _ = ScanService::wait_until_idle(Duration::from_secs(5)).await;
+    ScanService::set_busy_for_test(false);
+    let _ = std::fs::remove_dir_all(&empty_dir);
+
+    assert!(
+        ran_first_scan,
+        "ScanService daemon did not run its first scan right after initial_delay"
+    );
+}
+
+#[tokio::test]
 async fn test_scan_service_daemon_lifecycle_and_shutdown() {
     let config = media_server_api::test_support::test_config().await;
     let pool = db::create_pool(&config.database_url)
