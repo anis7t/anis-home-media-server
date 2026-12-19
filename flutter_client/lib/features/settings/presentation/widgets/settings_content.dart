@@ -35,9 +35,7 @@ class SettingsContent extends ConsumerWidget {
     AppChannel targetChannel,
   ) {
     final isDeveloper = targetChannel == AppChannel.developer;
-    final currentCode = ref
-        .read(updateControllerProvider)
-        .installedVersionCode;
+    final currentCode = ref.read(updateControllerProvider).installedVersionCode;
     final title = isDeveloper
         ? 'Enable Developer Channel?'
         : 'Switch to Production Channel?';

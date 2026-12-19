@@ -67,108 +67,102 @@ void main() {
       },
     );
 
-    test(
-      'persists subtitlesEnabled, preferredLanguage, and per-file track ID across reloads',
-      () async {
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
+    test('persists subtitlesEnabled, preferredLanguage, and per-file track ID across reloads', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
 
-        final notifier = container.read(subtitleSettingsProvider.notifier);
-        await notifier.ensureLoaded();
+      final notifier = container.read(subtitleSettingsProvider.notifier);
+      await notifier.ensureLoaded();
 
-        const englishTrack = PlayerSubtitleTrack(
-          id: 'embed:2',
-          title: 'English (Full)',
-          language: 'en',
-        );
+      const englishTrack = PlayerSubtitleTrack(
+        id: 'embed:2',
+        title: 'English (Full)',
+        language: 'en',
+      );
 
-        await notifier.recordTrackSelection(
-          englishTrack,
-          filename: 'Dune.Part.Two.mkv',
-        );
+      await notifier.recordTrackSelection(
+        englishTrack,
+        filename: 'Dune.Part.Two.mkv',
+      );
 
-        var state = container.read(subtitleSettingsProvider);
-        expect(state.subtitlesEnabled, isTrue);
-        expect(state.preferredLanguage, 'en');
-        expect(state.savedTrackIdFor('Dune.Part.Two.mkv'), 'embed:2');
+      var state = container.read(subtitleSettingsProvider);
+      expect(state.subtitlesEnabled, isTrue);
+      expect(state.preferredLanguage, 'en');
+      expect(state.savedTrackIdFor('Dune.Part.Two.mkv'), 'embed:2');
 
-        // Turning subtitles off persists disabled state without wiping saved map.
-        await notifier.recordTrackSelection(
-          PlayerSubtitleTrack.no,
-          filename: 'Dune.Part.Two.mkv',
-        );
-        state = container.read(subtitleSettingsProvider);
-        expect(state.subtitlesEnabled, isFalse);
+      // Turning subtitles off persists disabled state without wiping saved map.
+      await notifier.recordTrackSelection(
+        PlayerSubtitleTrack.no,
+        filename: 'Dune.Part.Two.mkv',
+      );
+      state = container.read(subtitleSettingsProvider);
+      expect(state.subtitlesEnabled, isFalse);
 
-        // Fresh container rehydrates persisted values from SharedPreferences.
-        final reloaded = ProviderContainer();
-        addTearDown(reloaded.dispose);
-        await reloaded.read(subtitleSettingsProvider.notifier).ensureLoaded();
-        final hydrated = reloaded.read(subtitleSettingsProvider);
-        expect(hydrated.subtitlesEnabled, isFalse);
-        expect(hydrated.preferredLanguage, 'en');
-        expect(hydrated.savedTrackIdFor('Dune.Part.Two.mkv'), 'embed:2');
+      // Fresh container rehydrates persisted values from SharedPreferences.
+      final reloaded = ProviderContainer();
+      addTearDown(reloaded.dispose);
+      await reloaded.read(subtitleSettingsProvider.notifier).ensureLoaded();
+      final hydrated = reloaded.read(subtitleSettingsProvider);
+      expect(hydrated.subtitlesEnabled, isFalse);
+      expect(hydrated.preferredLanguage, 'en');
+      expect(hydrated.savedTrackIdFor('Dune.Part.Two.mkv'), 'embed:2');
 
-        // Selecting Auto re-enables subtitles and clears the per-file override.
-        await reloaded
-            .read(subtitleSettingsProvider.notifier)
-            .recordTrackSelection(
-              PlayerSubtitleTrack.auto,
-              filename: 'Dune.Part.Two.mkv',
-            );
-        final afterAuto = reloaded.read(subtitleSettingsProvider);
-        expect(afterAuto.subtitlesEnabled, isTrue);
-        expect(afterAuto.savedTrackIdFor('Dune.Part.Two.mkv'), isNull);
-      },
-    );
+      // Selecting Auto re-enables subtitles and clears the per-file override.
+      await reloaded
+          .read(subtitleSettingsProvider.notifier)
+          .recordTrackSelection(
+            PlayerSubtitleTrack.auto,
+            filename: 'Dune.Part.Two.mkv',
+          );
+      final afterAuto = reloaded.read(subtitleSettingsProvider);
+      expect(afterAuto.subtitlesEnabled, isTrue);
+      expect(afterAuto.savedTrackIdFor('Dune.Part.Two.mkv'), isNull);
+    });
 
-    test(
-      'pickBestNonForcedTrack excludes forced/signs tracks and prefers non-forced English',
-      () {
-        const forcedDefaultEn = PlayerSubtitleTrack(
-          id: '1',
-          title: 'English (Forced)',
-          language: 'en',
-          isDefault: true,
-          isForced: true,
-        );
-        const signsTrack = PlayerSubtitleTrack(
-          id: '2',
-          title: 'English Signs & Songs',
-          language: 'en',
-          isDefault: true,
-        );
-        const fullEnglish = PlayerSubtitleTrack(
-          id: '3',
-          title: 'English (SDH)',
-          language: 'en',
-        );
-        const defaultFrench = PlayerSubtitleTrack(
-          id: '4',
-          title: 'French',
-          language: 'fr',
-          isDefault: true,
-        );
+    test('pickBestNonForcedTrack excludes forced/signs tracks and prefers non-forced English', () {
+      const forcedDefaultEn = PlayerSubtitleTrack(
+        id: '1',
+        title: 'English (Forced)',
+        language: 'en',
+        isDefault: true,
+        isForced: true,
+      );
+      const signsTrack = PlayerSubtitleTrack(
+        id: '2',
+        title: 'English Signs & Songs',
+        language: 'en',
+        isDefault: true,
+      );
+      const fullEnglish = PlayerSubtitleTrack(
+        id: '3',
+        title: 'English (SDH)',
+        language: 'en',
+      );
+      const defaultFrench = PlayerSubtitleTrack(
+        id: '4',
+        title: 'French',
+        language: 'fr',
+        isDefault: true,
+      );
 
-        final picked = MediaKitPlayerAdapter.pickBestNonForcedTrack(const [
-          PlayerSubtitleTrack.no,
-          PlayerSubtitleTrack.auto,
-          forcedDefaultEn,
-          signsTrack,
-          defaultFrench,
-          fullEnglish,
-        ]);
-        expect(picked?.id, '3');
+      final picked = MediaKitPlayerAdapter.pickBestNonForcedTrack(const [
+        PlayerSubtitleTrack.no,
+        PlayerSubtitleTrack.auto,
+        forcedDefaultEn,
+        signsTrack,
+        defaultFrench,
+        fullEnglish,
+      ]);
+      expect(picked?.id, '3');
 
-        final forcedOnly = MediaKitPlayerAdapter.pickBestNonForcedTrack(const [
-          PlayerSubtitleTrack.no,
-          PlayerSubtitleTrack.auto,
-          forcedDefaultEn,
-          signsTrack,
-        ]);
-        expect(forcedOnly, isNull);
-      },
-    );
+      final forcedOnly = MediaKitPlayerAdapter.pickBestNonForcedTrack(const [
+        PlayerSubtitleTrack.no,
+        PlayerSubtitleTrack.auto,
+        forcedDefaultEn,
+        signsTrack,
+      ]);
+      expect(forcedOnly, isNull);
+    });
   });
 
   group('PlayerSubtitleOverlay Geometry & Live Styling', () {

@@ -256,9 +256,7 @@ class UpdatePromptDialog extends ConsumerWidget {
                         color: AppColors.brandRed,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color: isFocused
-                              ? Colors.white
-                              : Colors.transparent,
+                          color: isFocused ? Colors.white : Colors.transparent,
                           width: isFocused ? 2.5 : 1.0,
                         ),
                       ),

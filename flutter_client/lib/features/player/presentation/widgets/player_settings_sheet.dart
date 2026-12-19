@@ -157,7 +157,8 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
 
   final Map<PlayerSettingsLevel, FocusNode> _rootRowNodes = {
     for (final lvl in PlayerSettingsLevel.values)
-      if (lvl != PlayerSettingsLevel.root) lvl: FocusNode(debugLabel: 'root_${lvl.name}'),
+      if (lvl != PlayerSettingsLevel.root)
+        lvl: FocusNode(debugLabel: 'root_${lvl.name}'),
   };
   final FocusNode _levelInitialFocusNode = FocusNode(
     debugLabel: 'settings_level_initial',
@@ -670,7 +671,8 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
       children: [
         _buildOptionTile(
           focusNode: _rootRowNodes[PlayerSettingsLevel.aspectRatio],
-          autofocus: _lastOpenedLevel == PlayerSettingsLevel.root ||
+          autofocus:
+              _lastOpenedLevel == PlayerSettingsLevel.root ||
               _lastOpenedLevel == PlayerSettingsLevel.aspectRatio,
           leading: const Icon(
             Icons.aspect_ratio_rounded,

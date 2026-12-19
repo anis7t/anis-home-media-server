@@ -10,8 +10,10 @@ import '../domain/player_controller_interface.dart';
 
 /// Optional hook used to wait for an external/server-extracted subtitle URL
 /// (e.g. HTTP 202/503 extraction in progress) before handing it to libmpv.
-typedef SubtitleUrlReadyPoller =
-    Future<bool> Function(String url, Map<String, String>? headers);
+typedef SubtitleUrlReadyPoller = Future<bool> Function(
+  String url,
+  Map<String, String>? headers,
+);
 
 /// Concrete adapter wrapping [Player] and [VideoController] behind [PlayerControllerInterface].
 class MediaKitPlayerAdapter implements PlayerControllerInterface {
@@ -710,10 +712,7 @@ class MediaKitPlayerAdapter implements PlayerControllerInterface {
     // Restore explicit subtitle track if set.
     final activeDesiredSub = _desiredSubtitleTrack;
     if (activeDesiredSub != null) {
-      await _applySubtitleTrackInternal(
-        activeDesiredSub,
-        ++_subtitleApplySeq,
-      );
+      await _applySubtitleTrackInternal(activeDesiredSub, ++_subtitleApplySeq);
     }
   }
 

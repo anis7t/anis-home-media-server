@@ -42,12 +42,8 @@ class PlayerSubtitleTrack {
   }
 
   /// Heuristic + explicit flag check for forced/signs/songs tracks.
-  bool get isForcedTrack => detectForced(
-    isForcedFlag: isForced,
-    title: title,
-    id: id,
-    uri: uri,
-  );
+  bool get isForcedTrack =>
+      detectForced(isForcedFlag: isForced, title: title, id: id, uri: uri);
 
   /// Whether this track represents English captions.
   bool get isEnglish {

@@ -28,61 +28,65 @@ class _FakeLibraryRepository implements LibraryRepository {
 
 void main() {
   group('Fire TV Popup FocusScope & TvFocusable Tests', () {
-    testWidgets('TranscodeGateDialog wraps content in FocusScope and uses TvFocusable buttons', (tester) async {
-      final movie = MovieItem(
-        filename: 'sample.mkv',
-        title: 'Sample Movie',
-        duration: 300.0,
-      );
+    testWidgets(
+      'TranscodeGateDialog wraps content in FocusScope and uses TvFocusable buttons',
+      (tester) async {
+        final movie = MovieItem(
+          filename: 'sample.mkv',
+          title: 'Sample Movie',
+          duration: 300.0,
+        );
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            isTvModeProvider.overrideWithValue(true),
-            libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepository()),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: TranscodeGateDialog(
-                movie: movie,
-                onPlayReady: () {},
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              isTvModeProvider.overrideWithValue(true),
+              libraryRepositoryProvider.overrideWithValue(
+                _FakeLibraryRepository(),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: TranscodeGateDialog(movie: movie, onPlayReady: () {}),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
+        );
+        await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.byType(FocusScope), findsWidgets);
-      expect(find.byType(TvFocusable), findsNWidgets(2));
-      expect(find.text('Wait in Background'), findsOneWidget);
-      expect(find.byKey(const ValueKey('transcode_gate_play_btn')), findsOneWidget);
-    });
+        expect(find.byType(FocusScope), findsWidgets);
+        expect(find.byType(TvFocusable), findsNWidgets(2));
+        expect(find.text('Wait in Background'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('transcode_gate_play_btn')),
+          findsOneWidget,
+        );
+      },
+    );
 
-    testWidgets('SortFilterSheet uses FocusScope and TvFocusable sort options', (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: SortFilterSheet(),
-            ),
+    testWidgets(
+      'SortFilterSheet uses FocusScope and TvFocusable sort options',
+      (tester) async {
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: MaterialApp(home: Scaffold(body: SortFilterSheet())),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.byType(FocusScope), findsWidgets);
-      expect(find.byType(TvFocusable), findsWidgets);
-      expect(find.text('Title (A → Z)'), findsOneWidget);
-    });
+        expect(find.byType(FocusScope), findsWidgets);
+        expect(find.byType(TvFocusable), findsWidgets);
+        expect(find.text('Title (A → Z)'), findsOneWidget);
+      },
+    );
 
-    testWidgets('CastDeviceSheet renders inside FocusScope without errors', (tester) async {
+    testWidgets('CastDeviceSheet renders inside FocusScope without errors', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
-            home: Scaffold(
-              body: CastDeviceSheet(filename: 'sample.mkv'),
-            ),
+            home: Scaffold(body: CastDeviceSheet(filename: 'sample.mkv')),
           ),
         ),
       );

@@ -195,162 +195,168 @@ class QualitySelectorSheet extends StatelessWidget {
                   ],
                 ),
               ),
-            const Divider(color: Color(0x1FFFFFFF), height: 1),
-            // Quality options list
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.55,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (int idx = 0; idx < items.length; idx++) ...[
-                      () {
-                        final option = items[idx];
-                        final isSelected = selectedQuality == option.quality;
-                        final isAutofocus =
-                            isSelected || (!hasMatch && idx == 0);
-                        final subtitle = _formatOptionSubtitle(option);
+              const Divider(color: Color(0x1FFFFFFF), height: 1),
+              // Quality options list
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.55,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (int idx = 0; idx < items.length; idx++) ...[
+                        () {
+                          final option = items[idx];
+                          final isSelected = selectedQuality == option.quality;
+                          final isAutofocus =
+                              isSelected || (!hasMatch && idx == 0);
+                          final subtitle = _formatOptionSubtitle(option);
 
-                        return TvFocusable(
-                          autofocus: isAutofocus,
-                          borderRadius: BorderRadius.circular(10),
-                          onPressed: () {
-                            onQualitySelected(option);
-                            Navigator.of(context).pop();
-                          },
-                          builder: (context, isFocused, child) {
-                            return Container(
-                              height: subtitle != null ? 60 : 52,
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 3,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isFocused
-                                    ? const Color(0x33FF334B)
-                                    : (isSelected
-                                          ? Colors.white10
-                                          : Colors.transparent),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: isFocused
-                                      ? const Color(0xFFFF334B)
-                                      : Colors.transparent,
-                                  width: isFocused ? 2.5 : 1.0,
+                          return TvFocusable(
+                            autofocus: isAutofocus,
+                            borderRadius: BorderRadius.circular(10),
+                            onPressed: () {
+                              onQualitySelected(option);
+                              Navigator.of(context).pop();
+                            },
+                            builder: (context, isFocused, child) {
+                              return Container(
+                                height: subtitle != null ? 60 : 52,
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 3,
                                 ),
-                                boxShadow: isFocused
-                                    ? const [
-                                        BoxShadow(
-                                          color: Color(0x99FF334B),
-                                          blurRadius: 14.0,
-                                          spreadRadius: 1.0,
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                _formatOptionTitle(option),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: isSelected
-                                                      ? const Color(0xFFFF334B)
-                                                      : Colors.white,
-                                                  fontSize: 14,
-                                                  fontWeight: isSelected
-                                                      ? FontWeight.bold
-                                                      : FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                            if (!option.isReady &&
-                                                !option.isDirect &&
-                                                option.quality != 'auto') ...[
-                                              const SizedBox(width: 8),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 1.5,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(
-                                                    0x26FF9800,
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(4),
-                                                  border: Border.all(
-                                                    color: const Color(
-                                                      0x66FF9800,
-                                                    ),
-                                                  ),
-                                                ),
-                                                child: const Text(
-                                                  'ON-DEMAND',
-                                                  style: TextStyle(
-                                                    color: Color(0xFFFFB74D),
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                        if (subtitle != null) ...[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            subtitle,
-                                            style: TextStyle(
-                                              color: Colors.white.withValues(
-                                                alpha: 0.65,
-                                              ),
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isFocused
+                                      ? const Color(0x33FF334B)
+                                      : (isSelected
+                                            ? Colors.white10
+                                            : Colors.transparent),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isFocused
+                                        ? const Color(0xFFFF334B)
+                                        : Colors.transparent,
+                                    width: isFocused ? 2.5 : 1.0,
                                   ),
-                                  if (isSelected)
-                                    const Icon(
-                                      Icons.check_circle_rounded,
-                                      color: Color(0xFFFF334B),
-                                      size: 20,
+                                  boxShadow: isFocused
+                                      ? const [
+                                          BoxShadow(
+                                            color: Color(0x99FF334B),
+                                            blurRadius: 14.0,
+                                            spreadRadius: 1.0,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  _formatOptionTitle(option),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: isSelected
+                                                        ? const Color(
+                                                            0xFFFF334B,
+                                                          )
+                                                        : Colors.white,
+                                                    fontSize: 14,
+                                                    fontWeight: isSelected
+                                                        ? FontWeight.bold
+                                                        : FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (!option.isReady &&
+                                                  !option.isDirect &&
+                                                  option.quality != 'auto') ...[
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1.5,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(
+                                                      0x26FF9800,
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          4,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: const Color(
+                                                        0x66FF9800,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  child: const Text(
+                                                    'ON-DEMAND',
+                                                    style: TextStyle(
+                                                      color: Color(0xFFFFB74D),
+                                                      fontSize: 9,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          if (subtitle != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              subtitle,
+                                              style: TextStyle(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.65,
+                                                ),
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
                                     ),
-                                ],
-                              ),
-                            );
-                          },
-                        );
-                      }(),
+                                    if (isSelected)
+                                      const Icon(
+                                        Icons.check_circle_rounded,
+                                        color: Color(0xFFFF334B),
+                                        size: 20,
+                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          );
+                        }(),
+                      ],
+                      const SizedBox(height: 12),
                     ],
-                    const SizedBox(height: 12),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 }
