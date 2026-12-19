@@ -1,11 +1,11 @@
 {
-  "lastVersionCode": 163,
+  "lastVersionCode": 167,
   "channels": {
     "production": {
-      "version": "1.4.17",
-      "versionCode": 163,
-      "publishedAt": "2026-12-17T15:26:34.788389+00:00",
-      "sha256": "0506d81c0dcbb950abbf5342990ebf75f6607189d42ba09e4cf9ab4012dfbd3a"
+      "version": "1.4.18",
+      "versionCode": 167,
+      "publishedAt": "2026-12-19T09:33:28.719567+00:00",
+      "sha256": "0ce93d602fc03c82d8fe7920a72cc74e449bf121621fc5b654c0fbd5bc5cb077"
     },
     "developer": {
       "version": "1.2.18",
