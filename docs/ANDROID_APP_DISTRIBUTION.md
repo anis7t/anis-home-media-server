@@ -1,6 +1,6 @@
 # Android App Distribution
 
-Last updated: 2026-12-13
+Last updated: 2026-12-19
 
 The server distributes one universal Android APK for Android phones, Android TV,
 and Fire TV. The public web entry point is:
@@ -14,14 +14,15 @@ installation flow.
 
 | Field | Value |
 |---|---|
-| Version | `1.4.16` |
-| Version code | `162` |
+| Version | `1.4.18` |
+| Version code | `167` |
 | Package | `in.anisparvez.media_server_client` |
 | Minimum Android SDK | `24` |
 | Target Android SDK | `36` |
-| APK size | `98,172,300` bytes (93.6 MB) |
-| SHA-256 | `1026eaa1741149f43729cf36bc9d52a555332c1d052fce7e1fb43b3c466d10c9` |
-| Release notes | Consolidate player controls and settings menus across mobile, TV, and web |
+| APK size | `98,516,676` bytes (94.0 MB) |
+| SHA-256 | `0ce93d602fc03c82d8fe7920a72cc74e449bf121621fc5b654c0fbd5bc5cb077` |
+| Git commit | `fd871e4` (PR #54); registry merged in `16d2c09` (PR #57) |
+| Release notes | Fire TV D-pad focus fixes and authenticated HLS/forced subtitle loading (PR #54) |
 
 The release metadata is stored in `updates/production/manifest.json` on the
 host. APK files and manifests under `updates/` are deployment artifacts and are

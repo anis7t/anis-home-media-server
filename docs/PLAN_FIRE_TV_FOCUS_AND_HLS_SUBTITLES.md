@@ -66,3 +66,9 @@ Resolve the remaining Fire TV D-pad focus/navigation blockers across player/libr
 - **`test/features/player/fire_tv_popups_focus_test.dart` (`job_id: b117d6ed5cda`):** `exit_code: 0` — **3/3 passed**.
 - **Full `flutter test` (`job_id: cd2e2842c9f6`):** **471 passed, 13 skipped, 1 failed** (`exit_code: 1`).
   - Pre-existing/environment failure: `test/features/shell/app_shell_test.dart` (`Phone Side Navigation Shell Tests Production PlayerScreen does NOT display bottom navigation bar`) failed with `Exception: MediaKit.ensureInitialized must be called before using any API from package:media_kit` because it mounts `PlayerScreen` without a fake controller on a headless test runner.
+
+## Completion Record
+- **Status:** Complete & Merged
+- **PR #54:** Squash-merged into `main` as `fd871e4` (14/14 CI checks passed on `dd0c4bb`).
+- **PR #57:** Published Android/Fire TV production release **`1.4.18` (`versionCode 167`)** and squash-merged `updates/version_registry.json` into `main` as `16d2c09` (14/14 CI checks passed).
+- **Full Walkthrough:** See [`WALKTHROUGH_FIRE_TV_FOCUS_AND_HLS_SUBTITLES.md`](WALKTHROUGH_FIRE_TV_FOCUS_AND_HLS_SUBTITLES.md).
