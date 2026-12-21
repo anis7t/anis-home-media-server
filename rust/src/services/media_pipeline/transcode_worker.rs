@@ -1549,8 +1549,8 @@ impl TranscodeWorker {
             active_pids.lock().await.insert(pid);
         }
 
-        // Bounded per-chunk timeout (180s) to guard against GPU driver deadlocks
-        let timeout_duration = Duration::from_secs(180);
+        // Bounded per-chunk timeout: 180s for GPU (hang/TDR guard), 900s for CPU libx265 (heavy 10-bit/4K chunks)
+        let timeout_duration = chunk_timeout_duration(worker.backend);
         let mut wait = Box::pin(async {
             loop {
                 match child.try_wait() {
@@ -1745,6 +1745,15 @@ impl TranscodeWorker {
         );
 
         Ok(())
+    }
+}
+
+/// Bounded per-chunk FFmpeg timeout: 180s for hardware GPUs (TDR/hang guard)
+/// and 900s for CPU software encoders (`libx265` 10-bit on heavy BluRay/4K chunks).
+fn chunk_timeout_duration(backend: GpuBackend) -> Duration {
+    match backend {
+        GpuBackend::Cpu => Duration::from_secs(900),
+        GpuBackend::Amf | GpuBackend::Vaapi => Duration::from_secs(180),
     }
 }
 
@@ -2068,5 +2077,21 @@ mod tests {
     #[test]
     fn chunk_output_fps_args_use_passthrough() {
         assert_eq!(chunk_output_fps_args(), ["-fps_mode", "passthrough"]);
+    }
+
+    #[test]
+    fn chunk_timeout_duration_allows_longer_cpu_encodes() {
+        assert_eq!(
+            chunk_timeout_duration(GpuBackend::Cpu),
+            Duration::from_secs(900)
+        );
+        assert_eq!(
+            chunk_timeout_duration(GpuBackend::Amf),
+            Duration::from_secs(180)
+        );
+        assert_eq!(
+            chunk_timeout_duration(GpuBackend::Vaapi),
+            Duration::from_secs(180)
+        );
     }
 }
