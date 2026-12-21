@@ -15,6 +15,8 @@ pub struct ProbeStream {
     #[serde(default)]
     pub r_frame_rate: Option<String>,
     #[serde(default)]
+    pub avg_frame_rate: Option<String>,
+    #[serde(default)]
     pub duration: Option<String>,
     #[serde(rename = "duration_ts", default)]
     pub duration_ts: Option<i64>,
@@ -64,6 +66,59 @@ impl ProbeResult {
             .iter()
             .find(|s| s.codec_type.as_deref() == Some(kind))
     }
+}
+
+impl ProbeStream {
+    /// Resolve the stream's actual frame rate as `(fps, source_field)`.
+    ///
+    /// Prefers `avg_frame_rate` because it reflects true frame cadence across
+    /// the stream (including NTSC fractions like `24000/1001` and VFR averages),
+    /// falling back to `r_frame_rate` when `avg_frame_rate` is missing or `0/0`.
+    pub fn effective_frame_rate(&self) -> Option<(f64, &'static str)> {
+        if let Some(fps) = self.avg_frame_rate.as_deref().and_then(parse_frame_rate) {
+            return Some((fps, "avg_frame_rate"));
+        }
+        self.r_frame_rate
+            .as_deref()
+            .and_then(parse_frame_rate)
+            .map(|fps| (fps, "r_frame_rate"))
+    }
+}
+
+/// Parse an FFprobe rational or decimal frame rate string (e.g. `"24000/1001"` or `"25"`).
+///
+/// Rejects zero, negative, non-finite, and sentinel values such as `"0/0"`.
+pub fn parse_frame_rate(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val = if let Some((num_s, den_s)) = trimmed.split_once('/') {
+        let num: f64 = num_s.trim().parse().ok()?;
+        let den: f64 = den_s.trim().parse().ok()?;
+        if !num.is_finite() || !den.is_finite() || den <= 0.0 || num <= 0.0 {
+            return None;
+        }
+        num / den
+    } else {
+        trimmed.parse::<f64>().ok()?
+    };
+    if val.is_finite() && val > 0.0 && val <= 1000.0 {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+/// Returns `true` when an encoded output frame rate matches the source within
+/// `0.5%` relative or `0.05 fps` absolute tolerance.
+pub fn frame_rates_match(source_fps: f64, output_fps: f64) -> bool {
+    if !source_fps.is_finite() || !output_fps.is_finite() || source_fps <= 0.0 || output_fps <= 0.0
+    {
+        return false;
+    }
+    let diff = (source_fps - output_fps).abs();
+    diff <= 0.05 || (diff / source_fps) <= 0.005
 }
 
 pub struct ProbeService;
@@ -449,5 +504,51 @@ mod tests {
         assert_eq!(p.container_bitrate(), 4_500_000);
         assert_eq!(ProbeResult::default().container_duration(), 0.0);
         assert_eq!(ProbeResult::default().container_bitrate(), 0);
+    }
+
+    #[test]
+    fn parse_frame_rate_handles_rationals_decimals_and_sentinels() {
+        let ntsc = parse_frame_rate("24000/1001").unwrap();
+        assert!((ntsc - 23.976023976).abs() < 1e-6);
+        assert_eq!(parse_frame_rate("25/1"), Some(25.0));
+        assert_eq!(parse_frame_rate("30"), Some(30.0));
+        assert_eq!(parse_frame_rate("0/0"), None);
+        assert_eq!(parse_frame_rate("0/1"), None);
+        assert_eq!(parse_frame_rate("24/0"), None);
+        assert_eq!(parse_frame_rate(""), None);
+        assert_eq!(parse_frame_rate("bad"), None);
+    }
+
+    #[test]
+    fn effective_frame_rate_prefers_avg_over_r_frame_rate() {
+        let s = ProbeStream {
+            avg_frame_rate: Some("24000/1001".into()),
+            r_frame_rate: Some("24/1".into()),
+            ..Default::default()
+        };
+        let (fps, src) = s.effective_frame_rate().unwrap();
+        assert_eq!(src, "avg_frame_rate");
+        assert!((fps - 23.976023976).abs() < 1e-6);
+
+        let fallback = ProbeStream {
+            avg_frame_rate: Some("0/0".into()),
+            r_frame_rate: Some("30000/1001".into()),
+            ..Default::default()
+        };
+        let (fps, src) = fallback.effective_frame_rate().unwrap();
+        assert_eq!(src, "r_frame_rate");
+        assert!((fps - 29.97002997).abs() < 1e-6);
+
+        assert!(ProbeStream::default().effective_frame_rate().is_none());
+    }
+
+    #[test]
+    fn frame_rates_match_enforces_tolerance() {
+        assert!(frame_rates_match(23.976, 23.976));
+        assert!(frame_rates_match(23.976, 23.98));
+        assert!(frame_rates_match(29.97, 30.0));
+        assert!(!frame_rates_match(23.976, 30.0));
+        assert!(!frame_rates_match(60.0, 30.0));
+        assert!(!frame_rates_match(0.0, 24.0));
     }
 }

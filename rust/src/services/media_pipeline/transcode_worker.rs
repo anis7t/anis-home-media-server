@@ -796,6 +796,16 @@ impl TranscodeWorker {
                 job.mode
             )));
         }
+        let source_fps = probe
+            .first_stream("video")
+            .and_then(|s| s.effective_frame_rate());
+        if let Some(vs) = probe.first_stream("video") {
+            info!(
+                "Job #{}: source frame rate avg={:?} r={:?} effective={:?}",
+                job.id, vs.avg_frame_rate, vs.r_frame_rate, source_fps
+            );
+        }
+
         let source_height = probe
             .first_stream("video")
             .and_then(|s| s.height)
@@ -1372,6 +1382,13 @@ impl TranscodeWorker {
             );
         }
 
+        if let Some((expected_fps, expected_src)) = source_fps {
+            let chunk0_pl = hls_dir.join("chunk_0.m3u8");
+            if chunk0_pl.is_file() {
+                verify_output_frame_rate(job.id, &chunk0_pl, expected_fps, expected_src).await;
+            }
+        }
+
         let _ = ChunkTranscodeService::write_progress_file(&hls_dir, final_encoded, 1.0, true);
         let _ = HlsService::update_master_playlist_file(&base_hls_dir);
         sync_hls_playlists_to_s3(&base_hls_dir, &hls_dir, &effective_quality_label).await;
@@ -1457,6 +1474,11 @@ impl TranscodeWorker {
             .arg("-ac")
             .arg("2")
             .arg("-sn");
+
+        // Preserve exact source frame cadence/timestamps without frame dup/drop
+        for arg in chunk_output_fps_args() {
+            cmd.arg(arg);
+        }
 
         // HLS output container args: Fragmented MP4 (fMP4)
         cmd.arg("-output_ts_offset")
@@ -1723,6 +1745,45 @@ impl TranscodeWorker {
         );
 
         Ok(())
+    }
+}
+
+/// FFmpeg flags guaranteeing chunked encodes preserve exact source frame timestamps.
+fn chunk_output_fps_args() -> [&'static str; 2] {
+    ["-fps_mode", "passthrough"]
+}
+
+/// Probe rendered `chunk_0.m3u8` and verify output FPS matches source FPS within tolerance.
+async fn verify_output_frame_rate(
+    job_id: i64,
+    chunk0_playlist: &Path,
+    source_fps: f64,
+    source_field: &str,
+) {
+    let out_probe = crate::services::probe_service::ProbeService::probe(chunk0_playlist).await;
+    match out_probe
+        .first_stream("video")
+        .and_then(|s| s.effective_frame_rate())
+    {
+        Some((out_fps, out_field)) => {
+            if crate::services::probe_service::frame_rates_match(source_fps, out_fps) {
+                info!(
+                    "Job #{}: FPS verified — source {:.4} ({}) matches output {:.4} ({})",
+                    job_id, source_fps, source_field, out_fps, out_field
+                );
+            } else {
+                warn!(
+                    "Job #{}: FPS MISMATCH — source {:.4} ({}) vs output {:.4} ({})",
+                    job_id, source_fps, source_field, out_fps, out_field
+                );
+            }
+        }
+        None => {
+            warn!(
+                "Job #{}: could not probe output frame rate from {:?}",
+                job_id, chunk0_playlist
+            );
+        }
     }
 }
 
@@ -2002,5 +2063,10 @@ mod tests {
         // Out-of-stride segment or path traversal is rejected
         let bad_playlist = "#EXTM3U\n../segment_000064.m4s\n";
         assert!(chunk_s3_artifacts_complete(&chunk, bad_playlist, &s3_files).is_none());
+    }
+
+    #[test]
+    fn chunk_output_fps_args_use_passthrough() {
+        assert_eq!(chunk_output_fps_args(), ["-fps_mode", "passthrough"]);
     }
 }
