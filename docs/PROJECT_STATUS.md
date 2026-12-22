@@ -1,8 +1,34 @@
 # Project Status, Completed Work, Bugs & Hosting Requirements
 
-Last reviewed: 2026-12-18
+Last reviewed: 2026-12-22
 Repository: `anis7t/anis-home-media-server`
-Working branch: `feat/mcp-android-build-timeout` (following `main` through `2bd3561`, PRs #45–#51)
+Working branch: `docs/hyderabad-staging-pilot-status` (following `main` through `c06e34b`, PRs #52–#62; PR #62 open)
+
+---
+
+## 2026-12-22 — Hyderabad Staging Pilot Migration, 70-Job 10-bit HLS Retranscode & Recent PRs (#59–#62)
+
+- **Recent PRs:**
+  - **PR #62 (OPEN, all CI checks green, unmerged):** `fix(infra): disable API healthcheck on transcode worker and use Type=simple` (`e3476f5`) — adds `--no-healthcheck` to the shared-image worker container in `infra/aws-pilot/worker_user_data.sh.tftpl` (the worker does not listen on `:8000`, so the inherited API `HEALTHCHECK` marked it unhealthy) and changes `media-server-worker.service` from `Type=oneshot` to `Type=simple`. Applied to the live Hyderabad worker as well; `systemctl daemon-reload` terminated the running `docker run` client, the container restarted at `2026-12-22T11:22:03Z`, job `#115` was re-queued, and job `#114` resumed from S3 chunks. **Do not merge without explicit approval.**
+  - **PR #61 (merged):** OpenCode CLI `2.6.6` parity, AWS recovery docs, and MCP remediation (see section below).
+  - **PR #60 (merged):** `fix(infra,transcode): enforce LF templates and raise CPU chunk timeout to 900s` — `.gitattributes` enforces LF on `*.sh`/`*.tftpl`; `GpuBackend::Cpu` chunk timeout raised from `180s` to `900s`.
+  - **PR #59 (merged):** `fix(transcode): preserve exact source frame rate in HLS caches` — `probe_service.rs` parses/prefers `avg_frame_rate`, `transcode_worker.rs` passes `-fps_mode passthrough`, and post-encode `verify_output_frame_rate()` logs `FPS verified` / `FPS MISMATCH` against `chunk_0.m3u8`.
+  - Earlier merged PRs: #58 (walkthrough, `1.4.18` metadata, MCP tooling), #57 (production APK `1.4.18`, `versionCode 167`), #56 (Vite bump), #55 (first background scan immediately after `initial_delay`), #54 (Fire TV focus, subtitle tests, `run_flutter_test`), #53 (MIT license/third-party notices), #52 (MCP Android build timeout and NSSM SDK env/docs).
+- **Hyderabad staging pilot (`ap-south-2c`, Terraform workspace `hyderabad`, `project_name = "media-server-pilot-hyd"`):**
+  - **Host:** `media-server-pilot-hyd-host` (`i-0af28b65daffb479e`, `t3.small`, On-Demand, public IP `16.112.84.80`, `running`); `150 GiB` `gp3` cache EBS `vol-0e85391e51c465eae`.
+  - **Worker:** `media-server-pilot-hyd-worker` (`i-0050fe27548f76357`, `c7i.8xlarge`, Spot `$0.1522/hr`, public IP `18.61.225.67`, `running`); `8` concurrent 10-bit `libx265` pipelines × `4` FFmpeg/x265 threads, `preset=veryfast`, `MEDIA_SERVER_IDLE_EXIT_SECS=600`, `MEDIA_SERVER_CLEAN_LOCAL_HLS_AFTER_S3=true`.
+  - **S3:** `media-server-pilot-hyd-media-801801e0` (`34` videos / `95.77 GiB` + sidecars; `.hls/<hash>/<quality>/` outputs). **ECR:** `025579956958.dkr.ecr.ap-south-2.amazonaws.com/media-server-pilot-hyd@sha256:8a0dd2f87faa58a7fc29981015078ff9d0fdddc502511330b9edc1c8a8de1065` (contains PR #59 + #60). **CloudFront:** `EUMYSK7MABTP6` / `d21qh1yci6epq3.cloudfront.net`, key pair `KZV0L4PO9LIIL`.
+  - **SSM (`ap-south-2`):** `/media-server-pilot-hyd/{IMAGE_REF, MEDIA_SERVER_SECRET, POSTGRES_PASSWORD}`. **Logs:** `/media-server-pilot-hyd/{api,worker}`. **IAM:** `media-server-pilot-hyd-ec2-role`, `media-server-pilot-hyd-worker-role`, plus inline `media-server-pilot-hyd-ecr-push` on the existing GitHub OIDC role. **Quota:** `32.0` standard Spot vCPUs in `ap-south-2` (exact fit for one `c7i.8xlarge`).
+  - Postgres migrated (`34` movies, `1` user); S3 synced (`34` videos, `95.77 GiB`; `.hls/*` excluded from the cross-Region copy). **DNS cutover NOT yet done:** `staging.anisparvez.in` A record still points at Sydney `15.134.23.57`; target is `16.112.84.80` (Caddy will issue Let's Encrypt TLS once DNS resolves).
+- **Live 70-job 10-bit `libx265` HLS retranscode (read-only snapshot as of `2026-12-22 ~16:53 IST`; live state may have advanced):**
+  - **`45` completed / `1` running / `24` queued / `0` failed (`64.3%`)**. Running: job `#114` *The Odyssey (2026)* `hls:2160p` (`attempts=2`). Next queued: `#115` `hls:1440p` (re-queued by the worker restart). Remaining queue: `11 × hls:1080p`, `12 × hls:720p`, `1 × hls:1440p`.
+  - **CloudWatch `/media-server-pilot-hyd/worker` audit:** `FPS verified` = `45`, `FPS MISMATCH` = `0`, `could not probe` = `0`, `timed out` = `0`. `failed` log lines = `68`, all historical/retried: job `71` (32 early chunk failures, later completed), job `108` (3, retried/completed), job `114` (17, retried/currently running), job `115` (16, caused by worker shutdown/requeue). No timeout failures.
+  - **Independent `ffprobe -count_frames` spot-checks:** job `#71` (*28 Days Later* `1080p`, S3 `chunk_30`): `24000/1001` fps, `1439` frames; job `#78` (*Coyote vs. Acme* `1080p`, S3 `chunk_30`): `24/1` fps, `1440` frames; job `#114` (*The Odyssey* `2160p`, local `chunk_30`): `24000/1001` fps, `1439` frames; job `#115` (*The Odyssey* `1440p`, local `chunk_30` from the interrupted attempt): `24000/1001` fps, `1439` frames — final 1440p output still needs re-check after `#115` completes.
+  - S3 `.hls/` had `23` prefixes matching `23` worker cache directories; job `#114` cache dir is `6cf25667fb325f31a71c5ce5582e6c534ea4a0aa1ab8e7a526f4dccb2eee6481` (`2160p` and `1440p` subdirs).
+- **Sydney (`ap-southeast-2`, Terraform workspace `default`) — STANDBY / STOPPED, keep until post-cutover sign-off:** host `i-0d532193c349f0518` and worker `i-0ea86bd8be862c347` stopped; bucket `media-server-pilot-media-8ff2bf28`, ECR, CloudFront `EAIPNP7GJLR55`, SSM params intact. **Never touch `moss-comfyui-host-2x` (`i-0cd860b5aa0e61cfd`) or `vol-0aebc09668b6c1f4b`** — separate project.
+- **Uncommitted local infra changes (documented as pending only):** `infra/aws-pilot/main.tf` and `variables.tf` add an optional `availability_zone` variable for subnet selection; `infra/aws-pilot/hyderabad.tfvars` and `terraform.tfstate.d/hyderabad/` are gitignored local files that must not be lost. The seven dirty `flutter_client/` generated plugin files remain untouched.
+- **Planned / open:** complete and audit all 70 jobs (CloudWatch `FPS MISMATCH` / `could not probe` / `timed out` / `failed`, independent `ffprobe` on *The Odyssey* `1440p` final output); verify worker auto-stopped (`600s` idle); merge PR #62 (requires approval); DNS cutover to `16.112.84.80` and verify HTTPS/`/readyz`/login/catalog (`34` movies)/direct play/HLS `720p`–`2160p`/CloudFront signed URLs; commit the `availability_zone` change in a separate infra PR; decommission Sydney only after explicit user sign-off.
+- **Handoff:** [`Handoffs/2026-12-22_16-53_antigravity.md`](../Handoffs/2026-12-22_16-53_antigravity.md).
 
 ---
 

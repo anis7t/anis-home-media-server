@@ -737,3 +737,23 @@ a claim that it is the complete backlog.
 
 ---
 
+### Issue 19: Hyderabad Staging Pilot Migration & 70-Job 10-bit HLS Retranscode (2026-12-22) — IN PROGRESS / VERIFICATION PENDING
+
+- **Status:** The staging pilot migrated from Sydney (`ap-southeast-2`) to **Hyderabad (`ap-south-2c`)**, Terraform workspace `hyderabad` (`project_name = "media-server-pilot-hyd"`). Sydney resources are stopped standby and must not be destroyed until Hyderabad is verified end to end and the owner explicitly signs off.
+- **Completed:**
+  - Provisioned Hyderabad host `i-0af28b65daffb479e` (`t3.small`, `16.112.84.80`, `running`) and worker `i-0050fe27548f76357` (`c7i.8xlarge` Spot `$0.1522/hr`, `running`), S3 `media-server-pilot-hyd-media-801801e0`, ECR repo + image `sha256:8a0dd2f8...` (containing PR #59 + #60), CloudFront `EUMYSK7MABTP6` / `d21qh1yci6epq3.cloudfront.net`, SSM params, and IAM roles.
+  - Migrated Postgres (`34` movies, `1` user) and synced S3 (`34` videos, `95.77 GiB`; `.hls/*` excluded from the cross-Region copy).
+  - Deployed PR #59 exact-FPS preservation (`avg_frame_rate` preference, `-fps_mode passthrough`, post-encode `verify_output_frame_rate()`) and PR #60 LF enforcement + `900s` CPU chunk timeout.
+  - Applied PR #62 worker fix live (`--no-healthcheck`, `Type=simple`); PR #62 remains **open with all CI checks green and unmerged**.
+  - Read-only audit at `2026-12-22 ~16:53 IST`: queue `45 completed / 1 running (#114 The Odyssey 2160p) / 24 queued / 0 failed` (`64.3%`); CloudWatch `/media-server-pilot-hyd/worker` `FPS verified` = `45`, `FPS MISMATCH` = `0`, `could not probe` = `0`, `timed out` = `0`; `68` historical `failed` lines across jobs `71`, `108`, `114`, `115` were all retried/requeued. Independent `ffprobe -count_frames` confirmed exact FPS on *28 Days Later* `1080p` (`24000/1001`, `1439` frames), *Coyote vs. Acme* `1080p` (`24/1`, `1440` frames), *The Odyssey* `2160p` (`24000/1001`, `1439` frames), and the interrupted `1440p` attempt (`24000/1001`, `1439` frames).
+- **Pending / next:**
+  1. Complete all 70 jobs and audit every job's `FPS MISMATCH` / `could not probe` / `timed out` / `failed` log line; independently re-check *The Odyssey* `1440p` final output.
+  2. Verify `media-server-pilot-hyd-worker` auto-stopped after `600s` idle.
+  3. Merge PR #62 (requires explicit approval).
+  4. Cut `staging.anisparvez.in` A record from Sydney `15.134.23.57` to `16.112.84.80` and verify HTTPS/`/readyz`/login/catalog (`34` movies)/direct play/HLS `720p`–`2160p`/CloudFront signed URLs.
+  5. Commit the uncommitted optional `availability_zone` change (`infra/aws-pilot/main.tf` + `variables.tf`) in a separate infra PR.
+  6. Decommission Sydney AHMS only after explicit user sign-off; never touch `moss-comfyui-host-2x` (`i-0cd860b5aa0e61cfd`) or `vol-0aebc09668b6c1f4b`.
+- **Reference:** [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md), [`Handoffs/2026-12-22_16-53_antigravity.md`](../Handoffs/2026-12-22_16-53_antigravity.md), [`infra/aws-pilot/README.md`](../infra/aws-pilot/README.md).
+
+---
+

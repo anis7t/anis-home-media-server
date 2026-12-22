@@ -8,11 +8,11 @@ This Terraform configuration provisions the AWS staging pilot designed to stay w
 - **Amazon ECR + GitHub Actions OIDC (`.github/workflows/ecr-release.yml`):** Immutable `sha-<short>` builds pushed keyless via OIDC (`enable_github_oidc = true`, `github_oidc_subjects` supporting GitHub's immutable OIDC claims).
 - **AWS Budgets:** Email alerts at `62.5%` (`$25`) and `100%` (`$40`).
 
-> **Region Note:** Set `aws_region` to your AWS project's assigned Region (e.g. `ap-southeast-2` in `~/.aws/config`), and set `AWS_PROFILE` if using a named CLI profile (`ahms-aws-project`).
+> **Region Note:** The active pilot runs in **Hyderabad (`ap-south-2`, AZ `ap-south-2c`)** under Terraform workspace `hyderabad` with `project_name = "media-server-pilot-hyd"` and AWS CLI profile **`ahms-hyd`**. Sydney (`ap-southeast-2`, workspace `default`, profile `ahms-aws-project`) is stopped standby — do not destroy it until Hyderabad is verified and the owner explicitly signs off. `aws-mcp` only accepts `ahms-aws-project` or `default`, so use `ahms-aws-project` with explicit `region_name: "ap-south-2"` for Hyderabad MCP calls.
 >
 > **Terraform + `aws login` Note:** `hashicorp/aws` does not natively read `~/.aws/config` `login_session` tokens. Export short-term STS env vars before running `terraform plan` / `apply`:
 > ```powershell
-> aws configure export-credentials --profile ahms-aws-project --format env-no-export |
+> aws configure export-credentials --profile ahms-hyd --format env-no-export |
 >   ForEach-Object { $k, $v = $_ -split '=', 2; Set-Item -Path "Env:$k" -Value $v }
 > ```
 
@@ -20,7 +20,8 @@ This Terraform configuration provisions the AWS staging pilot designed to stay w
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `aws_region` | `"ap-south-1"` | Target AWS region (set `ap-southeast-2` for active pilot) |
+| `aws_region` | `"ap-south-1"` | Target AWS region (`ap-south-2` for active Hyderabad pilot; `ap-southeast-2` for Sydney standby) |
+| `availability_zone` | `""` | Optional AZ override for the public subnet and EC2 nodes (empty = first available AZ; Hyderabad uses `ap-south-2c`). *Local uncommitted change in `main.tf`/`variables.tf`, pending separate infra PR.* |
 | `instance_type` | `"t3.small"` | Always-on API/Postgres/Caddy host |
 | `cache_ebs_size_gb` | `0` | Dedicated `/opt/media-server/cache` `gp3` volume (`150` on active pilot) |
 | `public_domain` | `""` | Subdomain (e.g. `staging.anisparvez.in`) for Caddy Let's Encrypt HTTPS & S3 `PUT` CORS |
@@ -38,8 +39,8 @@ This Terraform configuration provisions the AWS staging pilot designed to stay w
 
 ```powershell
 # 1. Authenticate AWS CLI locally & export ephemeral credentials for Terraform
-$env:AWS_PROFILE = "ahms-aws-project"
-aws login --profile $env:AWS_PROFILE
+$env:AWS_PROFILE = "ahms-hyd"
+aws login --profile $env:AWS_PROFILE --region ap-south-2
 $region = aws configure get region --profile $env:AWS_PROFILE
 aws configure export-credentials --profile $env:AWS_PROFILE --format env-no-export |
   ForEach-Object { $k, $v = $_ -split '=', 2; Set-Item -Path "Env:$k" -Value $v }
@@ -48,14 +49,15 @@ aws configure export-credentials --profile $env:AWS_PROFILE --format env-no-expo
 openssl genrsa -out secrets/cf-private.pem 2048
 openssl rsa -pubout -in secrets/cf-private.pem -out secrets/cf-public.pem
 
-# 3. Put non-committed overrides in infra/aws-pilot/terraform.tfvars, then init & apply:
+# 3. Put non-committed overrides in the workspace tfvars (e.g. hyderabad.tfvars), then init & apply:
 cd infra/aws-pilot
 terraform init
-terraform apply -input=false
+terraform workspace select hyderabad   # active Hyderabad pilot; Sydney standby is workspace "default"
+terraform apply -input=false -var-file="hyderabad.tfvars"
 
 # 4. Build/push via GitHub Actions OIDC (`.github/workflows/ecr-release.yml`) and update SSM + EC2:
 aws ssm put-parameter --profile $env:AWS_PROFILE --region $region `
-  --name "/media-server-pilot/IMAGE_REF" --type String --overwrite `
+  --name "/media-server-pilot-hyd/IMAGE_REF" --type String --overwrite `
   --value "<ecr_repository_url>:sha-<commit>"
 
 # On EC2 API host via SSM (without recreating EC2 or wiping pgdata):
@@ -64,6 +66,13 @@ aws ssm put-parameter --profile $env:AWS_PROFILE --region $region `
 #   cd /opt/media-server && sudo docker compose -f compose.yaml up -d postgres migrate api
 
 # 5. Stop compute overnight or tear down cleanly when finished
+# NEVER destroy Sydney workspace "default" until Hyderabad is verified and explicitly signed off.
+# Never touch moss-comfyui-host-2x (i-0cd860b5aa0e61cfd) or vol-0aebc09668b6c1f4b.
 aws ec2 stop-instances --profile $env:AWS_PROFILE --region $region --instance-ids <ec2_instance_id> <worker_instance_id>
-terraform destroy
 ```
+
+> **Worker container healthcheck (PR #62, open / CI green):** the worker shares the API image,
+> whose `HEALTHCHECK` probes `http://127.0.0.1:8000/health` even though the worker does not listen on
+> `:8000`. The worker container now runs with `--no-healthcheck` and `media-server-worker.service`
+> uses `Type=simple`. The live Hyderabad worker was patched; merge PR #62 only with explicit approval.
+> Local gitignored `hyderabad.tfvars` and `terraform.tfstate.d/hyderabad/` must not be lost.

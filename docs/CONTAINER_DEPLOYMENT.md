@@ -106,6 +106,23 @@ Live cloud staging infrastructure is provisioned in `ap-southeast-2` via [`infra
   - `/hls/*` on `media-server-api` serves pre-seeded EBS caches directly and falls back to S3 playlists + `302` presigned S3 segment redirects for burst-transcoded titles.
 - **CloudFront OAC Distribution (`2026-12-15`):** Provisioned `EAIPNP7GJLR55` (`d1xmetl6g5cupf.cloudfront.net`) with OAC (`E2FN9HQ7OXUVT8`), key pair `K1VHNODUQD38YU`, S3 `AllowCloudFrontOACRead` bucket policy, and `/opt/media-server/secrets/cf-private.pem` staged on `i-07d48c296711f6d44` (`Deployed`, `/readyz` `200`, unsigned CloudFront `403`).
 
+## Hyderabad Staging Pilot Migration (`2026-12-22`, `ap-south-2c`)
+
+The active staging pilot migrated from Sydney (`ap-southeast-2`) to **Hyderabad (`ap-south-2c`)** under Terraform workspace `hyderabad` (`project_name = "media-server-pilot-hyd"`). Sydney remains stopped standby until Hyderabad is verified end to end and the owner explicitly signs off.
+
+- **Topology:**
+  - Host `media-server-pilot-hyd-host` (`i-0af28b65daffb479e`, `t3.small`, On-Demand, public IP `16.112.84.80`) with `150 GiB` `gp3` cache EBS `vol-0e85391e51c465eae`.
+  - Worker `media-server-pilot-hyd-worker` (`i-0050fe27548f76357`, `c7i.8xlarge` Spot `$0.1522/hr` in `ap-south-2c`, `8` concurrent 10-bit `libx265` pipelines × `4` threads, `preset=veryfast`, `MEDIA_SERVER_IDLE_EXIT_SECS=600`, `MEDIA_SERVER_CLEAN_LOCAL_HLS_AFTER_S3=true`).
+  - S3 `media-server-pilot-hyd-media-801801e0` (`34` videos / `95.77 GiB` + sidecars; `.hls/*` excluded from the cross-Region copy); ECR `025579956958.dkr.ecr.ap-south-2.amazonaws.com/media-server-pilot-hyd` (active digest `sha256:8a0dd2f87faa58a7fc29981015078ff9d0fdddc502511330b9edc1c8a8de1065`, contains PR #59 + #60); CloudFront `EUMYSK7MABTP6` / `d21qh1yci6epq3.cloudfront.net` (key pair `KZV0L4PO9LIIL`); SSM `/media-server-pilot-hyd/{IMAGE_REF, MEDIA_SERVER_SECRET, POSTGRES_PASSWORD}`; log groups `/media-server-pilot-hyd/{api,worker}`.
+  - Postgres migrated (`34` movies, `1` user). Standard Spot vCPU quota in `ap-south-2` is `32.0` (exact fit for one `c7i.8xlarge`).
+- **Recent fixes deployed in the active image:**
+  - PR #59 (`00f7fb7`): exact source FPS preservation (`avg_frame_rate` preference, `-fps_mode passthrough`, post-encode `verify_output_frame_rate()` logging `FPS verified` / `FPS MISMATCH`).
+  - PR #60 (`274d8f8`): `.gitattributes` LF enforcement for `*.sh` / `*.tftpl`; CPU chunk timeout raised from `180s` to `900s`.
+  - PR #62 (`e3476f5`, open with all CI checks green): `--no-healthcheck` on the worker container and `Type=simple` for `media-server-worker.service`. Applied live to the Hyderabad worker; `systemctl daemon-reload` restarted the container, re-queued job `#115`, and job `#114` resumed from S3 chunks.
+- **70-job 10-bit `libx265` HLS retranscode (snapshot `2026-12-22 ~16:53 IST`):** `45 completed / 1 running / 24 queued / 0 failed` (`64.3%`); running job `#114` *The Odyssey (2026)* `hls:2160p`, next queued `#115` `hls:1440p`. CloudWatch `/media-server-pilot-hyd/worker` showed `FPS verified` = `45`, `FPS MISMATCH` = `0`, `could not probe` = `0`, `timed out` = `0`; `68` historical `failed` lines across jobs `71`, `108`, `114`, `115` were all retried/requeued. Independent `ffprobe -count_frames` spot-checks: *28 Days Later* `1080p` `24000/1001` fps / `1439` frames; *Coyote vs. Acme* `1080p` `24/1` fps / `1440` frames; *The Odyssey* `2160p` `24000/1001` fps / `1439` frames; interrupted `1440p` attempt `24000/1001` fps / `1439` frames (final `1440p` re-check pending job completion).
+- **Open items:** finish and audit all 70 jobs; verify worker auto-stop after `600s` idle; merge PR #62 (requires approval); cut `staging.anisparvez.in` A record from Sydney `15.134.23.57` to `16.112.84.80` and verify HTTPS/`/readyz`/login/catalog/direct play/HLS `720p`–`2160p`/CloudFront signed URLs; commit the uncommitted optional `availability_zone` change in `infra/aws-pilot/main.tf` + `variables.tf` in a separate infra PR; decommission Sydney only after explicit sign-off.
+- **Safety:** never touch `moss-comfyui-host-2x` (`i-0cd860b5aa0e61cfd`) or `vol-0aebc09668b6c1f4b`. Local gitignored `infra/aws-pilot/hyderabad.tfvars` and `terraform.tfstate.d/hyderabad/` must not be lost. Full takeover context: [`Handoffs/2026-12-22_16-53_antigravity.md`](../Handoffs/2026-12-22_16-53_antigravity.md).
+
 ## Kubernetes with Helm
 
 The chart is at deploy/helm/media-server. Setup steps, secret keys, image

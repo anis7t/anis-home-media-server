@@ -55,21 +55,23 @@ OpenCode Desktop, CLI, and VS Code share `~/.config/opencode/opencode.json` (Ama
 - **Compact verification output (saves context & cache cost):**
   - Prefer `cargo check --manifest-path rust/Cargo.toml --message-format=short` and `cargo clippy --manifest-path rust/Cargo.toml --all-targets --message-format=short` during iteration (full `fmt`/`clippy`/`test` gates remain required per §7/§10).
   - Never paste unbounded test/build logs into the conversation; summarize failures or inspect the tail only.
-- **Auth & AWS skills:** When the temporary `aws login` session expires in OpenCode Desktop, run `aws login --profile default` (and `aws login --profile ahms-aws-project` for `aws-mcp` staging pilot access). Installed AWS skills live in `~/.agents/skills/` (including `amazon-bedrock`, `aws-containers`, `aws-billing-and-cost-management`, `aws-iam`, `signing-in-to-aws`).
+- **Auth & AWS skills:** When the temporary `aws login` session expires in OpenCode Desktop, run `aws login --profile default` (and `aws login --profile ahms-aws-project` for `aws-mcp` staging pilot access; `ahms-hyd` is the active Hyderabad CLI/Terraform profile). Installed AWS skills live in `~/.agents/skills/` (including `amazon-bedrock`, `aws-containers`, `aws-billing-and-cost-management`, `aws-iam`, `signing-in-to-aws`).
 - **AWS / `aws-mcp` session recovery (temporary `aws login` tokens):**
-  1. Check both profiles before assuming a session has expired:
+  1. Check the profiles before assuming a session has expired:
      ```powershell
      aws sts get-caller-identity --profile default
      aws sts get-caller-identity --profile ahms-aws-project
+     aws sts get-caller-identity --profile ahms-hyd
      ```
-     `default` is account `312288544284` in `ap-south-2` (Bedrock); `ahms-aws-project` is account `025579956958` in `ap-southeast-2` (staging pilot).
+     `default` is account `312288544284` in `ap-south-2` (Bedrock); `ahms-aws-project` is account `025579956958` in `ap-southeast-2` (Sydney standby); `ahms-hyd` is account `025579956958` in `ap-south-2` (active Hyderabad pilot). `aws-mcp` only accepts `ahms-aws-project` or `default`, so Hyderabad MCP calls use `aws_profile: "ahms-aws-project"` with explicit `region_name: "ap-south-2"`.
   2. With user approval, refresh only the expired profile (each command opens a browser):
      ```powershell
      aws login --profile default
      aws login --profile ahms-aws-project
+     aws login --profile ahms-hyd --region ap-south-2
      ```
      If the browser reuses the wrong AWS account session, sign out of AWS in the browser or use an incognito window before logging in to the other profile.
-  3. Re-run both `aws sts get-caller-identity` checks to verify the expected accounts. Then reconnect/restart the `aws-mcp` server in OpenCode, restart OpenCode Desktop, or run `opencode service restart` so the MCP proxy picks up the refreshed cached tokens.
+  3. Re-run the `aws sts get-caller-identity` checks to verify the expected accounts. Then reconnect/restart the `aws-mcp` server in OpenCode, restart OpenCode Desktop, or run `opencode service restart` so the MCP proxy picks up the refreshed cached tokens.
   4. For a Bedrock CLI launch with an automatic `default`-profile session check, run:
      ```powershell
      powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.config\opencode\start-bedrock.ps1"
@@ -91,7 +93,7 @@ OpenCode Desktop, CLI, and VS Code share `~/.config/opencode/opencode.json` (Ama
 - `docs/DEVELOPMENT_STATUS.md` and `docs/WINDOWS_SETUP.md` contain the detailed current Windows/AMF and persistent service state. `docs/REMOTE_ACCESS_CLOUDFLARE_TUNNEL.md` contains the remote-access history and named-tunnel configuration.
 - `docs/MULTI_GPU_CHUNKED_TRANSCODING_PROPOSAL.md` documents the dynamic multi-GPU chunked transcoding architecture implemented in Rust (`rust/src/transcode/` and `rust/src/services/gpu.rs`).
 - **Continuous Integration & Branch Protection (4 Pillars + Container Contract):** Automated GitHub Actions CI pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) validates every pull request and push to `main` across five jobs: `Rust Backend (Axum)`, `React 19 Frontend (SPA)`, `Flutter Client (Android / TV)`, `Secrets & Security Scan` (Gitleaks), and `Container Image & Helm Contract`. Branch protection on `main` requires required status checks to pass with branches up to date (`strict: true`). Immutable container releases publish to Amazon ECR via OIDC ([`.github/workflows/ecr-release.yml`](.github/workflows/ecr-release.yml)).
-- **AWS Cloud Staging Pilot (`infra/aws-pilot/`, PRs #31–#39):** Live staging pilot in `ap-southeast-2` at `https://staging.anisparvez.in` (`t3.small` running `postgres` 18.4, `migrate`, `api` with `MEDIA_SERVER_RUN_TRANSCODE_WORKER=false`, and Caddy HTTPS + edge `basic_auth`, paired with a `150 GB` `gp3` `/cache` EBS volume, private S3 bucket `media-server-pilot-media-8ff2bf28` with scoped `PUT` CORS for 4× parallel Direct-to-S3 multipart uploads, and an auto-waking/auto-stopping persistent Spot `c7i.8xlarge` `media-server-transcode-worker` burst node running `8` concurrent 10-bit `libx265` pipelines capped at `4` FFmpeg/x265 threads each with S3-backed chunk resume and shutdown re-queueing). CloudFront OAC distribution (`EAIPNP7GJLR55` / `d1xmetl6g5cupf.cloudfront.net`, key pair `K1VHNODUQD38YU`) is live with signed URLs; see [`docs/CONTAINER_DEPLOYMENT.md`](docs/CONTAINER_DEPLOYMENT.md) and [`infra/aws-pilot/README.md`](infra/aws-pilot/README.md).
+- **AWS Cloud Staging Pilot (`infra/aws-pilot/`, PRs #31–#62):** The active staging pilot is in **Hyderabad (`ap-south-2c`)** at `https://staging.anisparvez.in` once DNS cuts over (`t3.small` host `i-0af28b65daffb479e`, public IP `16.112.84.80`, running `postgres` 18.4, `migrate`, `api` with `MEDIA_SERVER_RUN_TRANSCODE_WORKER=false`, and Caddy HTTPS + edge `basic_auth`, paired with a `150 GB` `gp3` `/cache` EBS volume, private S3 bucket `media-server-pilot-hyd-media-801801e0` with scoped `PUT` CORS for 4× parallel Direct-to-S3 multipart uploads, and an auto-waking/auto-stopping persistent Spot `c7i.8xlarge` `media-server-transcode-worker` burst node `i-0050fe27548f76357` running `8` concurrent 10-bit `libx265` pipelines capped at `4` FFmpeg/x265 threads each with S3-backed chunk resume and shutdown re-queueing). CloudFront OAC distribution `EUMYSK7MABTP6` / `d21qh1yci6epq3.cloudfront.net` (key pair `KZV0L4PO9LIIL`) is provisioned. **Sydney (`ap-southeast-2`) is stopped standby** (host `i-0d532193c349f0518`, worker `i-0ea86bd8be862c347`, bucket `media-server-pilot-media-8ff2bf28`, CloudFront `EAIPNP7GJLR55`); do not destroy it until Hyderabad is fully verified and the user explicitly signs off. See [`docs/CONTAINER_DEPLOYMENT.md`](docs/CONTAINER_DEPLOYMENT.md) and [`infra/aws-pilot/README.md`](infra/aws-pilot/README.md).
 
 - `docs/OPENING_SEQUENCE.md` documents the brand opening-sequence overlay. **Part I is the canonical
   specification** — the timing table, the layer stack, the compositing / responsive / audio /
@@ -305,6 +307,32 @@ The current project includes:
    `:8001` and its "Flask" proxy at `:8000`, which is actually Rust — a dev-only change that
    needs the un-migrated endpoint list confirmed first. Tracked as Issue 12 in
    [`docs/Current issues.md`](docs/Current%20issues.md).
+8. **Hyderabad staging pilot verification & cutover (in progress, 2026-12-22).** The 70-job
+   10-bit `libx265` HLS retranscode was at `45 completed / 1 running / 24 queued / 0 failed`
+   (`64.3%`) at the `~16:53 IST` snapshot. Remaining sequence: finish and audit all 70 jobs
+   (CloudWatch `FPS MISMATCH` / `could not probe` / `timed out` / `failed`; independent `ffprobe`
+   on *The Odyssey* `1440p` final output); verify the worker auto-stopped after `600s` idle;
+   merge PR #62 (`fix(infra): disable API healthcheck on transcode worker and use Type=simple`,
+   CI green, unmerged — requires approval); cut `staging.anisparvez.in` A record to
+   `16.112.84.80` and verify HTTPS/`/readyz`/login/catalog (`34` movies)/direct play/HLS
+   `720p`–`2160p`/CloudFront signed URLs; commit the uncommitted `availability_zone` change in
+   `infra/aws-pilot/main.tf` + `variables.tf` in a separate infra PR; decommission Sydney only
+   after explicit user sign-off. Tracked as Issue 19 in
+   [`docs/Current issues.md`](docs/Current%20issues.md) and detailed in
+   [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) and
+   [`Handoffs/2026-12-22_16-53_antigravity.md`](Handoffs/2026-12-22_16-53_antigravity.md).
+
+### AWS Staging Pilot (Hyderabad) — Active State & Safety Invariants
+
+- **Hyderabad (`ap-south-2c`) is the active pilot; Sydney (`ap-southeast-2`) is stopped standby.**
+  - Terraform workspace `hyderabad` (`project_name = "media-server-pilot-hyd"`, `availability_zone = "ap-south-2c"`); local gitignored `infra/aws-pilot/hyderabad.tfvars` and `terraform.tfstate.d/hyderabad/` must not be lost or overwritten.
+  - Host `media-server-pilot-hyd-host` (`i-0af28b65daffb479e`, `t3.small`, `16.112.84.80`, `running`); worker `media-server-pilot-hyd-worker` (`i-0050fe27548f76357`, `c7i.8xlarge` Spot `$0.1522/hr`, `running`); S3 `media-server-pilot-hyd-media-801801e0`; ECR `025579956958.dkr.ecr.ap-south-2.amazonaws.com/media-server-pilot-hyd` (digest `sha256:8a0dd2f8...`); CloudFront `EUMYSK7MABTP6` / `d21qh1yci6epq3.cloudfront.net`; SSM `/media-server-pilot-hyd/{IMAGE_REF, MEDIA_SERVER_SECRET, POSTGRES_PASSWORD}`; log groups `/media-server-pilot-hyd/{api,worker}`.
+- **Never touch `moss-comfyui-host-2x` (`i-0cd860b5aa0e61cfd`) or `vol-0aebc09668b6c1f4b`** — separate project.
+- **Do not destroy Sydney AHMS resources** until Hyderabad passes end-to-end verification and the user explicitly approves. If a destroy plan is ever approved, inspect the plan first and confirm the two moss resources are absent.
+- **Worker healthcheck fix (PR #62):** the worker shares the API image, which declares an HTTP `HEALTHCHECK` on `:8000`; the worker does not listen there. The fix adds `--no-healthcheck` to the worker container and changes `media-server-worker.service` to `Type=simple`. The live Hyderabad worker was patched; `systemctl daemon-reload` restarted the container and re-queued job `#115` while job `#114` resumed from S3 chunks.
+- **Read-only audit at `2026-12-22 ~16:53 IST`:** CloudWatch `/media-server-pilot-hyd/worker` showed `FPS verified` = `45`, `FPS MISMATCH` = `0`, `could not probe` = `0`, `timed out` = `0`; `68` historical `failed` lines across jobs `71`, `108`, `114`, `115`, all retried/requeued. Independent `ffprobe -count_frames` confirmed `24000/1001` fps (`1439` frames) on *28 Days Later* `1080p`, `24/1` fps (`1440` frames) on *Coyote vs. Acme* `1080p`, and `24000/1001` fps (`1439` frames) on *The Odyssey* `2160p` and the interrupted `1440p` attempt.
+- **Uncommitted local infra change:** `infra/aws-pilot/main.tf` + `variables.tf` add an optional `availability_zone` variable; documented as pending only, to be committed in a separate infra PR. The seven dirty `flutter_client/` generated plugin files remain untouched.
+- **DNS cutover is pending:** `staging.anisparvez.in` A record still points at Sydney `15.134.23.57`; target is `16.112.84.80` (Caddy will issue Let's Encrypt TLS once DNS resolves).
 
 ### Secondary / parked
 
