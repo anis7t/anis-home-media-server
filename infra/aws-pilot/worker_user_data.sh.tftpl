@@ -58,6 +58,7 @@ docker pull "$IMAGE_REF"
 
 docker rm -f media-server-worker >/dev/null 2>&1 || true
 docker run --rm --name media-server-worker \
+  --no-healthcheck \
   --env-file /opt/media-server/worker.env \
   -v /opt/media-server/worker-cache:/cache \
   --log-driver awslogs \
@@ -80,7 +81,7 @@ Wants=network-online.target
 Requires=docker.service
 
 [Service]
-Type=oneshot
+Type=simple
 ExecStart=/usr/local/bin/run-transcode-worker.sh
 
 [Install]
