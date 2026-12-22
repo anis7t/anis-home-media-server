@@ -37,6 +37,44 @@ The production backend is 100% native Rust (`:8000`), the frontend is a 100% Rea
 - **Pre-presentation:** The plan itself is still presented in full first; the question tool carries the approval/decision question, not the plan.
 - **Strict 0.1 preservation:** A question answered through the tool does not remove the need to honour 0.1 — approval is still explicit, and implementation still waits for it.
 
+### 0.4 Subagent Routing, Prompt-Cache Hygiene & Token Discipline
+
+OpenCode Desktop, CLI, and VS Code share `~/.config/opencode/opencode.json` (Amazon Bedrock `ap-south-2`, profile `default`, 5-minute auto-refreshing prompt cache). Keep sessions fast and inexpensive by following this routing and context discipline:
+
+- **Agent routing (configured globally in OpenCode v2 — active model: `amazon-bedrock/kimi-k3.1`):**
+  - **All active agents** (`build`, `plan`, `explore`, `reviewer`) currently use **`amazon-bedrock/kimi-k3.1`** (`in.moonshotai.kimi-k3.1`, output capped at `32768`, \$4.40/\$22 per 1M input/output, \$0.22 cache read / \$5.50 cache write) because Anthropic models on account `312288544284` require AWS Marketplace payment verification.
+  - **`build`** (`primary`, default) — everyday Rust/Axum, React 19, Flutter, and Docker implementation.
+  - **`plan`** (`primary`) — upfront architecture, AWS staging pilot design, and tough async/Tokio or FFmpeg debugging (start in a fresh session).
+  - **`explore`** (`subagent`) — read-only codebase searches, finding structs/routes/handlers across `rust/`, `web/`, and `flutter_client/` in an isolated child session so raw search output stays out of `build`'s context.
+  - **`reviewer`** (`subagent`, `edit` denied) — diff/code reviews, Dockerfile/FFmpeg flag checks, and compact compiler/test log summaries.
+  - *(Claude aliases `claude-sonnet-4-6`, `claude-opus-4-6`, and `claude-haiku-4-5` remain registered in `~/.config/opencode/opencode.json` if billing is ever enabled later.)*
+- **Prompt-cache hygiene:**
+  - **Keep your main coding session focused** on `build` so prompt-cache reads stay warm (~90% input savings: \$0.22/1M cache read on Kimi K3.1).
+  - **Delegate searches and log triage** to `explore` / `reviewer` so raw grep output and long files stay in the child session's context window instead of polluting the main cache.
+  - **Start a fresh session for `plan`** rather than piling architecture exploration into a long coding thread.
+- **Compact verification output (saves context & cache cost):**
+  - Prefer `cargo check --manifest-path rust/Cargo.toml --message-format=short` and `cargo clippy --manifest-path rust/Cargo.toml --all-targets --message-format=short` during iteration (full `fmt`/`clippy`/`test` gates remain required per §7/§10).
+  - Never paste unbounded test/build logs into the conversation; summarize failures or inspect the tail only.
+- **Auth & AWS skills:** When the temporary `aws login` session expires in OpenCode Desktop, run `aws login --profile default` (and `aws login --profile ahms-aws-project` for `aws-mcp` staging pilot access). Installed AWS skills live in `~/.agents/skills/` (including `amazon-bedrock`, `aws-containers`, `aws-billing-and-cost-management`, `aws-iam`, `signing-in-to-aws`).
+- **AWS / `aws-mcp` session recovery (temporary `aws login` tokens):**
+  1. Check both profiles before assuming a session has expired:
+     ```powershell
+     aws sts get-caller-identity --profile default
+     aws sts get-caller-identity --profile ahms-aws-project
+     ```
+     `default` is account `312288544284` in `ap-south-2` (Bedrock); `ahms-aws-project` is account `025579956958` in `ap-southeast-2` (staging pilot).
+  2. With user approval, refresh only the expired profile (each command opens a browser):
+     ```powershell
+     aws login --profile default
+     aws login --profile ahms-aws-project
+     ```
+     If the browser reuses the wrong AWS account session, sign out of AWS in the browser or use an incognito window before logging in to the other profile.
+  3. Re-run both `aws sts get-caller-identity` checks to verify the expected accounts. Then reconnect/restart the `aws-mcp` server in OpenCode, restart OpenCode Desktop, or run `opencode service restart` so the MCP proxy picks up the refreshed cached tokens.
+  4. For a Bedrock CLI launch with an automatic `default`-profile session check, run:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.config\opencode\start-bedrock.ps1"
+     ```
+
 ## 1. Project identity and source of truth
 
 - Repository: `anis7t/media-server`

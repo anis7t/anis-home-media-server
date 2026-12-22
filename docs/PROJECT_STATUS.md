@@ -6,6 +6,15 @@ Working branch: `feat/mcp-android-build-timeout` (following `main` through `2bd3
 
 ---
 
+## 2026-12-22 — OpenCode CLI 2.6.6 Parity, AWS Recovery Docs & MCP Remediation
+
+- **OpenCode CLI Upgrade:** Upgraded the npm-installed CLI from `2.0.11` to `2.6.6` via `opencode upgrade 2.6.6 --method npm`, matching OpenCode Desktop. Verified `opencode --version`, `@opencode/cli@2.6.6`, and Desktop API `/api/info` (`2.6.6`).
+- **AWS Recovery Documentation (`AGENTS.md` §0.4):** Added the AWS / `aws-mcp` session-recovery procedure — both `aws sts get-caller-identity` checks, account/region mapping (`default` → `312288544284` / `ap-south-2`; `ahms-aws-project` → `025579956958` / `ap-southeast-2`), targeted `aws login` refresh, wrong-account browser handling, MCP reconnect/restart, and the `start-bedrock.ps1` launcher.
+- **MCP Remediation:** Fixed `aws-mcp` by switching `AWS_MCP_PROXY_PROFILES` to whitespace separation (`ahms-aws-project default`) in the global config; added explicit `"protocol": "2026-07-28"` to `aws-mcp`, `serena`, and `postgres`; completed `cloudflare-api` OAuth with read-only scopes (`user:read`, `account:read`, `offline_access`). Verified all seven MCP servers connected, plus read-only calls to AWS STS, Serena, PostgreSQL, and Cloudflare.
+- **Handoff:** `Handoffs/2026-12-22_13-37_opencode_opencode-2.6.6-cli-and-mcp-remediation.md` (alongside the prior `2026-12-22_12-49_antigravity_bedrock-opencode-desktop-setup.md`).
+
+---
+
 ## 2026-12-17 / 2026-12-18 — MediaServerMCP AWS/Build Expansion, CodeQL Android Retry Fix & Production APK v1.4.17 (PRs #46–#51)
 
 - **AWS EC2/SSM, Build/Release & Scoped SSM Param Tools (`tools/mcp-repo-server/`, PRs #46 & #49, `496fd58`, `455e694`):**

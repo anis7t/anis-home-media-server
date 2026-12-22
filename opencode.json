@@ -54,6 +54,7 @@
       },
       "postgres": {
         "type": "local",
+        "protocol": "2026-07-28",
         "command": ["uvx", "postgresql-mcp"],
         "environment": {
           "POSTGRES_HOST": "127.0.0.1",
@@ -69,6 +70,7 @@
       },
       "serena": {
         "type": "local",
+        "protocol": "2026-07-28",
         "command": [
           "uvx",
           "--from",
@@ -91,22 +93,16 @@
     "https://raw.githubusercontent.com/JRedeker/opencode-shell-strategy/trunk/shell_strategy.md"
   ],
 
-  "permissions": {
-    "read": [
-      { "action": "read", "resource": "E:/MediaServer/media.db", "effect": "deny" },
-      { "action": "read", "resource": "D:/Flicks/**", "effect": "ask" }
-    ],
-    "edit": [
-      { "action": "edit", "resource": "E:/MediaServer/media.db", "effect": "deny" }
-    ],
-    "bash": [
-      { "action": "shell", "resource": "nssm *", "effect": "ask" },
-      { "action": "shell", "resource": "cloudflared *", "effect": "ask" },
-      { "action": "shell", "resource": "adb *", "effect": "ask" },
-      { "action": "shell", "resource": "taskkill *", "effect": "ask" }
-    ],
-    "webfetch": [{ "action": "webfetch", "resource": "*", "effect": "allow" }]
-  },
+  "permissions": [
+    { "action": "read", "resource": "E:/MediaServer/media.db", "effect": "deny" },
+    { "action": "read", "resource": "D:/Flicks/**", "effect": "ask" },
+    { "action": "edit", "resource": "E:/MediaServer/media.db", "effect": "deny" },
+    { "action": "shell", "resource": "nssm *", "effect": "ask" },
+    { "action": "shell", "resource": "cloudflared *", "effect": "ask" },
+    { "action": "shell", "resource": "adb *", "effect": "ask" },
+    { "action": "shell", "resource": "taskkill *", "effect": "ask" },
+    { "action": "webfetch", "resource": "*", "effect": "allow" }
+  ],
 
   "watcher": {
     "ignore": [
